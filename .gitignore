@@ -156,6 +156,10 @@ dist/
 !/tuning/
 !/scripts/
 !/uci/
+# nn-visualizer/: the digit-network explainer (static HTML, CSS, JS and the
+# trained weights in model.js). Tracked on purpose (user request, 30.11.2026).
+!/nn-visualizer/
+
 # opponents/: the rating anchors (binary path, published rating, WHICH list
 # it came from). They are the method, not local config, so they are tracked.
 !/opponents/
