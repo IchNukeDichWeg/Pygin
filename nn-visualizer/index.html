@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="An interactive walkthrough of a small neural network that reads handwritten digits. It runs in your browser.">
+<title>Inside a Digit Network</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Instrument+Serif&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="hero">
+  <div class="shell">
+    <p class="label">An interactive walkthrough</p>
+    <h1>How a small network reads a digit</h1>
+    <p class="lede">A neural network is a stack of simple arithmetic. This page runs a real one in your browser, a network with 1,482 numbers trained on handwritten digits. Watch a digit move from pixels to an answer.</p>
+    <div class="stage hero-stage">
+      <canvas id="hero" role="img" aria-label="A test digit moves through a small network. Brighter cells and neurons hold larger values."></canvas>
+    </div>
+  </div>
+</header>
+
+<main class="shell">
+
+  <section class="step" id="step-1">
+    <div class="step__text">
+      <p class="label">Step 1 of 6</p>
+      <h2 class="heading">One neuron adds things up</h2>
+      <p>A neuron multiplies each input by a weight. It adds those products together, adds a bias, and passes the total through an activation function. That is the whole unit. A network is many of these, wired together.</p>
+      <p>Weights set how much each input counts. Amber lines are positive and blue lines are negative. A thicker line counts for more. The bias moves the point where the neuron starts to respond.</p>
+      <p>The activation function decides what the neuron sends on. ReLU, which this network uses, passes positive totals and turns negative ones into zero. Sigmoid and tanh squash the total into a fixed range.</p>
+    </div>
+    <div class="step__stage">
+      <div class="stage">
+        <canvas id="neuron" role="img" aria-label="One neuron with two inputs, two weights, a bias and an activation curve. Change the sliders to see the numbers move."></canvas>
+        <div class="controls">
+          <label class="field"><span>input x1</span><input id="n-x1" type="range" min="0" max="1" step="0.01" value="0.6"></label>
+          <label class="field"><span>input x2</span><input id="n-x2" type="range" min="0" max="1" step="0.01" value="0.2"></label>
+          <label class="field"><span>weight w1</span><input id="n-w1" type="range" min="-2" max="2" step="0.05" value="0.8"></label>
+          <label class="field"><span>weight w2</span><input id="n-w2" type="range" min="-2" max="2" step="0.05" value="-0.5"></label>
+          <label class="field"><span>bias b</span><input id="n-b" type="range" min="-2" max="2" step="0.05" value="0.1"></label>
+          <label class="field"><span>activation</span>
+            <select id="n-act">
+              <option value="relu">ReLU</option>
+              <option value="sigmoid">Sigmoid</option>
+              <option value="tanh">Tanh</option>
+            </select>
+          </label>
+        </div>
+        <pre class="formula" id="neu-formula"></pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="step" id="step-2">
+    <div class="step__text">
+      <p class="label">Step 2 of 6</p>
+      <h2 class="heading">Layers stack the sums</h2>
+      <p>Neurons sit in layers. Each layer does the same kind of sum on the output of the layer before it. The first layer sees the picture. The last layer has one neuron per digit.</p>
+      <p>The network never sees your drawing directly. It crops the ink, squares it, and shrinks it to an 8 by 8 grid. That grid, on the left of the diagram, is what it works from.</p>
+      <p>The ten output scores go through softmax. Softmax turns them into probabilities that add up to 100%. The tallest bar is the answer.</p>
+    </div>
+    <div class="step__stage">
+      <div class="stage">
+        <canvas id="pad" class="pad" role="img" aria-label="Drawing box. Draw with a mouse or a finger. Keyboard users can use Next test digit below."></canvas>
+        <div class="row">
+          <button class="btn" id="pad-clear" type="button">Clear</button>
+          <button class="btn" id="pad-sample" type="button">Next test digit</button>
+        </div>
+        <p class="readout" id="pad-readout" aria-live="polite"></p>
+        <canvas id="net" class="net-canvas" role="img" aria-label="Network diagram. Input grid, two hidden layers of sixteen neurons and ten outputs. Brighter means a larger value."></canvas>
+        <div class="controls">
+          <label class="field"><span>links shown <output id="links-out" aria-live="off">30%</output></span><input id="links" type="range" min="5" max="100" step="5" value="30"></label>
+        </div>
+        <p class="note">Only the strongest links for this input are drawn. Amber links push the next value up. Blue links push it down.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="step" id="step-3">
+    <div class="step__text">
+      <p class="label">Step 3 of 6</p>
+      <h2 class="heading">Follow one digit through the layers</h2>
+      <p>Pick a test digit. Each box shows the digit at a later stage. Box 1 is the stored digit. Box 2 is what the network reads. Boxes 3 and 4 are the two hidden layers, and box 5 is the output.</p>
+      <p>The digit is cropped to the ink and rescaled, so it fills the grid the same way every time. The same steps run on the test digits and on your drawing.</p>
+      <p>Layer 1 and layer 2 each hold 16 numbers, shown as a 4 by 4 grid. That layout is for display only, since neighbouring neurons are not related. Each layer is scaled to its own largest value.</p>
+      <p>The digits are scikit-learn's 8 by 8 scans from the test split, which the network did not train on. The network gets two of the 40 samples wrong. Use Next wrong one to find them.</p>
+    </div>
+    <div class="step__stage">
+      <div class="stage">
+        <div class="row">
+          <button class="btn" id="fol-prev" type="button">Previous digit</button>
+          <button class="btn" id="fol-next" type="button">Next digit</button>
+          <button class="btn" id="fol-wrong" type="button">Next wrong one</button>
+        </div>
+        <div class="flow">
+          <div class="flow__stage">
+            <p class="label">1 · Pixels</p>
+            <div class="grid grid--8" id="fol-raw" role="img" aria-label="The 8 by 8 digit as stored."></div>
+            <p class="note">The digit as the test set stores it.</p>
+          </div>
+          <div class="flow__stage">
+            <p class="label">2 · Normalized</p>
+            <div class="grid grid--8" id="fol-norm" role="img" aria-label="The same digit cropped to the ink, squared and rescaled to 8 by 8."></div>
+            <p class="note">Cropped to the ink, squared, and rescaled. The brightest cell is set to 1.</p>
+          </div>
+          <div class="flow__stage">
+            <p class="label">3 · Layer 1</p>
+            <div class="grid grid--4" id="fol-h1" role="img" aria-label="Sixteen first-layer values. Brighter means larger."></div>
+            <p class="note">16 neurons. Brighter means larger.</p>
+          </div>
+          <div class="flow__stage">
+            <p class="label">4 · Layer 2</p>
+            <div class="grid grid--4" id="fol-h2" role="img" aria-label="Sixteen second-layer values. Brighter means larger."></div>
+            <p class="note">16 neurons, one step further on.</p>
+          </div>
+          <div class="flow__stage">
+            <p class="label">5 · Output</p>
+            <div class="bars" id="fol-out"></div>
+            <p class="note">Probabilities add up to 100%.</p>
+          </div>
+        </div>
+        <p class="readout" id="fol-readout" aria-live="polite"></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="step step--flip" id="step-4">
+    <div class="step__text">
+      <p class="label">Step 4 of 6</p>
+      <h2 class="heading">What each neuron looks for</h2>
+      <p>Each tile shows the weights of one first-layer neuron, laid out on the same 8 by 8 grid. Amber means the neuron wants ink in that cell. Blue means it wants that cell empty.</p>
+      <p>Nobody designed these patterns. Training found them. Pick a tile to see how strongly that neuron responds to the digit from step 2.</p>
+    </div>
+    <div class="step__stage">
+      <div class="stage">
+        <canvas id="tiles" role="group" aria-label="Sixteen tiles, one per first-layer neuron. Each tile shows the weight pattern of that neuron. Click a tile, or pick one with the arrow keys."></canvas>
+        <p class="readout" id="tile-readout" aria-live="polite"></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="step" id="step-5">
+    <div class="step__text">
+      <p class="label">Step 5 of 6</p>
+      <h2 class="heading">Learning is a loop</h2>
+      <p>Training repeats the same loop many times. The network makes a prediction. A loss number measures how wrong that was. Backpropagation uses the chain rule to find how much each weight added to the error. Adam, a variant of gradient descent, then nudges every weight a small step downhill.</p>
+      <p>Drag the slider to watch the tiles change at 12 points, from epoch 0 to epoch 150. The training loss falls to almost zero. Test accuracy first reaches 97.5% at epoch 16 and ends at 96.4%, four digits fewer out of 360. After epoch 16 it stays between 95.8% and 97.5%, while the network fits the training digits ever more closely.</p>
+      <p>Step size matters too. The ball in the last panel starts on one side of a valley. Small steps are slow and steady. Large steps overshoot, and past a point each one throws the ball farther out.</p>
+    </div>
+    <div class="step__stage">
+      <div class="stage">
+        <canvas id="tiles-epoch" role="img" aria-label="Sixteen first-layer tiles at the epoch chosen with the slider."></canvas>
+        <div class="controls">
+          <label class="field"><span>training pass (epoch)</span><input id="ep-range" type="range" min="0" max="11" step="1" value="6"></label>
+        </div>
+        <p class="readout" id="ep-readout" aria-live="polite"></p>
+      </div>
+      <div class="stage">
+        <canvas id="curve" role="img" aria-label="Two curves over 150 epochs. Training loss falls toward zero. Test accuracy rises, first reaches its best near epoch 16 and ends a little lower."></canvas>
+      </div>
+      <div class="stage">
+        <canvas id="gd" role="img" aria-label="A ball steps down a parabola. Each dot is one gradient descent step."></canvas>
+        <div class="controls">
+          <label class="field"><span>step size <output id="gd-out" aria-live="off">0.30</output></span><input id="gd-lr" type="range" min="0.05" max="1.1" step="0.05" value="0.3"></label>
+        </div>
+        <p class="readout" id="gd-readout" aria-live="polite"></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="step step--flip" id="step-6">
+    <div class="step__text">
+      <p class="label">Step 6 of 6</p>
+      <h2 class="heading">Confident scores can still be wrong</h2>
+      <p>The network has to pick one of ten digits, so it always answers. Softmax makes the bars add up to 100%, even for a blank page or random static. A tall bar means the score is high. The answer can still be wrong.</p>
+      <p>Researchers have found related failures in much larger image models. Small, carefully chosen changes to a photo can flip the answer, and unrecognizable images can get very high confidence (Goodfellow et al., 2014; Nguyen et al., 2014).</p>
+    </div>
+    <div class="step__stage">
+      <div class="stage">
+        <canvas id="presets" role="img" aria-label="The 8 by 8 grid the network reads, next to ten bars showing its probability for each digit."></canvas>
+        <div class="row">
+          <button class="btn" type="button" data-preset="blank" aria-pressed="false">Blank page</button>
+          <button class="btn" type="button" data-preset="noise" aria-pressed="false">Random static</button>
+          <button class="btn" type="button" data-preset="cross" aria-pressed="false">A cross</button>
+          <button class="btn" type="button" data-preset="ring" aria-pressed="true">A ring</button>
+          <button class="btn" type="button" data-preset="box" aria-pressed="false">A square</button>
+        </div>
+        <p class="readout" id="pre-readout" aria-live="polite"></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="block">
+    <h2 class="heading">How others explain this</h2>
+    <p class="lede-small">Earlier explanations of the same ideas, linked below.</p>
+    <ul class="refs">
+      <li>
+        <a href="https://www.3blue1brown.com/lessons/neural-networks" target="_blank" rel="noopener">3Blue1Brown, Neural networks</a>
+        <p>A video series that builds a digit network step by step. Brightness shows each neuron's value, which this page borrows.</p>
+      </li>
+      <li>
+        <a href="https://distill.pub/2018/building-blocks/" target="_blank" rel="noopener">Distill, The Building Blocks of Interpretability</a>
+        <p>Feature grids for GoogLeNet, a larger image model, in an interactive article.</p>
+      </li>
+      <li>
+        <a href="https://github.com/tensorflow/playground" target="_blank" rel="noopener">TensorFlow Playground</a>
+        <p>Small networks you train in the browser on toy 2D data. Link thickness shows the weight.</p>
+      </li>
+      <li>
+        <a href="https://github.com/poloclub/cnn-explainer" target="_blank" rel="noopener">CNN Explainer</a>
+        <p>A small convolutional network that runs live. Linked views zoom from the overview down to the detail.</p>
+      </li>
+      <li>
+        <a href="https://github.com/poloclub/transformer-explainer" target="_blank" rel="noopener">Transformer Explainer</a>
+        <p>A small GPT-2 that recomputes as you edit the input text.</p>
+      </li>
+      <li>
+        <a href="https://github.com/karpathy/micrograd" target="_blank" rel="noopener">micrograd</a>
+        <p>A tiny autograd engine. Each value shows its data and its gradient, so backpropagation is easy to follow.</p>
+      </li>
+      <li>
+        <a href="https://transformer-circuits.pub/2025/attribution-graphs/methods.html" target="_blank" rel="noopener">Attribution graphs, Transformer Circuits</a>
+        <p>The features behind one prompt, linked into a graph and pruned to the strongest parts.</p>
+      </li>
+    </ul>
+  </section>
+
+  <section class="block">
+    <h2 class="heading">What this leaves out</h2>
+    <p>This network is a toy. It reads 8 by 8 pixels and has 1,482 numbers. It has no convolutions and no attention. It learns from one training split and one test split, with no validation split. The epoch 16 peak was picked on the test split, so the 97.5% is optimistic. Large language models have billions of numbers, built from the same ideas: weighted sums, activation functions, softmax and gradient descent. Size changes what a model can represent and how hard it is to inspect.</p>
+  </section>
+
+</main>
+
+<footer class="shell foot">
+  <p>The weights come from train.py. It needs numpy and scikit-learn, and it runs in a few seconds.</p>
+  <p>Test accuracy: 96.4% on 360 digits the network did not train on.</p>
+</footer>
+
+<script src="net.js"></script>
+<script src="model.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

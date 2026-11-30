@@ -1,0 +1,359 @@
+/* Digit network walkthrough. Dark by design. Every colour is a token on :root. */
+
+:root {
+  --bg: #0b0f14;
+  --panel: #111821;
+  --ink: #ece6d7;
+  --ink-2: #b3ad9e;
+  --ink-3: #7a8491;
+  --rule: #1c2734;
+  --line: #2c3a4a;
+  --amber: #ffb24a;
+  --blue: #4f9dff;
+  --serif: "Instrument Serif", "Iowan Old Style", Georgia, serif;
+  --sans: "Instrument Sans", "Helvetica Neue", Arial, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { background: var(--bg); -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 17px/1.6 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, p { margin: 0; }
+
+.shell {
+  width: min(1180px, 100%);
+  margin-inline: auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+
+.label {
+  font: 500 12px/1.4 var(--mono);
+  letter-spacing: 0.02em;
+  color: var(--ink-3);
+}
+
+/* Hero */
+.hero { padding-block: clamp(56px, 9vw, 116px) clamp(36px, 5vw, 64px); }
+
+.hero h1 {
+  margin-top: 22px;
+  max-width: 12ch;
+  font: 400 clamp(3.1rem, 8vw, 6.9rem)/0.96 var(--serif);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.lede {
+  margin-top: 28px;
+  max-width: 35rem;
+  font-size: clamp(1.05rem, 1.5vw, 1.2rem);
+  color: var(--ink-2);
+}
+
+.hero-stage {
+  margin-top: clamp(40px, 6vw, 64px);
+}
+
+.hero-stage canvas {
+  max-width: 820px;
+  margin-inline: auto;
+}
+
+/* Stages: the panels that hold each canvas */
+.stage {
+  position: relative;
+  padding: clamp(14px, 2.2vw, 22px);
+  border-radius: 3px;
+  background: var(--panel);
+}
+
+.stage canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.stage canvas.pad {
+  width: min(100%, 256px);
+  margin-inline: auto;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+/* Steps */
+.step {
+  display: grid;
+  gap: clamp(32px, 5vw, 72px);
+  padding-top: clamp(84px, 11vw, 150px);
+}
+
+.step__text { max-width: 36rem; }
+
+.step h2,
+.heading {
+  margin: 16px 0 24px;
+  font: 400 clamp(2.4rem, 4.6vw, 3.9rem)/1.02 var(--serif);
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+.step p {
+  margin-bottom: 1.05em;
+  color: var(--ink-2);
+}
+
+.step p:last-child { margin-bottom: 0; }
+
+.step__stage { min-width: 0; }
+
+@media (min-width: 960px) {
+  .step { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); align-items: start; }
+  .step--flip { grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr); }
+  .step--flip .step__text { order: 2; }
+}
+
+/* Controls */
+.controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 18px 22px;
+  margin-top: 20px;
+}
+
+.field {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.field > span {
+  font: 500 12px/1.2 var(--mono);
+  letter-spacing: 0.02em;
+  color: var(--ink-3);
+}
+
+input[type="range"] {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--ink-2);
+}
+
+select {
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 15px/1.2 var(--sans);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.btn {
+  padding: 11px 14px;
+  border: 1px solid var(--ink-3);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--ink);
+  font: 500 13px/1 var(--mono);
+  letter-spacing: 0.03em;
+  cursor: pointer;
+}
+
+.btn[aria-pressed="true"] {
+  border-color: var(--ink-2);
+  background: var(--line);
+  color: var(--ink);
+}
+
+/* Hover only where a pointer can hover, so a tap on touch leaves no stuck state. */
+@media (hover: hover) {
+  .btn:hover {
+    border-color: var(--ink-2);
+    background: var(--line);
+    color: var(--ink);
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.readout {
+  margin-top: 16px;
+  min-height: 3.2em;
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.formula {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  background: var(--bg);
+  color: var(--ink-2);
+  font: 400 14px/1.75 var(--mono);
+  white-space: pre-line;
+  overflow-x: auto;
+}
+
+/* Sources */
+.refs {
+  margin-top: 32px;
+  padding: 0;
+  list-style: none;
+}
+
+.refs li {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.4fr);
+  gap: 6px 28px;
+  padding-block: 22px;
+  border-top: 1px solid var(--rule);
+}
+
+.refs a {
+  color: var(--ink);
+  text-decoration: none;
+  border-bottom: 1px solid var(--line);
+}
+
+.refs a:hover {
+  color: var(--ink);
+  border-color: var(--ink-2);
+}
+
+.refs p {
+  color: var(--ink-2);
+  font-size: 16px;
+}
+
+@media (max-width: 680px) {
+  .refs li { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Footer */
+.foot {
+  margin-top: clamp(96px, 12vw, 150px);
+  padding-block: 56px 72px;
+  border-top: 1px solid var(--rule);
+  color: var(--ink-3);
+  font-size: 15px;
+}
+
+.foot p + p { margin-top: 0.6em; }
+
+.stage + .stage { margin-top: 18px; }
+
+.net-canvas { margin-top: 22px; }
+
+.note {
+  margin-top: 16px;
+  color: var(--ink-3);
+  font-size: 15px;
+}
+
+/* Readouts and notes sit inside .step, where `.step p` would otherwise win on colour. */
+.step .readout { color: var(--ink); }
+.step .note { color: var(--ink-3); }
+
+.block {
+  max-width: 44rem;
+  padding-top: clamp(84px, 11vw, 150px);
+}
+
+.block p {
+  margin-bottom: 1em;
+  color: var(--ink-2);
+}
+
+.lede-small { font-size: 1.05rem; }
+
+/* Follow one digit: plain DOM cells, so the text scales with the page */
+/* A grid, not flex: every stage keeps one width, so the 4 by 4 grids match across rows. */
+.flow {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 22px 16px;
+  margin-top: 20px;
+  align-items: start;
+}
+
+.flow__stage {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+/* .step p would add a bottom margin to each label and note. The grid gap spaces them instead. */
+.flow__stage p { margin: 0; }
+
+/* Step labels use the label token. .step p would otherwise turn them into body text. */
+.step .label { color: var(--ink-3); }
+
+.grid {
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  aspect-ratio: 1;
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+}
+
+.grid--8 { grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); }
+.grid--4 { grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(4, 1fr); }
+.cell { display: block; }
+
+.bars { display: grid; gap: 6px; }
+
+.bar {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) 56px;
+  gap: 8px;
+  align-items: center;
+  font: 400 13px/1 var(--mono);
+  color: var(--ink-3);
+}
+
+.bar--top { color: var(--ink); }
+
+.bar__track {
+  height: 8px;
+  background: var(--rule);
+  border-radius: 1px;
+  overflow: hidden;
+}
+
+.bar__fill {
+  display: block;
+  height: 100%;
+  background: var(--ink-3);
+}
+
+.bar--top .bar__fill { background: var(--amber); }
+.bar__pct { text-align: right; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
