@@ -616,7 +616,9 @@ DORMANT (default OFF, mechanism kept for longer-TC re-tests):
   * Q-01 continuation history (set_cont_hist; -0.87 +/-6.8 @10k 50+0.20 vs
     v36, 2026-07-10 -- a dead NULL: the 1-ply/2-ply continuation scores
     (v30's #1.6, piece-to keyed int16 tables) bought nothing at this depth
-    and their ~1.6MB of tables cost cache; OFF = v36 node-exact).
+    and their ~1.6MB of tables cost cache; OFF = v36 node-exact). Deleted
+    27.07.2026; re-added 08.12.2026 in the coloured one-table form as
+    CONT_HIST, PENDING a screen on the NNUE core.
   * (EP-01 graduated from this list to ON-by-default: CONFIRMED into v40,
     see the ledger above.)
   * FI-08 qsearch depth-0 eviction guard (set_qs_evict_max; +0.14 +/-6.8
@@ -1625,6 +1627,17 @@ class Engine:
     # Bench 593,598 either way.
     NULL_R50_GATE = False
 
+    # CONT_HIST (re-added 08.12.2026, PENDING screen vs v67): continuation
+    # history in quiet move ordering. One table keyed by the coloured
+    # piece-to of the previous move (1-ply) and of our own move before it
+    # (2-ply), summed onto butterfly history; quiet cutoffs update it with the
+    # butterfly rule. Ordering only: LMR and pruning do not read it (a later,
+    # separate toggle). Q-01, the colourless 1+2-ply form, was a dead NULL on
+    # the v36 HCE engine (-0.87 +/-6.8 @10k 50+0.20) and was deleted; that
+    # verdict is ~130 Elo of ledger and a different eval family old. Costs a
+    # 1.18 MB per-thread table. False = v67 node-exact (bench 593,598).
+    CONT_HIST = False
+
     # TB_ZEROING_FIX (bug hunt 07.11.2026, ON since 20.11.2026 without an
     # A/B): mirrored onto the embedded engine.py, whose local Syzygy mover
     # never zeroed a won pawn ending and drew it by repetition (details at
@@ -1861,8 +1874,8 @@ class Engine:
 
         lib = ctypes.CDLL(os.path.join(_DIR, self.CSEARCH_SO))
         # BUG-04: must match the NEWEST abi whose exports this file calls
-        # (abi 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
-        if lib.csearch_abi() < 47:
+        # (abi 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
+        if lib.csearch_abi() < 48:
             raise RuntimeError("csearch.so too old -- rebuild via ./setup.sh")
         # FI-27: csearch.so links its OWN eval_c.c -- a shortcut rebuild that
         # touched eval_c without relinking csearch would silently drift the
@@ -1918,6 +1931,7 @@ class Engine:
             self.PROBCUT_MATE_FIX,
             self.TT_MATE_R50,
             self.NULL_R50_GATE,
+            self.CONT_HIST,
               # FB-55: the guard covered 49 TOGGLES and not one EVAL VALUE --
               # a hole exactly where the .so-cross-contamination class bites.
               # csearch.so's eval params are process-wide too, so two engines
@@ -2037,9 +2051,9 @@ class Engine:
                             ("set_iir", 1), ("set_check_ext", 1),
                             ("set_qgen", 1), ("set_qs_tt", 1),
                             ("set_qs_lazy", 1), ("set_staged", 1),
-                            ("set_single_reply", 0), ("set_improving", 0),
-                            ("set_cont_hist", 0)):
+                            ("set_single_reply", 0), ("set_improving", 0)):
             getattr(lib, setter)(val)
+        lib.set_cont_hist(1 if self.CONT_HIST else 0)               # CONT_HIST
         # FB-19: the six P-26 selectivity knobs, pushed authoritatively too
         # (values = the compiled defaults, so this is a node-identical no-op
         # TODAY; a drifted default or stale .so now fails the ladder instead

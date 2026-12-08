@@ -324,10 +324,10 @@ if os.path.exists("csearch.c"):
         # default ON -- part of the pinned reference search above.
         # P-23 staged ordering: CONFIRMED into v36 (+24.67 A/B vs v35),
         # default ON -- part of the pinned reference search above.
-        # Q-01 continuation history is DORMANT (default OFF after a dead-null
-        # 10k A/B vs v36: -0.87 +/-6.8, the first 50+0.20-era campaign); the
-        # default already reproduces v36, so this pin is belt-and-braces
-        # against a future default flip.
+        # CONT_HIST (continuation history; Q-01's dead NULL vs v36 was
+        # -0.87 +/-6.8, re-added 08.12.2026 PENDING a screen) is default OFF;
+        # the default already reproduces the ladder, so this pin is
+        # belt-and-braces against a future default flip.
         try:
             ce._lib.set_cont_hist(0)
         except AttributeError:
@@ -1347,6 +1347,47 @@ if os.path.exists("cuci.py"):
     check("cuci Hash round-down is reported (FB-46)",
           said and len(fps) == 2 and "hash_bits=23" in fps[1],
           "" if said else "no info string for Hash 200")
+
+# --- 5i2. CONT_HIST: the ON path keeps the two orderings identical ------- #
+# Off is covered by the ladder pins. On, the staged stream and order_moves
+# must add the same continuation scores; VERIFY mode (set_staged(2)) aborts
+# the process at the first node where they differ. Planted bug check
+# (08.12.2026): dropping the 1-ply row from the stager alone aborted at ply 3
+# of startpos d10. Paced Popen: a batched `quit` would stop the search early.
+def _cont_verify():
+    boot = ("import sys; sys.path.insert(0, '.'); import cengine\n"
+            "cengine.Engine.CONT_HIST = True\n"
+            "_o = cengine.Engine.__init__\n"
+            "def _i(self, *a, **k):\n"
+            "    _o(self, *a, **k); self._lib.set_staged(2)\n"
+            "cengine.Engine.__init__ = _i\n"
+            "import runpy; runpy.run_path('cuci.py', run_name='__main__')\n")
+    pp = subprocess.Popen([sys.executable, "-c", boot], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          text=True)
+    wd = threading.Timer(120, pp.kill); wd.start()
+    pp.stdin.write("uci\nisready\nposition startpos\ngo depth 10\n")
+    pp.stdin.flush()
+    nodes, bm = None, None
+    for ln in pp.stdout:
+        if ln.startswith("info depth 10 "):
+            nodes = int(ln.split(" nodes ")[1].split()[0])
+        if ln.startswith("bestmove "):
+            bm = ln.split()[1]
+            break
+    try:                               # an aborted child closed the pipe
+        pp.stdin.write("quit\n"); pp.stdin.close()
+    except BrokenPipeError:
+        pass
+    pp.wait(timeout=30); wd.cancel()
+    err = pp.stderr.read()
+    return bm, nodes, err
+
+_cbm, _cnodes, _cerr = _cont_verify()
+check("CONT_HIST on: staged stream == order_moves at d10 (VERIFY mode)",
+      _cbm is not None and _cnodes and "MISMATCH" not in _cerr,
+      (_cerr.strip().splitlines() or ["no bestmove"])[-1] if _cbm is None
+      or "MISMATCH" in _cerr else f"nodes {_cnodes}")
 
 # --- 5j. FI-82: SPRT tranche pooling (harness, no games played) ---------- #
 # The pooled statistic decides campaigns; the two ways to corrupt it are
