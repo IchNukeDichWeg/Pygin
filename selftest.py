@@ -332,6 +332,10 @@ if os.path.exists("csearch.c"):
             ce._lib.set_cont_hist(0)
         except AttributeError:
             pass                       # pre-Q-01 csearch.so: no such toggle
+        try:
+            ce._lib.set_pawn_hist(0)   # PAWN_HIST: default OFF, same pin
+        except AttributeError:
+            pass                       # pre-abi-49 csearch.so
         # EP-01 FIDE-exact ep hashing: CONFIRMED into v40 (+4.31 null KEPT as
         # correctness -- repetition detection now matches the FIDE arbiter),
         # default ON -- part of the pinned reference search above.
@@ -1348,15 +1352,16 @@ if os.path.exists("cuci.py"):
           said and len(fps) == 2 and "hash_bits=23" in fps[1],
           "" if said else "no info string for Hash 200")
 
-# --- 5i2. CONT_HIST: the ON path keeps the two orderings identical ------- #
+# --- 5i2. CONT_HIST / PAWN_HIST: the ON path keeps the orderings identical  #
 # Off is covered by the ladder pins. On, the staged stream and order_moves
-# must add the same continuation scores; VERIFY mode (set_staged(2)) aborts
-# the process at the first node where they differ. Planted bug check
-# (08.12.2026): dropping the 1-ply row from the stager alone aborted at ply 3
-# of startpos d10. Paced Popen: a batched `quit` would stop the search early.
-def _cont_verify():
+# must add the same history scores; VERIFY mode (set_staged(2)) aborts the
+# process at the first node where they differ. Planted bug checks
+# (08.12.2026): dropping the 1-ply cont row, or the pawn row, from the stager
+# alone aborted at startpos d10. Paced Popen: a batched `quit` would stop the
+# search early.
+def _cont_verify(attr):
     boot = ("import sys; sys.path.insert(0, '.'); import cengine\n"
-            "cengine.Engine.CONT_HIST = True\n"
+            f"cengine.Engine.{attr} = True\n"
             "_o = cengine.Engine.__init__\n"
             "def _i(self, *a, **k):\n"
             "    _o(self, *a, **k); self._lib.set_staged(2)\n"
@@ -1383,11 +1388,12 @@ def _cont_verify():
     err = pp.stderr.read()
     return bm, nodes, err
 
-_cbm, _cnodes, _cerr = _cont_verify()
-check("CONT_HIST on: staged stream == order_moves at d10 (VERIFY mode)",
-      _cbm is not None and _cnodes and "MISMATCH" not in _cerr,
-      (_cerr.strip().splitlines() or ["no bestmove"])[-1] if _cbm is None
-      or "MISMATCH" in _cerr else f"nodes {_cnodes}")
+for _attr in ("CONT_HIST", "PAWN_HIST"):
+    _cbm, _cnodes, _cerr = _cont_verify(_attr)
+    check(f"{_attr} on: staged stream == order_moves at d10 (VERIFY mode)",
+          _cbm is not None and _cnodes and "MISMATCH" not in _cerr,
+          (_cerr.strip().splitlines() or ["no bestmove"])[-1] if _cbm is None
+          or "MISMATCH" in _cerr else f"nodes {_cnodes}")
 
 # --- 5j. FI-82: SPRT tranche pooling (harness, no games played) ---------- #
 # The pooled statistic decides campaigns; the two ways to corrupt it are

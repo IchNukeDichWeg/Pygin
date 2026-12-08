@@ -1927,9 +1927,35 @@ static inline void cont_update(int16_t* e, int bonus)
     *e = (int16_t)(h + bonus - h * ab / HIST_MAX);
 }
 
+/* PAWN_HIST: pawn-structure history, 08.12.2026, PENDING screen vs v67.
+ * g_phist[pawn bucket][candidate coloured pc]: a quiet move's success under
+ * THIS pawn structure, which outlives the move sequence that cont history
+ * keys on. Bucket = the from-scratch pawn key (the CORR_HIST helper) masked
+ * to PH_BITS; 512 buckets x 768 int16 = 768 KiB per thread. Read and
+ * updated exactly like the cont
+ * rows: summed into the quiet score in order_moves and the stager, depth^2
+ * bonus / malus at quiet cutoffs. Band with both armed: |history + 2 * cont
+ * + pawn| <= 4*16384, still inside the quiet band. Lifecycle = butterfly
+ * history (wiped per
+ * game move, halved under FI-12). 0 = v67 node-exact, and the pawn key is
+ * only computed when armed. */
+static int g_pawn_hist = 0;
+void set_pawn_hist(int v) { g_pawn_hist = v; }
+#define PH_BITS 9
+#define PH_SIZE (1 << PH_BITS)
+static __thread int16_t g_phist[PH_SIZE][CONT_N];
+
 /* per-game-move table policy, shared by cs_search_begin and the helpers */
 static void cont_new_move(int keep)
 {
+    if (g_pawn_hist) {
+        if (keep) {
+            int16_t* e = &g_phist[0][0];
+            for (int i = 0; i < PH_SIZE * CONT_N; i++) e[i] /= 2;
+        } else {
+            memset(g_phist, 0, sizeof(g_phist));
+        }
+    }
     if (!g_cont_hist) return;
     if (keep) {
         int16_t* e = &g_cont[0][0];
@@ -2466,7 +2492,8 @@ void cs_qsm_reset(void) { g_qsm_seen = g_qsm_flip = 0; }
 
 static void order_moves(const Board* b, uint32_t* mv, int n, int ply,
                         uint32_t counter_key, uint32_t tt_move,
-                        int* sc_out, const int16_t* ch1, const int16_t* ch2)
+                        int* sc_out, const int16_t* ch1, const int16_t* ch2,
+                        const int16_t* ph)
 {
     int color = b->turn, full = g_order_mode;
     uint32_t k0 = g_killers[ply][0], k1 = g_killers[ply][1];
@@ -2512,10 +2539,12 @@ static void order_moves(const Board* b, uint32_t* mv, int n, int ply,
             else if (key == counter_key) s = ORD_COUNTER;
             else {
                 s = g_history[color][(from << 6) | to];
-                if (ch1 || ch2) {                /* CONT_HIST (NULL = off) */
+                if (ch1 || ch2 || ph) {          /* CONT_HIST / PAWN_HIST
+                                                  * (NULL = off) */
                     int ck = cont_pc(color, m);
                     if (ch1) s += ch1[ck];
                     if (ch2) s += ch2[ck];
+                    if (ph)  s += ph[ck];
                 }
             }
         }
@@ -2642,6 +2671,7 @@ typedef struct {
                                          * only the TLS lookup moves to init */
     const int16_t* ch1;                 /* CONT_HIST rows (NULL = none) */
     const int16_t* ch2;
+    const int16_t* ph;                  /* PAWN_HIST row (NULL = off) */
     uint32_t cap[192]; int csc[192]; int ncap, icap;   /* B-07: adversarial
     * gen_captures ceiling computes to ~128 exactly; 192 = headroom */
     uint32_t bad[192]; int bsc[192]; int nbad, ibad;
@@ -2653,10 +2683,11 @@ typedef struct {
 
 static void stager_init(Stager* st, const Board* b, int ply,
                         uint32_t counter_key, uint32_t tt_move,
-                        const int16_t* ch1, const int16_t* ch2)
+                        const int16_t* ch1, const int16_t* ch2,
+                        const int16_t* ph)
 {
     st->b = b; st->ply = ply;
-    st->ch1 = ch1; st->ch2 = ch2;
+    st->ch1 = ch1; st->ch2 = ch2; st->ph = ph;
     st->counter_key = counter_key;
     st->tt_key = tt_move & 0x7FFF;
     st->stage = 0;
@@ -2766,11 +2797,13 @@ static uint32_t stager_next(Stager* st)
                         continue;                    /* already emitted */
                     int from = m & 63, to = (m >> 6) & 63;
                     int s = st->hist[(from << 6) | to];
-                    if (st->ch1 || st->ch2) {        /* CONT_HIST: same sum
+                    if (st->ch1 || st->ch2 || st->ph) {  /* CONT_HIST /
+                                                      * PAWN_HIST: same sum
                                                       * as order_moves */
                         int ck = cont_pc(color, m);
                         if (st->ch1) s += st->ch1[ck];
                         if (st->ch2) s += st->ch2[ck];
+                        if (st->ph)  s += st->ph[ck];
                     }
                     st->qpromo |= (int)((m >> 12) & 7);
                     st->qt[st->nqt] = m;
@@ -4433,7 +4466,7 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
     int msc[256];                    /* FI-02.4: lazy pick, no up-front sort */
     order_moves(b, moves, n,
                 ply < CS_MAXPLY ? ply : (g_score_hyg ? CS_MAXPLY - 1 : 0),
-                0, tt_move, msc, NULL, NULL);
+                0, tt_move, msc, NULL, NULL, NULL);
     for (int i = 0; i < n; i++) {
         uint32_t m = pick_next(moves, msc, i, n);
         if (qs_ttdone && (m & 0x7FFF) == tt_move)
@@ -4848,7 +4881,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             /* counter_key is not yet computed this far up the node, and 0 is
              * already its "none" sentinel -- captures order on MVV-LVA/SEE
              * anyway, so the counter slot buys nothing here. */
-            order_moves(b, pcm, npc, ply, 0, tt_move, NULL, NULL, NULL);
+            order_moves(b, pcm, npc, ply, 0, tt_move, NULL, NULL, NULL, NULL);
             for (int i = 0; i < npc; i++) {
                 uint32_t m = pcm[i] & 0x3FFFFF;
                 Board c = *b;
@@ -4898,6 +4931,8 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         if (p1) ch1 = ch1w = g_cont[p1 - 1];
         if (p2) ch2 = ch2w = g_cont[p2 - 1];
     }
+    int16_t* phr = g_pawn_hist                       /* PAWN_HIST row */
+                 ? g_phist[pawn_key(b) & (PH_SIZE - 1)] : NULL;
 
     /* P-23: staged ordering engages at not-in-check, full-ordering nodes
      * with P-43 off (single-reply needs the total move count up front);
@@ -4909,7 +4944,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
     int msc[256];                    /* FI-02.4: lazy-pick scores */
     int n = 0, sr_ext = 0;
     if (staged) {
-        stager_init(&st, b, ply, counter_key, tt_move, ch1, ch2);
+        stager_init(&st, b, ply, counter_key, tt_move, ch1, ch2, phr);
     } else {
         n = gen_legal(b, moves);
         if (n == 0) {                                /* ply-relative mate */
@@ -4929,9 +4964,10 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
              * array move-for-move at every eligible node. */
             uint32_t ref[256];
             for (int i = 0; i < n; i++) ref[i] = moves[i];
-            order_moves(b, ref, n, ply, counter_key, tt_move, NULL, ch1, ch2);
+            order_moves(b, ref, n, ply, counter_key, tt_move, NULL, ch1, ch2,
+                        phr);
             Stager vs;
-            stager_init(&vs, b, ply, counter_key, tt_move, ch1, ch2);
+            stager_init(&vs, b, ply, counter_key, tt_move, ch1, ch2, phr);
             for (int i = 0; i < n; i++) {
                 uint32_t sm = stager_next(&vs);
                 /* FI-02.3 tags live in bits 22-23 of order_moves' output;
@@ -4948,7 +4984,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                 abort();
             }
         }
-        order_moves(b, moves, n, ply, counter_key, tt_move, msc, ch1, ch2);
+        order_moves(b, moves, n, ply, counter_key, tt_move, msc, ch1, ch2, phr);
     }
 
     int color = b->turn, best = -CS_INF;
@@ -5034,7 +5070,8 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             continue;    /* frontier futility (P-04: declining node cuts more) */
 
         if (quiet) {
-            if (g_cont_hist) quiets_ck[nq] = (uint16_t)cont_pc(color, m);
+            if (g_cont_hist || g_pawn_hist)
+                quiets_ck[nq] = (uint16_t)cont_pc(color, m);
             quiets[nq++] = fromto;
         }
 
@@ -5099,13 +5136,14 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                 hist_update(color, fromto, bonus);
                 for (int q = 0; q < nq - 1; q++)
                     hist_update(color, quiets[q], -bonus);
-                if (ch1w || ch2w) {                  /* CONT_HIST: same rule;
-                                                      * the cutter is
-                                                      * quiets[nq-1] */
+                if (ch1w || ch2w || phr) {           /* CONT_HIST / PAWN_HIST:
+                                                      * same rule; the cutter
+                                                      * is quiets[nq-1] */
                     for (int q = 0; q < nq; q++) {
                         int bb = q == nq - 1 ? bonus : -bonus;
                         if (ch1w) cont_update(&ch1w[quiets_ck[q]], bb);
                         if (ch2w) cont_update(&ch2w[quiets_ck[q]], bb);
+                        if (phr)  cont_update(&phr[quiets_ck[q]], bb);
                     }
                 }
                 uint32_t kk = m & 0x7FFF;
@@ -5122,9 +5160,10 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                 int bonus = depth * depth;
                 for (int q = 0; q < nq; q++)
                     hist_update(color, quiets[q], -bonus);
-                for (int q = 0; q < nq && (ch1w || ch2w); q++) {  /* CONT_HIST */
+                for (int q = 0; q < nq && (ch1w || ch2w || phr); q++) {
                     if (ch1w) cont_update(&ch1w[quiets_ck[q]], -bonus);
                     if (ch2w) cont_update(&ch2w[quiets_ck[q]], -bonus);
+                    if (phr)  cont_update(&phr[quiets_ck[q]], -bonus);
                 }
             }
             break;
@@ -5312,7 +5351,7 @@ static uint32_t root_search(const Board* rb, int depth, int alpha, int beta,
         if (tt_load(&g_tt[key & TT_MASK], key, &e))
             prev_key = TT_MOVE(e);
     }
-    order_moves(&b, moves, n, 0, 0, prev_key, NULL, NULL, NULL);
+    order_moves(&b, moves, n, 0, 0, prev_key, NULL, NULL, NULL, NULL);
 
     /* FI-06(a): same root position as the recorded iteration -> keep the
      * ordered-first move, stable-sort the rest by prior subtree node
@@ -5747,7 +5786,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 48; }  /* 48 = set_cont_hist live again;
+int csearch_abi(void) { return 49; }  /* 49 = set_pawn_hist;
+                                       * 48 = set_cont_hist live again;
                                        * 47 = set_null_r50;
                                        * 46 = set_tt_mate_r50;
                                        * 45 = set_probcut_mate;
