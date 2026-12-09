@@ -1,0 +1,48 @@
+{
+ "decision": null,
+ "llr": -1.606949941185474,
+ "next_offset": 5000,
+ "pairs": 5000,
+ "penta": [
+  194,
+  1244,
+  2185,
+  1174,
+  203
+ ],
+ "runs": [
+  {
+   "adjudicate": true,
+   "book1": null,
+   "book2": null,
+   "chess960": false,
+   "core1_md5": "1677bfad811148650c284d1e24a914df",
+   "core2_md5": "1677bfad811148650c284d1e24a914df",
+   "decision": null,
+   "engine1": "engine_pawnhist",
+   "engine2": "cengine",
+   "fen_file": "UHO_4060_v4.epd",
+   "instrument_key": "kf63b7e05",
+   "llr": -1.606949941185474,
+   "mode": "clock 10.00+0.10",
+   "offset": 0,
+   "positions": 5000,
+   "positions_played": 5000,
+   "run_id": "2776c5354414",
+   "seed": 67,
+   "sf_elo": 3000,
+   "sf_our_clock": false,
+   "sf_version": null,
+   "smp": 1,
+   "sprt": {
+    "alpha": 0.05,
+    "beta": 0.05,
+    "elo0": 0.0,
+    "elo1": 4.0,
+    "model": "normalized"
+   },
+   "started": "2026-12-09T01:54:02+01:00",
+   "workers": 9
+  }
+ ]
+}

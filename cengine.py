@@ -1641,7 +1641,9 @@ class Engine:
     # 1.18 MB per-thread table. False = v67 node-exact (bench 593,598).
     CONT_HIST = False
 
-    # PAWN_HIST (08.12.2026, PENDING screen vs v67): pawn-structure history
+    # PAWN_HIST (08.12.2026; NULL 09.12.2026: -1.81 +/-4.3 over the full
+    # 10k at 10+0.1 vs v67, SPRT [0,4] LLR -1.61, no decision; kept off,
+    # mechanism kept for a re-test on top of CONT_HIST): pawn-structure history
     # in quiet move ordering. A 512-bucket table keyed by the pawn hash, per
     # candidate coloured piece-to, summed onto butterfly history and updated
     # at quiet cutoffs with the butterfly rule. Other engines report it as a

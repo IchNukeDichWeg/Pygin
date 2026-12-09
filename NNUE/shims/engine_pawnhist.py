@@ -22,6 +22,10 @@ TIMED instrument, 10+0.1 on the Mac at cores/2 vs cengine, seed 67: the same
 instrument as the CONT_HIST screen. The pawn key is recomputed at every
 negamax node and the table is 768 KiB per thread, so NPS drops; a --nodes run
 would hide that. A screen ACCEPT still needs the fixed-budget confirm.
+
+RESULT 09.12.2026: NULL. -1.81 +/-4.3 Elo (normalized -2.85) over the full
+10,000 games, SPRT LLR -1.61, no decision. Ran to budget, so the number is
+unbiased. State: NNUE/campaigns/sprt_pawnhist_tc10+0.1.json.
 """
 
 import cengine
