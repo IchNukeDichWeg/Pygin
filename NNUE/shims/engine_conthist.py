@@ -28,6 +28,11 @@ screen pattern of the recent net screens. The 1.18 MB per-thread table and
 the extra reads cost NPS (bench: ~-3%, noisy), and a --nodes run would see
 only the tree-quality half. A screen ACCEPT still needs the fixed-budget
 confirm before it ships.
+
+RESULT 09.12.2026: SPRT ACCEPT H1 at 3,721 pairs (7,444 games, LLR +2.956),
+stopped early. Verdict only: the early stop biases the magnitude upward, so
+the fixed-budget confirm owes the number. State:
+NNUE/campaigns/sprt_conthist_tc10+0.1.json.
 """
 
 import cengine

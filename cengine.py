@@ -618,7 +618,8 @@ DORMANT (default OFF, mechanism kept for longer-TC re-tests):
     (v30's #1.6, piece-to keyed int16 tables) bought nothing at this depth
     and their ~1.6MB of tables cost cache; OFF = v36 node-exact). Deleted
     27.07.2026; re-added 08.12.2026 in the coloured one-table form as
-    CONT_HIST, PENDING a screen on the NNUE core.
+    CONT_HIST, which PASSED its screen on the NNUE core (SPRT ACCEPT H1,
+    09.12.2026); fixed-budget confirm owed.
   * (EP-01 graduated from this list to ON-by-default: CONFIRMED into v40,
     see the ledger above.)
   * FI-08 qsearch depth-0 eviction guard (set_qs_evict_max; +0.14 +/-6.8
@@ -1627,7 +1628,9 @@ class Engine:
     # Bench 593,598 either way.
     NULL_R50_GATE = False
 
-    # CONT_HIST (re-added 08.12.2026, PENDING screen vs v67): continuation
+    # CONT_HIST (re-added 08.12.2026; SCREEN PASSED 09.12.2026: 10+0.1 vs
+    # v67, SPRT [0,4] ACCEPT H1 at 3,721 pairs, stopped early, so no effect
+    # size yet; a fixed-budget confirm decides the default): continuation
     # history in quiet move ordering. One table keyed by the coloured
     # piece-to of the previous move (1-ply) and of our own move before it
     # (2-ply), summed onto butterfly history; quiet cutoffs update it with the
