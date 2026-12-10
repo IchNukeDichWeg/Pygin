@@ -2038,6 +2038,23 @@ void set_se_double(int v) { g_se_double = v ? 1 : 0; }
 static int g_se_dmargin = 16;
 static int g_se_tmargin = 100;
 
+/* LMR_CHIST: 10.12.2026, PENDING screen (engine survey 4.8). The LMR of a
+ * quiet move moves by its full history score: butterfly + both
+ * continuation-history rows (move ordering adds PAWN_HIST too; this does
+ * not), divided by g_lmrch_div and clamped to +-2 ply. Good history reduces less, bad
+ * history more. FI-04's LMR_HIST read the butterfly table alone and moved
+ * R by at most 1 (null, twice); 20 of 22 surveyed engines use the summed
+ * form. Screened with CONT_HIST on, since without it only the butterfly
+ * term is left. Overrides LMR_HIST for quiets. 0 = v67 node-exact.
+ * Divisor 256, not Stockfish's ~8k: this engine's history bonus is depth^2,
+ * so the sum stays small. Measured at the LMR site (CONT_HIST on, 2
+ * positions, d12, 168,350 reads): |sum| < 64 60.5%, < 256 19.8%, < 1k 19.3%,
+ * 1k+ 0.4%. At 8192 the toggle never fired; at 256 about a fifth of the
+ * reduced quiets move by one or two plies. */
+static int g_lmr_chist = 0;
+void set_lmr_chist(int v) { g_lmr_chist = v ? 1 : 0; }
+static int g_lmrch_div = 256;
+
 /* CAPT_HIST: capture history, 10.12.2026, PENDING screen vs v67 (survey 4.4,
  * the FI-05 idea, never built before). g_capth[colour][mover PT][to][victim
  * PT]: how often this capture cut. Captures order on MVV plus the table
@@ -5484,7 +5501,17 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             if (g_cutnode_lmr && cutnode && !is_pv) R++;   /* FI-103 */
             if (g_ttpv_lmr && ttpv && R) R--;             /* FI-104 */
             if (g_improving && !improving) R++;      /* P-04: sharpen declining lines */
-            if (g_lmr_hist && quiet) {               /* FI-04: history nudge --
+            if (g_lmr_chist && quiet) {              /* LMR_CHIST */
+                int hs = g_history[b->turn][((m & 63) << 6) | ((m >> 6) & 63)];
+                if (ch1 || ch2) {
+                    int ck = cont_pc(color, m);
+                    if (ch1) hs += ch1[ck];
+                    if (ch2) hs += ch2[ck];
+                }
+                int adj = hs / g_lmrch_div;
+                if (adj > 2) adj = 2; else if (adj < -2) adj = -2;
+                R -= adj;
+            } else if (g_lmr_hist && quiet) {        /* FI-04: history nudge --
                                                       * quiet-only butterfly
                                                       * table (FI-64 gate) */
                 int adj = g_history[b->turn][((m & 63) << 6) | ((m >> 6) & 63)]
@@ -6244,7 +6271,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 60; }  /* 60 = set_corr_full;
+int csearch_abi(void) { return 61; }  /* 61 = set_lmr_chist;
+                                       * 60 = set_corr_full;
                                        * 59 = set_se_double;
                                        * 58 = set_singular_ext;
                                        * 57 = set_hist_keep(2) keeps all;

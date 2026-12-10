@@ -372,6 +372,10 @@ if os.path.exists("csearch.c"):
             ce._lib.set_corr_full(0)   # CORR_FULL: default OFF
         except AttributeError:
             pass                       # pre-abi-60 csearch.so
+        try:
+            ce._lib.set_lmr_chist(0)   # LMR_CHIST: default OFF
+        except AttributeError:
+            pass                       # pre-abi-61 csearch.so
         # EP-01 FIDE-exact ep hashing: CONFIRMED into v40 (+4.31 null KEPT as
         # correctness -- repetition detection now matches the FIDE arbiter),
         # default ON -- part of the pinned reference search above.
@@ -1527,6 +1531,14 @@ check("SE_DOUBLE on top of SINGULAR_EXT: the tree moves (2 positions, d12)",
       _se1 is not None and _se2 is not None and _se1 != _se2,
       f"SE {_se1:,} vs SE+double {_se2:,} nodes"
       if _se1 is not None and _se2 is not None else "run failed")
+# LMR_CHIST reads the continuation rows, so it is checked with CONT_HIST on:
+# on-both must differ from CONT_HIST alone.
+_lc1 = _toggle_nodes2(["CONT_HIST"])
+_lc2 = _toggle_nodes2(["CONT_HIST", "LMR_CHIST"])
+check("LMR_CHIST on top of CONT_HIST: the tree moves (2 positions, d12)",
+      _lc1 is not None and _lc2 is not None and _lc1 != _lc2,
+      f"CONT_HIST {_lc1:,} vs +LMR_CHIST {_lc2:,} nodes"
+      if _lc1 is not None and _lc2 is not None else "run failed")
 # Pin: SINGULAR_EXT alone must stay the tree of 20bbe2d. A first SE_DOUBLE
 # draft split its if/else chain and silently changed SE alone; the check
 # above could not see it. Re-pin only on a deliberate SINGULAR_EXT change

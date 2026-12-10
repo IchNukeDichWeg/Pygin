@@ -1419,6 +1419,15 @@ class Engine:
     # node-exact.
     CORR_FULL = False
 
+    # LMR_CHIST (10.12.2026, PENDING screen; engine survey 4.8): a quiet
+    # move's LMR moves by its summed history (butterfly + both continuation
+    # rows) / 256, clamped to +-2 ply (the history bonus here is depth^2,
+    # so the sum is small: 8192 never fired). Overrides LMR_HIST for quiets.
+    # Screened with CONT_HIST on (engine_lmrchist.py vs engine_conthist.py),
+    # since without it only the butterfly term is left. False = v67
+    # node-exact.
+    LMR_CHIST = False
+
     # Lazy-SMP worker count. Plain class default -- no environment
     # read; hosts set it on the instance (match.py --smp).
     SMP_WORKERS = 1
@@ -2008,8 +2017,8 @@ class Engine:
 
         lib = ctypes.CDLL(os.path.join(_DIR, self.CSEARCH_SO))
         # BUG-04: must match the NEWEST abi whose exports this file calls
-        # (abi 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
-        if lib.csearch_abi() < 60:
+        # (abi 61 = set_lmr_chist; 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
+        if lib.csearch_abi() < 61:
             raise RuntimeError("csearch.so too old -- rebuild via ./setup.sh")
         # FI-27: csearch.so links its OWN eval_c.c -- a shortcut rebuild that
         # touched eval_c without relinking csearch would silently drift the
@@ -2056,7 +2065,7 @@ class Engine:
               self.SINGULAR, self.SE_MIN_DEPTH, self.SE_MARGIN, self.SE_BUDGET,
               self.KILLER_INHERIT, self.QUIET_MALUS_ALL, self.HIST_KEEP,
               self.HIST_KEEP_ALL, self.SINGULAR_EXT, self.SE_DOUBLE,
-              self.CORR_FULL,
+              self.CORR_FULL, self.LMR_CHIST,
             self.QS_TTFIRST, self.REP_STRICT, self.QS_SEE_MARGIN,
             self.CUTNODE_LMR, self.TTPV_LMR,
             self.RAZOR_MARGIN, self.RAZOR_DEPTH,
@@ -2230,6 +2239,7 @@ class Engine:
         lib.set_singular_ext(1 if self.SINGULAR_EXT else 0)         # 4.6
         lib.set_se_double(1 if self.SE_DOUBLE else 0)               # 4.6
         lib.set_corr_full(1 if self.CORR_FULL else 0)               # 4.5
+        lib.set_lmr_chist(1 if self.LMR_CHIST else 0)               # 4.8
         lib.set_hist_keep(2 if self.HIST_KEEP_ALL                   # FI-12 /
                           else 1 if self.HIST_KEEP else 0)          # 4.7
         lib.set_qs_ttfirst(1 if self.QS_TTFIRST else 0)             # FI-67
