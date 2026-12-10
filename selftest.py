@@ -340,6 +340,10 @@ if os.path.exists("csearch.c"):
             ce._lib.set_qs_nnue(0)     # QS_NNUE: default OFF, same pin
         except AttributeError:
             pass                       # pre-abi-50 csearch.so
+        try:
+            ce._lib.set_capt_hist(0)   # CAPT_HIST: default OFF, same pin
+        except AttributeError:
+            pass                       # pre-abi-51 csearch.so
         # EP-01 FIDE-exact ep hashing: CONFIRMED into v40 (+4.31 null KEPT as
         # correctness -- repetition detection now matches the FIDE arbiter),
         # default ON -- part of the pinned reference search above.
@@ -1356,7 +1360,7 @@ if os.path.exists("cuci.py"):
           said and len(fps) == 2 and "hash_bits=23" in fps[1],
           "" if said else "no info string for Hash 200")
 
-# --- 5i2. CONT_HIST / PAWN_HIST: the ON path keeps the orderings identical  #
+# --- 5i2. CONT/PAWN/CAPT_HIST: the ON path keeps the orderings identical   #
 # Off is covered by the ladder pins. On, the staged stream and order_moves
 # must add the same history scores; VERIFY mode (set_staged(2)) aborts the
 # process at the first node where they differ. Planted bug checks
@@ -1392,7 +1396,7 @@ def _cont_verify(attr):
     err = pp.stderr.read()
     return bm, nodes, err
 
-for _attr in ("CONT_HIST", "PAWN_HIST"):
+for _attr in ("CONT_HIST", "PAWN_HIST", "CAPT_HIST"):
     _cbm, _cnodes, _cerr = _cont_verify(_attr)
     check(f"{_attr} on: staged stream == order_moves at d10 (VERIFY mode)",
           _cbm is not None and _cnodes and "MISMATCH" not in _cerr,

@@ -1945,9 +1945,43 @@ void set_pawn_hist(int v) { g_pawn_hist = v; }
 #define PH_SIZE (1 << PH_BITS)
 static __thread int16_t g_phist[PH_SIZE][CONT_N];
 
+/* CAPT_HIST: capture history, 10.12.2026, PENDING screen vs v67 (survey 4.4,
+ * the FI-05 idea, never built before). g_capth[colour][mover PT][to][victim
+ * PT]: how often this capture cut. Captures order on MVV plus the table
+ * (victim * 1024 + h / 16, so a full-strength entry moves a capture by about
+ * one victim class) with LVA as the last tie-break; the SEE split into good
+ * and bad captures is unchanged. Updated at every beta cutoff in negamax: the
+ * cutting capture gets the depth^2 bonus, every other capture tried at the
+ * node gets the malus (a quiet cutter too). Read by order_moves and the
+ * stager alike (so VERIFY mode holds), and so by qsearch, ProbCut and the
+ * root; only negamax cutoffs write it. As with quiet history, the stager
+ * scores captures when its stage runs, after the TT move's subtree may have
+ * updated the table, so the staged and array paths can order a node
+ * differently in a live search (VERIFY compares at node entry). Capture
+ * promotions share one slot per victim whatever the promotion piece.
+ * 16 KiB __thread; wiped per game move like butterfly history (halved under
+ * FI-12). 0 = v67 node-exact: no reads, no writes. */
+static int g_capt_hist = 0;
+void set_capt_hist(int v) { g_capt_hist = v ? 1 : 0; }
+static __thread int16_t g_capth[2][8][64][8];
+
+static inline int16_t* capth_slot(int color, uint32_t m)
+{
+    return &g_capth[color][(m >> MV_SHIFT_MOVER) & 7][(m >> 6) & 63]
+                   [(m >> MV_SHIFT_VICTIM) & 7];
+}
+
 /* per-game-move table policy, shared by cs_search_begin and the helpers */
 static void cont_new_move(int keep)
 {
+    if (g_capt_hist) {
+        if (keep) {
+            int16_t* e = &g_capth[0][0][0][0];
+            for (int i = 0; i < 2 * 8 * 64 * 8; i++) e[i] /= 2;
+        } else {
+            memset(g_capth, 0, sizeof(g_capth));
+        }
+    }
     if (g_pawn_hist) {
         if (keep) {
             int16_t* e = &g_phist[0][0];
@@ -1986,6 +2020,13 @@ void set_order_mode(int m) { g_order_mode = m; }
 #define ORD_KILLER1   800000
 #define ORD_COUNTER   700000
 #define ORD_BADCAP   (-900000)
+
+/* the capture ordering score: MVV-LVA, or MVV + capture history when armed */
+static inline int capt_order(int color, uint32_t m, int victim, int mover)
+{
+    if (!g_capt_hist) return ORD_CAPTURE + victim * 100 - mover;
+    return ORD_CAPTURE + victim * 1024 + *capth_slot(color, m) / 16 - mover;
+}
 
 /* --- Phase-3 step 2: C-array transposition table ---------------------- *
  * Fixed-size, always-allocated, 24-byte entries; depth-preferred replace;
@@ -2508,7 +2549,7 @@ static void order_moves(const Board* b, uint32_t* mv, int n, int ply,
         if (full && tt_move && (m & 0x7FFF) == tt_move) {
             s = ORD_TT;                                /* TT move first */
         } else if (victim) {
-            s = ORD_CAPTURE + victim * 100 - mover;   /* MVV-LVA */
+            s = capt_order(color, m, victim, mover);  /* MVV-LVA (+ CAPT_HIST) */
             if (full && mover > victim) {              /* maybe losing -> SEE */
                 int sv = see(b->pawns, b->knights, b->bishops, b->rooks,
                              b->queens, b->kings, b->occ[WHITE], b->occ[BLACK],
@@ -2730,7 +2771,7 @@ static uint32_t stager_next(Stager* st)
                     int from = m & 63, to = (m >> 6) & 63;
                     int victim = (m >> MV_SHIFT_VICTIM) & 7;
                     int mover  = (m >> MV_SHIFT_MOVER) & 7;
-                    int s = ORD_CAPTURE + victim * 100 - mover;
+                    int s = capt_order(color, m, victim, mover);
                     if (mover > victim) {            /* maybe losing -> SEE */
                         int sv = see(b->pawns, b->knights, b->bishops,
                                      b->rooks, b->queens, b->kings,
@@ -4926,7 +4967,8 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             int npc = gen_noisy(b, pcm);
             /* counter_key is not yet computed this far up the node, and 0 is
              * already its "none" sentinel -- captures order on MVV-LVA/SEE
-             * anyway, so the counter slot buys nothing here. */
+             * (plus capture history under CAPT_HIST) anyway, so the counter
+             * slot buys nothing here. */
             order_moves(b, pcm, npc, ply, 0, tt_move, NULL, NULL, NULL, NULL);
             for (int i = 0; i < npc; i++) {
                 uint32_t m = pcm[i] & 0x3FFFFF;
@@ -5037,6 +5079,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
     uint32_t best_move = 0;
     uint32_t quiets[256]; int nq = 0;
     uint16_t quiets_ck[256];             /* CONT_HIST: their coloured pc */
+    uint32_t caps_tried[64]; int nct = 0;    /* CAPT_HIST: searched captures */
     int lmp_lim = (g_prune && !is_pv && !in_chk && depth <= 3) ? g_lmp[depth] : 999;
     CheckInfo ci; int ci_state = 0;      /* XFUT: 0 not built, 1 built */
     for (int i = 0; ; i++) {
@@ -5119,6 +5162,8 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             if (g_cont_hist || g_pawn_hist)
                 quiets_ck[nq] = (uint16_t)cont_pc(color, m);
             quiets[nq++] = fromto;
+        } else if (g_capt_hist && victim && nct < 64) {
+            caps_tried[nct++] = m;                   /* CAPT_HIST */
         }
 
         /* P-01 check extension (never combines with LMR: R needs !gives_check)
@@ -5177,6 +5222,16 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         if (v > best) { best = v; best_move = m; }
         if (v > alpha) alpha = v;
         if (alpha >= beta) {                         /* fail-hard cutoff */
+            if (g_capt_hist) {                       /* CAPT_HIST: the cutter
+                                                      * (if a capture) gains,
+                                                      * every other searched
+                                                      * capture loses */
+                int bonus = depth * depth;
+                if (victim) cont_update(capth_slot(color, m), bonus);
+                for (int q = 0; q < nct; q++)
+                    if ((caps_tried[q] & 0x7FFF) != (m & 0x7FFF))
+                        cont_update(capth_slot(color, caps_tried[q]), -bonus);
+            }
             if (quiet) {
                 int bonus = depth * depth;
                 hist_update(color, fromto, bonus);
@@ -5832,7 +5887,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 50; }  /* 50 = set_qs_nnue; 49 = set_pawn_hist;
+int csearch_abi(void) { return 51; }  /* 51 = set_capt_hist;
+                                       * 50 = set_qs_nnue; 49 = set_pawn_hist;
                                        * 48 = set_cont_hist live again;
                                        * 47 = set_null_r50;
                                        * 46 = set_tt_mate_r50;
