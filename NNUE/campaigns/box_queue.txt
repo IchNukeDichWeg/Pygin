@@ -25,3 +25,4 @@ nmpcut-screen: NNUE/shims/engine_nmpcut.py cengine.py 5000 0 --workers 0 --nodes
 hindsight-screen: NNUE/shims/engine_hindsight.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
 nodetm-screen: NNUE/shims/engine_nodetm.py cengine.py 5000 0 --workers HALF --tc 10+0.1 --seed 67 --sprt --sprt-min-pairs 1500
 nodetm135-screen: NNUE/shims/engine_nodetm135.py cengine.py 5000 0 --workers HALF --tc 10+0.1 --seed 67 --sprt --sprt-min-pairs 1500
+histkeepall-screen: NNUE/shims/engine_histkeepall.py NNUE/shims/engine_conthist.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500

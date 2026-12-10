@@ -1484,12 +1484,41 @@ def _toggle_nodes(attr):
     return None
 
 _tg_off = _toggle_nodes(None)
-for _attr in ("RFP_BLEND", "FH_BLEND", "NMP_CUT", "HINDSIGHT"):
+for _attr in ("RFP_BLEND", "FH_BLEND", "NMP_CUT", "HINDSIGHT",
+              "HIST_KEEP_ALL"):     # 2nd and 3rd search start warm
     _tg_on = _toggle_nodes(_attr)
     check(f"{_attr} on: the tree moves (3 positions, d10)",
           _tg_off is not None and _tg_on is not None and _tg_on != _tg_off,
           f"on {_tg_on:,} vs off {_tg_off:,} nodes"
           if _tg_on is not None and _tg_off is not None else "run failed")
+
+# --- 5i4b. HIST_KEEP_ALL: kept across moves, wiped per game ------------- #
+# Search B cold, then A then B (B starts warm: must differ), then A,
+# new_game(), B (must equal the cold B exactly). TT reset before each search,
+# so only the history tables carry over; CONT_HIST on so the continuation
+# table is covered too. Fresh process.
+_hk_code = (
+    "import sys; sys.path.insert(0, '.'); import chess, cengine\n"
+    "cengine.Engine.HIST_KEEP_ALL = True\n"
+    "cengine.Engine.CONT_HIST = True\n"
+    "e = cengine.Engine(); L = e._lib\n"
+    "A = chess.Board('r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P4/2PBPN2/PP1N1PPP/R2QK2R w KQ - 0 8')\n"
+    "B = chess.Board('r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1')\n"
+    "def run(b):\n"
+    "    L.cs_tt_reset(); e.get_best_move(b, 9); return e.nodes\n"
+    "cold = run(B); run(A); warm = run(B); run(A); e.new_game(); fresh = run(B)\n"
+    "print('HKA', cold, warm, fresh)\n")
+try:
+    _r = subprocess.run([sys.executable, "-c", _hk_code], capture_output=True,
+                        text=True, timeout=120)
+    _ln = [x for x in _r.stdout.splitlines() if x.startswith("HKA ")]
+    _v = [int(x) for x in _ln[0].split()[1:]] if _ln else None
+except subprocess.TimeoutExpired:
+    _v = None
+check("HIST_KEEP_ALL: tables kept across moves, wiped by new_game",
+      bool(_v) and _v[1] != _v[0] and _v[2] == _v[0],
+      f"cold {_v[0]:,}, warm {_v[1]:,}, after new_game {_v[2]:,}" if _v
+      else "run failed")
 
 # --- 5i5. NODE_TM: the root node share the time manager reads ------------ #
 # cs_root_node_frac must report the best move's share of this game move's

@@ -2028,6 +2028,7 @@ static inline int16_t* capth_slot(int color, uint32_t m)
 /* per-game-move table policy, shared by cs_search_begin and the helpers */
 static void cont_new_move(int keep)
 {
+    if (keep == 2) return;              /* HIST_KEEP_ALL: every table stays */
     if (g_capt_hist) {
         if (keep) {
             int16_t* e = &g_capth[0][0][0][0];
@@ -2060,10 +2061,34 @@ static void cont_new_move(int keep)
  * instead of wiping starts the ordering warm exactly like the TT does, and
  * the TT-warm family is 2-for-2 (P-14 +23.5, P-44 +8.1). Counter-prior:
  * history refinements keep measuring null (Q-01, FI-04, FI-23). Killers and
- * countermoves stay wiped -- they are ply-indexed and a shifted root makes
- * them wrong, not merely stale. 0 = v53 node-exact. */
+ * countermoves stay wiped in this mode (killers are ply-indexed, a shifted
+ * root makes them wrong; HIST_KEEP_ALL below keeps countermoves, which are
+ * indexed by the previous move, not the ply). 0 = v53 node-exact. */
 static int g_hist_keep = 0;
-void set_hist_keep(int v) { g_hist_keep = v; }
+void set_hist_keep(int v) { g_hist_keep = (v == 2) ? 2 : (v ? 1 : 0); }
+/* HIST_KEEP_ALL new-game generation: cs_new_game bumps it; each thread wipes
+ * its own (__thread) tables once when it sees a new value. Only mode 2 reads
+ * it, so modes 0 and 1 stay node-exact. Without this a match worker carries
+ * one game's tables into the next game (same opening, colours swapped). */
+static int g_ng_gen = 0;
+static __thread int g_ng_seen = 0;
+void cs_new_game(void) { __atomic_fetch_add(&g_ng_gen, 1, __ATOMIC_RELAXED); }
+static int hist_keep_now(void)
+{
+    if (g_hist_keep != 2) return g_hist_keep;
+    int gen = __atomic_load_n(&g_ng_gen, __ATOMIC_RELAXED);
+    if (gen != g_ng_seen) { g_ng_seen = gen; return 0; }   /* new game: wipe */
+    return 2;
+}
+/* HIST_KEEP_ALL (set_hist_keep(2)), 10.12.2026, PENDING screen (engine
+ * survey 4.7): keep EVERY move-ordering table across game moves -- main,
+ * continuation, capture and pawn history and the countermove table -- with
+ * no halving. Killers stay wiped (ply-indexed, a shifted root makes them
+ * wrong). All 22 surveyed engines keep their histories; Simbelmyne gained
+ * +6.85 by dropping its aging, +2.96 by keeping countermoves. FI-12's
+ * halving of the main table alone read +1.74 +/-15 (null); this differs in
+ * keeping all tables, which matters once CONT_HIST is on. The tables are
+ * gravity-bounded (hist_update / cont_update), so they cannot overflow. */
 /* 0 = plain MVV-LVA baseline (for value-identity verification), 1 = full. */
 static int g_order_mode = 1;
 void set_order_mode(int m) { g_order_mode = m; }
@@ -5495,15 +5520,17 @@ void cs_search_begin(const uint64_t* hist, int nhist, double budget_sec)
         for (int i = 0; i < nhist; i++) g_hist[i] = hist[i];
         g_nhist = nhist;
     }
-    if (g_hist_keep) {                       /* FI-12: decay, do not wipe */
+    int hk = hist_keep_now();            /* HIST_KEEP_ALL: 0 on a new game */
+    if (hk == 2) {                           /* HIST_KEEP_ALL: keep */
+    } else if (hk) {                         /* FI-12: halve, don't wipe */
         for (int c = 0; c < 2; c++)
             for (int i = 0; i < 4096; i++) g_history[c][i] /= 2;
     } else {
         memset(g_history, 0, sizeof(g_history));
     }
     memset(g_killers, 0, sizeof(g_killers));
-    memset(g_counter, 0, sizeof(g_counter));
-    cont_new_move(g_hist_keep);          /* CONT_HIST: same lifecycle */
+    if (hk != 2) memset(g_counter, 0, sizeof(g_counter));
+    cont_new_move(hk);                   /* CONT_HIST: same lifecycle */
     g_root_pv_len = 0;                   /* PV-01: fresh line per game move */
     __atomic_fetch_add(&g_move_gen, 1, __ATOMIC_RELAXED);  /* FI-47 S-06:
                                          * tells a pooled helper to apply the
@@ -5772,15 +5799,17 @@ static uint64_t g_pool_gen   = 0;   /* bumped per iteration */
 /* Mirror cs_search_begin's per-move table policy inside a helper. */
 static void helper_new_move(void)
 {
-    if (g_hist_keep) {                       /* FI-12: halve, don't wipe */
+    int hk = hist_keep_now();            /* HIST_KEEP_ALL: 0 on a new game */
+    if (hk == 2) {                           /* HIST_KEEP_ALL: keep */
+    } else if (hk) {                         /* FI-12: halve, don't wipe */
         for (int c = 0; c < 2; c++)
             for (int i = 0; i < 4096; i++) g_history[c][i] /= 2;
     } else {
         memset(g_history, 0, sizeof(g_history));
     }
     memset(g_killers, 0, sizeof(g_killers));
-    memset(g_counter, 0, sizeof(g_counter));
-    cont_new_move(g_hist_keep);          /* CONT_HIST */
+    if (hk != 2) memset(g_counter, 0, sizeof(g_counter));
+    cont_new_move(hk);                   /* CONT_HIST */
 }
 
 static void* helper_entry(void* p)
@@ -6014,7 +6043,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 56; }  /* 56 = cs_root_node_frac;
+int csearch_abi(void) { return 57; }  /* 57 = set_hist_keep(2) keeps all;
+                                       * 56 = cs_root_node_frac;
                                        * 55 = set_hindsight;
                                        * 54 = set_nmp_cut;
                                        * 53 = set_fh_blend;

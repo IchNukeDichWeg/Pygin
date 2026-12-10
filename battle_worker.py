@@ -322,6 +322,7 @@ def engine_worker(conn, engine_path, use_book, pv_uci=False, book_path=None,
 
     mate_score = int(getattr(engine, "MATE_SCORE", 1_000_000))
     mate_threshold = int(getattr(engine, "MATE_THRESHOLD", mate_score - 1_000))
+    _last_game = [None, 0]     # (start FEN, move count) of the last request
 
     while True:
         try:
@@ -386,6 +387,17 @@ def engine_worker(conn, engine_path, use_book, pv_uci=False, book_path=None,
                 # bare-FEN requests left engines threefold-blind in matches
                 # (won positions could shuffle into arbiter draws).
                 _start_fen, _ucis = fen
+                # A new game: a different start, a move stack that did not
+                # grow, or one that grew by an odd count (this engine now
+                # plays the other colour; within a game it grows by 2).
+                # Engines that keep tables across moves (HIST_KEEP_ALL) wipe
+                # them here; for every other engine new_game is a no-op or
+                # absent.
+                if (_start_fen != _last_game[0] or len(_ucis) <= _last_game[1]
+                        or (len(_ucis) - _last_game[1]) % 2) \
+                        and hasattr(engine, "new_game"):
+                    engine.new_game()
+                _last_game[0], _last_game[1] = _start_fen, len(_ucis)
                 board = board_from_fen(_start_fen)
                 for _u in _ucis:
                     board.push(chess.Move.from_uci(_u))

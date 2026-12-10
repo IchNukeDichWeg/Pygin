@@ -1372,6 +1372,8 @@ def main():
                     apply_contempt(pending_contempt)
                     pending_contempt = None
                 engine._lib.cs_tt_reset()
+                if hasattr(engine, "new_game"):
+                    engine.new_game()        # HIST_KEEP_ALL: wipe kept tables
                 engine.last_score = 0        # reset the TB difficulty gate
                 board = chess.Board(chess960=chess960)
                 board_rejected = False

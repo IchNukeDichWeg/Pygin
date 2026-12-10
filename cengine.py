@@ -1374,6 +1374,19 @@ class Engine:
     # better ones. That closes the history-refinement vein at 0-for-4
     # (Q-01, FI-04, FI-23, FI-12). Dormant, do-not-retry.
     HIST_KEEP = False
+    # HIST_KEEP_ALL (10.12.2026, PENDING screen; engine survey 4.7): keep
+    # every move-ordering table across game moves -- main, continuation,
+    # capture and pawn history and countermoves -- unhalved; killers are
+    # still wiped. Overrides HIST_KEEP. Screened with CONT_HIST on (against
+    # engine_conthist), because the continuation table is where most of the
+    # lost signal sits. All 22 surveyed engines keep histories. The tables
+    # are wiped once per game (new_game(), called by match.py's worker and
+    # cuci's ucinewgame), so a match does not carry them between games.
+    # KNOWN LIMIT: the tables are per-thread and cuci starts a new thread for
+    # every `go`, so under the UCI host nothing is kept; a ship needs a
+    # persistent search thread there. The match worker searches on one
+    # thread, so the screen measures the real effect. False = v67 node-exact.
+    HIST_KEEP_ALL = False
 
     # Lazy-SMP worker count. Plain class default -- no environment
     # read; hosts set it on the instance (match.py --smp).
@@ -1964,8 +1977,8 @@ class Engine:
 
         lib = ctypes.CDLL(os.path.join(_DIR, self.CSEARCH_SO))
         # BUG-04: must match the NEWEST abi whose exports this file calls
-        # (abi 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
-        if lib.csearch_abi() < 56:
+        # (abi 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
+        if lib.csearch_abi() < 57:
             raise RuntimeError("csearch.so too old -- rebuild via ./setup.sh")
         # FI-27: csearch.so links its OWN eval_c.c -- a shortcut rebuild that
         # touched eval_c without relinking csearch would silently drift the
@@ -2011,6 +2024,7 @@ class Engine:
               self.NULL_NODOUBLE, self.NULL_EVALR, self.QS_EVASION_CAP,
               self.SINGULAR, self.SE_MIN_DEPTH, self.SE_MARGIN, self.SE_BUDGET,
               self.KILLER_INHERIT, self.QUIET_MALUS_ALL, self.HIST_KEEP,
+              self.HIST_KEEP_ALL,
             self.QS_TTFIRST, self.REP_STRICT, self.QS_SEE_MARGIN,
             self.CUTNODE_LMR, self.TTPV_LMR,
             self.RAZOR_MARGIN, self.RAZOR_DEPTH,
@@ -2181,7 +2195,8 @@ class Engine:
         lib.set_singular_budget(int(self.SE_BUDGET))                # P-33
         lib.set_killer_inherit(1 if self.KILLER_INHERIT else 0)     # FI-59
         lib.set_quiet_malus_all(1 if self.QUIET_MALUS_ALL else 0)   # FI-60
-        lib.set_hist_keep(1 if self.HIST_KEEP else 0)               # FI-12
+        lib.set_hist_keep(2 if self.HIST_KEEP_ALL                   # FI-12 /
+                          else 1 if self.HIST_KEEP else 0)          # 4.7
         lib.set_qs_ttfirst(1 if self.QS_TTFIRST else 0)             # FI-67
         lib.set_rep_strict(1 if self.REP_STRICT else 0)             # FI-89
         lib.set_qs_see_margin(int(self.QS_SEE_MARGIN))              # FI-90
@@ -2387,6 +2402,12 @@ class Engine:
             return
         if self._abort and not Engine._SEARCH_LOCK.locked():
             self._abort = False
+
+    def new_game(self):
+        """A new game starts: HIST_KEEP_ALL wipes its kept tables once (every
+        search thread, at its next search). A no-op for every other setting.
+        match.py's worker and cuci's ucinewgame call it."""
+        self._lib.cs_new_game()
 
     def get_best_move(self, board, depth):
         self._lib.cs_set_root_pc(int(bin(board.occupied).count("1")))  # FI-115
