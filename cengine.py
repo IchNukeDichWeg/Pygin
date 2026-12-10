@@ -1652,6 +1652,17 @@ class Engine:
     # False = v67 node-exact (bench 593,598).
     PAWN_HIST = False
 
+    # QS_NNUE (10.12.2026, PENDING screen vs v67): the net becomes qsearch's
+    # stand-pat too. Since FI-15 the net scored only negamax's static eval and
+    # qsearch stood pat on the HCE, so leaf values came from a different eval
+    # than the pruning above them. Armed, qsearch's child sites record the
+    # lazy accumulator delta and the stand-pat is nn_eval; the FI-03 eval
+    # cache then holds one scale at every depth. Costs a forward pass per
+    # evaluated qsearch node, so the screen is timed. The FI-106 lazy bound
+    # is not applied in qsearch yet (a later, separate toggle).
+    # False = v67 node-exact (bench 593,598).
+    QS_NNUE = False
+
     # TB_ZEROING_FIX (bug hunt 07.11.2026, ON since 20.11.2026 without an
     # A/B): mirrored onto the embedded engine.py, whose local Syzygy mover
     # never zeroed a won pawn ending and drew it by repetition (details at
@@ -1888,8 +1899,8 @@ class Engine:
 
         lib = ctypes.CDLL(os.path.join(_DIR, self.CSEARCH_SO))
         # BUG-04: must match the NEWEST abi whose exports this file calls
-        # (abi 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
-        if lib.csearch_abi() < 49:
+        # (abi 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
+        if lib.csearch_abi() < 50:
             raise RuntimeError("csearch.so too old -- rebuild via ./setup.sh")
         # FI-27: csearch.so links its OWN eval_c.c -- a shortcut rebuild that
         # touched eval_c without relinking csearch would silently drift the
@@ -1947,6 +1958,7 @@ class Engine:
             self.NULL_R50_GATE,
             self.CONT_HIST,
             self.PAWN_HIST,
+            self.QS_NNUE,
               # FB-55: the guard covered 49 TOGGLES and not one EVAL VALUE --
               # a hole exactly where the .so-cross-contamination class bites.
               # csearch.so's eval params are process-wide too, so two engines
@@ -2070,6 +2082,7 @@ class Engine:
             getattr(lib, setter)(val)
         lib.set_cont_hist(1 if self.CONT_HIST else 0)               # CONT_HIST
         lib.set_pawn_hist(1 if self.PAWN_HIST else 0)               # PAWN_HIST
+        lib.set_qs_nnue(1 if self.QS_NNUE else 0)                   # QS_NNUE
         # FB-19: the six P-26 selectivity knobs, pushed authoritatively too
         # (values = the compiled defaults, so this is a node-identical no-op
         # TODAY; a drifted default or stale .so now fails the ladder instead

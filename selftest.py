@@ -336,6 +336,10 @@ if os.path.exists("csearch.c"):
             ce._lib.set_pawn_hist(0)   # PAWN_HIST: default OFF, same pin
         except AttributeError:
             pass                       # pre-abi-49 csearch.so
+        try:
+            ce._lib.set_qs_nnue(0)     # QS_NNUE: default OFF, same pin
+        except AttributeError:
+            pass                       # pre-abi-50 csearch.so
         # EP-01 FIDE-exact ep hashing: CONFIRMED into v40 (+4.31 null KEPT as
         # correctness -- repetition detection now matches the FIDE arbiter),
         # default ON -- part of the pinned reference search above.
@@ -1394,6 +1398,50 @@ for _attr in ("CONT_HIST", "PAWN_HIST"):
           _cbm is not None and _cnodes and "MISMATCH" not in _cerr,
           (_cerr.strip().splitlines() or ["no bestmove"])[-1] if _cbm is None
           or "MISMATCH" in _cerr else f"nodes {_cnodes}")
+
+# --- 5i3. QS_NNUE: qsearch reads an exact accumulator --------------------- #
+# Off is covered by the ladder pins. On, every qsearch child site must record
+# its accumulator delta: nn_push's own verify only proves the deltas it was
+# given, so qs_static also compares the slot it reads with a full refresh of
+# the board (qs_nnue_verify_stats). A child site that forgot its nn_push
+# leaves a sibling's state in the slot and shows up as a mismatch. The node
+# count must move when armed (the stand-pat really changed) and the
+# qsearch-eval counter must stay 0 when off. Fresh process per mode.
+def _qs_nnue_run(on):
+    code = ("import sys, ctypes; sys.path.insert(0, '.'); import chess, cengine\n"
+            f"cengine.Engine.QS_NNUE = {on}\n"
+            "e = cengine.Engine(); lib = e._lib\n"
+            "P = ctypes.POINTER(ctypes.c_uint64)\n"
+            "lib.nnue_verify_stats.argtypes = [P, P]\n"
+            "lib.qs_nnue_verify_stats.argtypes = [P, P]\n"
+            "lib.set_nnue_verify(1); nodes = 0\n"
+            "for f in ('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',\n"
+            "          'r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P4/2PBPN2/PP1N1PPP/R2QK2R w KQ - 0 8',\n"
+            "          '8/5k2/3p4/1p1Pp2p/pP2Pp1P/P4P1K/8/8 b - - 0 50'):\n"
+            "    lib.cs_tt_reset(); e.get_best_move(chess.Board(f), 8)\n"
+            "    nodes += e.nodes\n"
+            "a, b = ctypes.c_uint64(0), ctypes.c_uint64(0)\n"
+            "c, d = ctypes.c_uint64(0), ctypes.c_uint64(0)\n"
+            "lib.qs_nnue_verify_stats(ctypes.byref(a), ctypes.byref(b))\n"
+            "lib.nnue_verify_stats(ctypes.byref(c), ctypes.byref(d))\n"
+            "print('QSV', int(e.USE_NNUE), nodes, a.value, b.value, c.value, d.value)\n")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                       text=True, timeout=300)
+    for ln in r.stdout.splitlines():
+        if ln.startswith("QSV "):
+            return [int(x) for x in ln.split()[1:]]
+    return None
+
+_qon, _qoff = _qs_nnue_run(True), _qs_nnue_run(False)
+if _qon and _qoff and not _qon[0]:
+    print("  skip  QS_NNUE: net not armed on this build (no SIMD)")
+else:
+    check("QS_NNUE on: qsearch accumulators exact, tree moves, off is inert",
+          bool(_qon and _qoff) and _qon[2] > 0 and _qon[3] == 0
+          and _qon[5] == 0 and _qoff[2] == 0 and _qon[1] != _qoff[1],
+          f"on: {_qon[2]:,} qsearch evals, {_qon[3]} slot mismatches, "
+          f"{_qon[4]:,} pushes, {_qon[5]} push mismatches, {_qon[1]:,} nodes;"
+          f" off: {_qoff[1]:,} nodes" if _qon and _qoff else "run failed")
 
 # --- 5j. FI-82: SPRT tranche pooling (harness, no games played) ---------- #
 # The pooled statistic decides campaigns; the two ways to corrupt it are

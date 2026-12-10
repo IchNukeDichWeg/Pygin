@@ -4242,6 +4242,50 @@ static inline int qs_sharpen_stand(int stand, int qs_sh_flag, int qs_sh_val)
     return stand;
 }
 
+/* QS_NNUE (10.12.2026, PENDING screen vs v67): the net as qsearch's
+ * stand-pat. Since FI-15 qsearch stood pat on the HCE: the net only shaped
+ * negamax's pruning and the leaves were scored by a different eval. Armed,
+ * qsearch's child sites record the accumulator delta (nn_push is a 16-byte
+ * record, applied lazily, so a child that exits on the TT or a draw pays
+ * nothing) and the stand-pat comes from nn_eval. The FI-03 eval cache then
+ * holds one scale at every depth, so the F49-B02 origin gates step aside.
+ * The old MLP project's -203/-273 came from a different, much weaker net.
+ * Cost: one forward pass per evaluated qsearch node, the main NPS risk, so
+ * the screen is TIMED. The FI-106 lazy bound is NOT applied here (one
+ * variable); it is the obvious follow-up. 0 = off = v67 node-exact. */
+static int g_qs_nnue = 0;
+void set_qs_nnue(int v) { g_qs_nnue = v ? 1 : 0; }
+static uint64_t g_qsv_evals = 0, g_qsv_bad = 0;
+void qs_nnue_verify_stats(uint64_t* evals, uint64_t* bad)
+{
+    *evals = g_qsv_evals; *bad = g_qsv_bad;
+}
+static inline int qs_nn_on(void) { return g_qs_nnue && g_use_nnue; }
+/* qsearch's static eval. In NNUE verify mode the slot this node reads is
+ * compared with a full refresh of the board: nn_push's own check only proves
+ * the deltas that were recorded, so this one catches a child site that
+ * forgot to record one (the slot would silently hold a sibling's state). */
+static int qs_static(const Board* b, int ply)
+{
+    if (!qs_nn_on()) return eval_full_stm(b);
+    int v = nn_eval(b, ply);
+    if (g_nnue_verify) {
+        NNAccum ref;
+        int h = g_net.h;
+        nn_acc_refresh_persp(b, &ref, WHITE);
+        nn_acc_refresh_persp(b, &ref, BLACK);
+        g_qsv_evals++;
+        if (memcmp(ref.v[0], g_nn_acc[ply].v[0], (size_t)h * sizeof(int16_t))
+            || memcmp(ref.v[1], g_nn_acc[ply].v[1], (size_t)h * sizeof(int16_t))
+            || ref.mirror[0] != g_nn_acc[ply].mirror[0]
+            || ref.mirror[1] != g_nn_acc[ply].mirror[1]
+            || ref.bucket[0] != g_nn_acc[ply].bucket[0]
+            || ref.bucket[1] != g_nn_acc[ply].bucket[1])
+            g_qsv_bad++;
+    }
+    return v;
+}
+
 /* FI-66: the PT-indexed piece array in apply_move requires pawns..kings
  * contiguous and in PT order. Fail the BUILD, not a match, if that moves. */
 _Static_assert(offsetof(Board, kings) == offsetof(Board, pawns) + 5 * sizeof(uint64_t),
@@ -4265,7 +4309,7 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
     CS_TIME_CHECK();
     if (in_chk < 0) in_chk = in_check(b);
     if (ply >= CS_MAXPLY + 60)                       /* hard recursion guard */
-        return in_chk ? 0 : eval_full_stm(b);
+        return in_chk ? 0 : qs_static(b, ply);
     int is_pv = (beta - alpha) > 1;
 
     /* P-44: TT probe -- before movegen AND eval, so a hit costs nothing.
@@ -4297,7 +4341,7 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
         TTEntry e;
         if (tt_load(qslot, key, &e)) {
             tt_eval = TT_EVAL(e);
-            if (g_use_nnue && TT_DEPTH(e) != 0)
+            if (g_use_nnue && !g_qs_nnue && TT_DEPTH(e) != 0)
                 tt_eval = TT_EVAL_NONE;  /* F49-B02: depth>=1 store = NN
                                           * origin -- an HCE stand-pat must
                                           * not consume the NN scale */
@@ -4354,7 +4398,7 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
          * no legal move at all is still a 0 draw, never an eval.
          * VALUE-IDENTICAL to the v35 path at every node => node-identical. */
         stand = (tt_eval != TT_EVAL_NONE) ? tt_eval    /* FI-03: exact cache */
-                                          : eval_full_stm(b);
+                                          : qs_static(b, ply);   /* QS_NNUE */
         raw_stand = stand;               /* FI-30: the FI-03 store stays RAW */
         stand = qs_sharpen_stand(stand, qs_sh_flag, qs_sh_val);   /* FB-40 */
         if (stand >= beta) {                         /* fail-soft stand-pat */
@@ -4402,6 +4446,7 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
                 Board c = *b;
                 apply_move(&c, m);
                 TT_PREFETCH(c.key);              /* FI-17 */
+                if (qs_nn_on()) nn_push(ply, b, &c, m);   /* QS_NNUE */
                 int child_hmc = (victim
                                  || ((m >> MV_SHIFT_MOVER) & 7) == PT_PAWN
                                  || is_promo) ? 0 : hmc + 1;
@@ -4446,7 +4491,7 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
             return g_sm_contempt ? draw_score(b) : 0;  /* FB-48: stalemate */
         }
         stand = (tt_eval != TT_EVAL_NONE) ? tt_eval    /* FI-03: exact cache */
-                                          : eval_full_stm(b);
+                                          : qs_static(b, ply);   /* QS_NNUE */
         raw_stand = stand;               /* FI-30: the FI-03 store stays RAW */
         stand = qs_sharpen_stand(stand, qs_sh_flag, qs_sh_val);   /* FB-40 */
         if (stand >= beta) {                         /* fail-soft stand-pat */
@@ -4524,6 +4569,7 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
         Board c = *b;
         apply_move(&c, m);
         if (c.key != pk) TT_PREFETCH(c.key);         /* FI-17 */
+        if (qs_nn_on()) nn_push(ply, b, &c, m);      /* QS_NNUE */
         int child_hmc = (victim || ((m >> MV_SHIFT_MOVER) & 7) == PT_PAWN
                          || is_promo) ? 0 : hmc + 1;
         int v = -qsearch(&c, -beta, -alpha, ply + 1, in_check(&c), child_hmc);
@@ -4612,7 +4658,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
 
     if (depth <= 0)
         return g_qsearch ? qsearch(b, alpha, beta, ply, in_chk, hmc)
-                         : eval_full_stm(b);
+                         : qs_static(b, ply);
 
 
     /* --- TT probe -------------------------------------------------- */
@@ -4629,7 +4675,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         if (tt_load(tte, key, &e)) {
             tt_move = TT_MOVE(e);
             tt_eval = TT_EVAL(e);
-            if (g_use_nnue && TT_DEPTH(e) < 1)
+            if (g_use_nnue && !g_qs_nnue && TT_DEPTH(e) < 1)
                 tt_eval = TT_EVAL_NONE;  /* F49-B02: depth-0 store = HCE
                                           * origin -- negamax's NN static
                                           * eval must not consume it */
@@ -5786,7 +5832,7 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 49; }  /* 49 = set_pawn_hist;
+int csearch_abi(void) { return 50; }  /* 50 = set_qs_nnue; 49 = set_pawn_hist;
                                        * 48 = set_cont_hist live again;
                                        * 47 = set_null_r50;
                                        * 46 = set_tt_mate_r50;
