@@ -1,0 +1,24 @@
+# Rented-box job queue, read by scripts/box_queue.py before EVERY job, so a
+# line pushed to main while the box runs is picked up at the next job.
+# Format: `name: <match.py arguments>`. HALF becomes cores/2 on the box.
+# `name@9h: ...` = the job needs 9 h; it waits (not consumed) while less is
+# left before the deadline, and a shorter job behind it runs instead.
+# Order is priority. A name already in ~/box_results/done.txt is skipped, so
+# never reuse a name for a different experiment.
+#
+# Instruments (stated here, before the run):
+#   confirm  timed 50+0.5, workers cores/2, fixed 10,000 games, no SPRT.
+#   screens  --nodes 1,750,000 (NPS-calibrated), workers 0, SPRT [0,4]
+#            normalized, min 1,500 pairs, seed 67: search-decision changes.
+#            Screens that move NPS or time management run timed 10+0.1
+#            at cores/2.
+#   This box (2x Xeon Gold 6330) is a new machine for both: its results form
+#   their own campaigns and never pool with Mac or EPYC runs.
+
+bench: 593598
+
+conthist-confirm@9h: NNUE/shims/engine_conthist.py cengine.py 5000 0 --workers HALF --tc 50+0.5 --seed 67
+capthist-screen: NNUE/shims/engine_capthist.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
+rfpblend-screen: NNUE/shims/engine_rfpblend.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
+fhblend-screen: NNUE/shims/engine_fhblend.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
+nmpcut-screen: NNUE/shims/engine_nmpcut.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
