@@ -27,3 +27,4 @@ nodetm-screen: NNUE/shims/engine_nodetm.py cengine.py 5000 0 --workers HALF --tc
 nodetm135-screen: NNUE/shims/engine_nodetm135.py cengine.py 5000 0 --workers HALF --tc 10+0.1 --seed 67 --sprt --sprt-min-pairs 1500
 histkeepall-screen: NNUE/shims/engine_histkeepall.py NNUE/shims/engine_conthist.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
 singext-screen: NNUE/shims/engine_singext.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
+sedouble-screen: NNUE/shims/engine_sedouble.py NNUE/shims/engine_singext.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500

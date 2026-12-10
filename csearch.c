@@ -2027,6 +2027,16 @@ static int g_se_mind = 7;           /* min depth for the test */
 static int g_se_margin = 2;         /* sbeta drop, cp per ply of depth */
 static __thread uint32_t g_excl[CS_MAXPLY + 8];   /* 0 = no exclusion */
 static __thread int g_se_rdepth = 0;               /* root depth, this iter */
+/* SE_DOUBLE: 10.12.2026, PENDING screen, needs SINGULAR_EXT (survey 4.6).
+ * A singular TT move whose alternatives fail far below sbeta gets +2 ply
+ * (v < sbeta - g_se_dmargin) or +3 ply (v < sbeta - g_se_tmargin, quiet TT
+ * move), non-PV nodes only. Weiss +11.52 STC / +11.18 LTC for double,
+ * Simbelmyne +11.86. The ply bounds of SINGULAR_EXT (2*root depth, 16 short
+ * of CS_MAXPLY) keep the stacked extensions finite. 0 = SINGULAR_EXT alone. */
+static int g_se_double = 0;
+void set_se_double(int v) { g_se_double = v ? 1 : 0; }
+static int g_se_dmargin = 16;
+static int g_se_tmargin = 100;
 
 /* CAPT_HIST: capture history, 10.12.2026, PENDING screen vs v67 (survey 4.4,
  * the FI-05 idea, never built before). g_capth[colour][mover PT][to][victim
@@ -5219,7 +5229,20 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         /* +1 only while the line has room under the CS_MAXPLY bound (64,
          * which returns a static eval, or 0 in check): every singular node
          * keeps the depth, so a deep root could otherwise reach it */
-        if (sv < sbeta) se_ext = (ply + depth + 16 < CS_MAXPLY) ? 1 : 0;
+        if (sv < sbeta) {
+            se_ext = (ply + depth + 16 < CS_MAXPLY) ? 1 : 0;
+            if (se_ext == 1 && g_se_double && !is_pv) {      /* SE_DOUBLE */
+                /* tt_move is the 15-bit key (no victim bits): a quiet TT
+                 * move lands on an empty square, does not promote, and is
+                 * not a pawn's diagonal step (en passant) */
+                int fr = tt_move & 63, to = (tt_move >> 6) & 63;
+                int tt_quiet = !((b->occ[0] | b->occ[1]) & (1ULL << to))
+                               && !((tt_move >> 12) & 7)
+                               && !(((b->pawns >> fr) & 1) && ((fr ^ to) & 7));
+                if (sv < sbeta - g_se_dmargin) se_ext = 2;
+                if (tt_quiet && sv < sbeta - g_se_tmargin) se_ext = 3;
+            }
+        }
         else if (!is_pv && sbeta >= beta) return sbeta;      /* multicut */
         else if (tt_sh_val >= beta) se_ext = -1;     /* negative extension */
     }
@@ -6121,7 +6144,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 58; }  /* 58 = set_singular_ext;
+int csearch_abi(void) { return 59; }  /* 59 = set_se_double;
+                                       * 58 = set_singular_ext;
                                        * 57 = set_hist_keep(2) keeps all;
                                        * 56 = cs_root_node_frac;
                                        * 55 = set_hindsight;

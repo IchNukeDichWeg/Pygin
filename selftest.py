@@ -364,6 +364,10 @@ if os.path.exists("csearch.c"):
             ce._lib.set_singular_ext(0)   # SINGULAR_EXT: default OFF
         except AttributeError:
             pass                       # pre-abi-58 csearch.so
+        try:
+            ce._lib.set_se_double(0)   # SE_DOUBLE: default OFF
+        except AttributeError:
+            pass                       # pre-abi-59 csearch.so
         # EP-01 FIDE-exact ep hashing: CONFIRMED into v40 (+4.31 null KEPT as
         # correctness -- repetition detection now matches the FIDE arbiter),
         # default ON -- part of the pinned reference search above.
@@ -1495,6 +1499,36 @@ for _attr in ("RFP_BLEND", "FH_BLEND", "NMP_CUT", "HINDSIGHT",
           _tg_off is not None and _tg_on is not None and _tg_on != _tg_off,
           f"on {_tg_on:,} vs off {_tg_off:,} nodes"
           if _tg_on is not None and _tg_off is not None else "run failed")
+
+# SE_DOUBLE only acts on top of SINGULAR_EXT: on-both must differ from SE
+# alone, or the toggle is dead.
+def _toggle_nodes2(attrs):
+    code = ("import sys; sys.path.insert(0, '.'); import chess, cengine\n"
+            + "".join(f"cengine.Engine.{a} = True\n" for a in attrs)
+            + "e = cengine.Engine(); n = 0\n"
+            "for f in ('r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P4/2PBPN2/PP1N1PPP/R2QK2R w KQ - 0 8',\n"
+            "          'r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1'):\n"
+            "    e._lib.cs_tt_reset(); e.get_best_move(chess.Board(f), 12); n += e.nodes\n"
+            "print('TGN', n)\n")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                       text=True, timeout=300)
+    for ln in r.stdout.splitlines():
+        if ln.startswith("TGN "):
+            return int(ln.split()[1])
+    return None
+
+_se1 = _toggle_nodes2(["SINGULAR_EXT"])
+_se2 = _toggle_nodes2(["SINGULAR_EXT", "SE_DOUBLE"])
+check("SE_DOUBLE on top of SINGULAR_EXT: the tree moves (2 positions, d12)",
+      _se1 is not None and _se2 is not None and _se1 != _se2,
+      f"SE {_se1:,} vs SE+double {_se2:,} nodes"
+      if _se1 is not None and _se2 is not None else "run failed")
+# Pin: SINGULAR_EXT alone must stay the tree of 20bbe2d. A first SE_DOUBLE
+# draft split its if/else chain and silently changed SE alone; the check
+# above could not see it. Re-pin only on a deliberate SINGULAR_EXT change
+# (or a change to the default search, which moves every tree).
+check("SINGULAR_EXT alone: the committed tree (pin 873,213, 2 positions d12)",
+      _se1 == 873213, f"{_se1:,} nodes" if _se1 is not None else "run failed")
 
 # --- 5i4b. HIST_KEEP_ALL: kept across moves, wiped per game ------------- #
 # Search B cold, then A then B (B starts warm: must differ), then A,
