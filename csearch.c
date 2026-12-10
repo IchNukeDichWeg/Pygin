@@ -1955,6 +1955,19 @@ static __thread int16_t g_phist[PH_SIZE][CONT_N];
 static int g_rfp_blend = 0;
 void set_rfp_blend(int v) { g_rfp_blend = v ? 1 : 0; }
 
+/* FH_BLEND: 10.12.2026, PENDING screen vs v67 (engine survey 4.15).
+ * A negamax node that fails high returns (best * depth + beta) / (depth + 1)
+ * instead of best, before the TT store: the margin by which a cutoff clears
+ * beta is the noisy part, and shallow nodes trust it least. Integral's form
+ * (+7.57 STC / +2.04 LTC there). The result stays >= beta (a weighted mean of
+ * two values >= beta; C's truncation never takes it below), so the bound
+ * and the TT flag are unchanged. Mate scores and mate-range windows are left
+ * alone. Runs before the FI-109 correction-history update, so with CORR_HIST
+ * also armed that table would learn the blended gap (both are off in v67).
+ * 0 = v67 node-exact. */
+static int g_fh_blend = 0;
+void set_fh_blend(int v) { g_fh_blend = v ? 1 : 0; }
+
 /* CAPT_HIST: capture history, 10.12.2026, PENDING screen vs v67 (survey 4.4,
  * the FI-05 idea, never built before). g_capth[colour][mover PT][to][victim
  * PT]: how often this capture cut. Captures order on MVV plus the table
@@ -5296,6 +5309,12 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         return tv;
     }
 
+    /* FH_BLEND: pull a non-mate fail-high toward beta, weighted by depth */
+    if (g_fh_blend && best >= beta
+            && best > -MATE_THRESH && best < MATE_THRESH
+            && beta > -MATE_THRESH && beta < MATE_THRESH)
+        best = (best * depth + beta) / (depth + 1);
+
     /* --- TT store: gen-aware depth-preferred, ply-relative mates ---- *
      * Same key: deeper-or-equal wins. Different key: an entry from an older
      * search generation is freely replaceable, a current-gen one only for
@@ -5898,7 +5917,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 52; }  /* 52 = set_rfp_blend;
+int csearch_abi(void) { return 53; }  /* 53 = set_fh_blend;
+                                       * 52 = set_rfp_blend;
                                        * 51 = set_capt_hist;
                                        * 50 = set_qs_nnue; 49 = set_pawn_hist;
                                        * 48 = set_cont_hist live again;
