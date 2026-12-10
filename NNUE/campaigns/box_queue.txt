@@ -18,6 +18,7 @@
 bench: 593598
 
 conthist-confirm@9h: NNUE/shims/engine_conthist.py cengine.py 5000 0 --workers HALF --tc 50+0.5 --seed 67
+hce-v57-match: "Old Engine/57/engine57.py" cengine.py 500 0 --workers HALF --tc 50+0.5 --seed 67
 capthist-screen: NNUE/shims/engine_capthist.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
 rfpblend-screen: NNUE/shims/engine_rfpblend.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
 fhblend-screen: NNUE/shims/engine_fhblend.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
