@@ -352,6 +352,10 @@ if os.path.exists("csearch.c"):
             ce._lib.set_fh_blend(0)    # FH_BLEND: default OFF, same pin
         except AttributeError:
             pass                       # pre-abi-53 csearch.so
+        try:
+            ce._lib.set_nmp_cut(0)     # NMP_CUT: default OFF, same pin
+        except AttributeError:
+            pass                       # pre-abi-54 csearch.so
         # EP-01 FIDE-exact ep hashing: CONFIRMED into v40 (+4.31 null KEPT as
         # correctness -- repetition detection now matches the FIDE arbiter),
         # default ON -- part of the pinned reference search above.
@@ -1476,7 +1480,7 @@ def _toggle_nodes(attr):
     return None
 
 _tg_off = _toggle_nodes(None)
-for _attr in ("RFP_BLEND", "FH_BLEND"):
+for _attr in ("RFP_BLEND", "FH_BLEND", "NMP_CUT"):
     _tg_on = _toggle_nodes(_attr)
     check(f"{_attr} on: the tree moves (3 positions, d10)",
           _tg_off is not None and _tg_on is not None and _tg_on != _tg_off,

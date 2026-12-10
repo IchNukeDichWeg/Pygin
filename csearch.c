@@ -1968,6 +1968,17 @@ void set_rfp_blend(int v) { g_rfp_blend = v ? 1 : 0; }
 static int g_fh_blend = 0;
 void set_fh_blend(int v) { g_fh_blend = v ? 1 : 0; }
 
+/* NMP_CUT: 10.12.2026, PENDING screen vs v67 (engine survey 4.11). Null
+ * move only at expected cut nodes, with the cut/all labels Stockfish uses
+ * (see the move loop): v67's labels mark nearly every non-PV node as a cut
+ * node (a first child inherits its parent's label and every scout is a cut
+ * node), so a cut-node gate on them would be a no-op. Armed, the labels
+ * alternate as in Stockfish and null move runs only where a cutoff is
+ * expected. Stash's cut-node-only change: +9.74 STC / +2.99 LTC. The only
+ * other reader of the label is CUTNODE_LMR (off). 0 = v67 node-exact. */
+static int g_nmp_cut = 0;
+void set_nmp_cut(int v) { g_nmp_cut = v ? 1 : 0; }
+
 /* CAPT_HIST: capture history, 10.12.2026, PENDING screen vs v67 (survey 4.4,
  * the FI-05 idea, never built before). g_capth[colour][mover PT][to][victim
  * PT]: how often this capture cut. Captures order on MVV plus the table
@@ -4910,6 +4921,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         if (depth >= 3 && prune_eval >= beta && has_non_pawn(b, b->turn)
             && !(g_null_nodouble && prev12 == 0xFFFFFFFF)   /* FI-24(a) */
             && !(g_null_r50 && hmc >= R50_TT_HMC)          /* NULL_R50_GATE */
+            && !(g_nmp_cut && !cutnode)                    /* NMP_CUT */
             && !(g_cb2 && g_no_null)) {      /* CB-02(c): verify subtree */
             int R = g_null_base + depth / g_null_div;
             if (g_null_evalr) {              /* FI-24(b): eval-scaled R */
@@ -4924,7 +4936,10 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                                               * swaps perspectives via turn */
                 nn_push_null(ply);           /* (lazy: copied on first read) */
             int ns = -negamax(&c, depth - 1 - R, -beta, -beta + 1, ply + 1,
-                              0xFFFFFFFF, 0, 0, chk, srb, 1);   /* FI-103 */
+                              0xFFFFFFFF, 0, 0, chk, srb,
+                              g_nmp_cut ? 0 : 1);   /* FI-103; NMP_CUT: the
+                                                     * null child is an
+                                                     * expected ALL node */
             if (CS_UNWINDING()) return 0;            /* ns is garbage */
             if (ns >= beta) {
                 int verified = 1;
@@ -5011,7 +5026,8 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                 if (g_cont_hist)                 /* CONT_HIST child context */
                     g_ctx[ply + 1] = (uint16_t)(cont_pc(b->turn, m) + 1);
                 v = -negamax(&c, depth - g_probcut_red, -pbeta, -pbeta + 1,
-                             ply + 1, pcp, gc, 0, chk, srb, 0);
+                             ply + 1, pcp, gc, 0, chk, srb,
+                             g_nmp_cut ? !cutnode : 0);   /* NMP_CUT: SF label */
                 if (CS_UNWINDING()) return 0;
                 if (v >= pbeta)
                     return (g_probcut_mate && v >= MATE_THRESH) ? v
@@ -5227,12 +5243,20 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
 
         uint32_t cp = (ply + 1 < CS_MAXPLY) ? (uint32_t)fromto : 0xFFFFFFFF;
         int v;
+        /* NMP_CUT: Stockfish's expected-node labels. The first move of a
+         * cut node leads to an ALL node and vice versa; a reduced scout
+         * expects a cut; an unreduced scout and the re-search after a
+         * reduced fail-high flip the parent's label. Off: v67's labels
+         * (first child inherits, every scout is a cut node). */
+        int cn_first = g_nmp_cut ? (!is_pv && !cutnode) : cutnode;
+        int cn_scout = g_nmp_cut ? (R ? 1 : !cutnode) : 1;
+        int cn_full  = g_nmp_cut ? !cutnode : 1;
         if (i == 0) {
-            v = -negamax(&c, nd, -beta, -alpha, ply + 1, cp, gives_check, child_hmc, child_chk, child_srb, cutnode);
+            v = -negamax(&c, nd, -beta, -alpha, ply + 1, cp, gives_check, child_hmc, child_chk, child_srb, cn_first);
         } else {                                     /* PVS scout (reduced) */
-            v = -negamax(&c, nd - R, -alpha - 1, -alpha, ply + 1, cp, gives_check, child_hmc, child_chk, child_srb, 1);
+            v = -negamax(&c, nd - R, -alpha - 1, -alpha, ply + 1, cp, gives_check, child_hmc, child_chk, child_srb, cn_scout);
             if (R && v > alpha)                      /* reduced scout beat alpha */
-                v = -negamax(&c, nd, -alpha - 1, -alpha, ply + 1, cp, gives_check, child_hmc, child_chk, child_srb, 1);
+                v = -negamax(&c, nd, -alpha - 1, -alpha, ply + 1, cp, gives_check, child_hmc, child_chk, child_srb, cn_full);
             if (v > alpha && v < beta)               /* full-window PV re-search */
                 v = -negamax(&c, nd, -beta, -alpha, ply + 1, cp, gives_check, child_hmc, child_chk, child_srb, 0);
         }
@@ -5917,7 +5941,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 53; }  /* 53 = set_fh_blend;
+int csearch_abi(void) { return 54; }  /* 54 = set_nmp_cut;
+                                       * 53 = set_fh_blend;
                                        * 52 = set_rfp_blend;
                                        * 51 = set_capt_hist;
                                        * 50 = set_qs_nnue; 49 = set_pawn_hist;
