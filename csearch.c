@@ -1999,6 +1999,35 @@ void set_hindsight(int v) { g_hindsight = v ? 1 : 0; }
 static __thread int g_hs_red[CS_MAXPLY + 8];
 static __thread int g_hs_eval[CS_MAXPLY + 8];
 
+/* SINGULAR_EXT: 10.12.2026, PENDING screen vs v67 (engine survey 4.6).
+ * Singular extensions as the modern package, not P-33's bare +1 (closed
+ * 21.07.2026 on a mate-suite drop alone, never screened; deleted later).
+ * At a non-root, not-in-check node of depth >= 7 whose TT entry is a
+ * non-mate LOWER/EXACT bound at least depth-3 deep, search every move but
+ * the TT move at (depth-1)/2 against sbeta = tt_value - g_se_margin*depth
+ * (zero window, same ply, the TT move excluded). Then:
+ *   all fail low (v < sbeta)  -> the TT move is singular: +1 ply for it
+ *   v >= sbeta and sbeta >= beta, non-PV
+ *                            -> multicut: several moves refute; return sbeta
+ *   else tt_value >= beta    -> negative extension: TT move searched 1 ply
+ *                               shallower
+ * Multicut and the negative extension are the parts that save nodes; P-33
+ * had neither and paid for every verification search.
+ * The excluded node hashes the excluded move into its TT key (Stash's way),
+ * so it neither takes the real node's cutoff nor overwrites its entry; it
+ * skips null move, ProbCut, IIR, RFP and the FI-29 repetition bound (a
+ * static or repetition cut is not "another move reaches sbeta"), and learns
+ * no correction. Extensions stop past ply 2*root depth (Stockfish's bound)
+ * and 16 plies short of CS_MAXPLY. Known deviation: the excluded node's
+ * move index still counts the skipped move, so its LMR starts one move
+ * earlier than Stockfish's. 0 = v67 node-exact. */
+static int g_singext = 0;
+void set_singular_ext(int v) { g_singext = v ? 1 : 0; }
+static int g_se_mind = 7;           /* min depth for the test */
+static int g_se_margin = 2;         /* sbeta drop, cp per ply of depth */
+static __thread uint32_t g_excl[CS_MAXPLY + 8];   /* 0 = no exclusion */
+static __thread int g_se_rdepth = 0;               /* root depth, this iter */
+
 /* CAPT_HIST: capture history, 10.12.2026, PENDING screen vs v67 (survey 4.4,
  * the FI-05 idea, never built before). g_capth[colour][mover PT][to][victim
  * PT]: how often this capture cut. Captures order on MVV plus the table
@@ -4783,7 +4812,10 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
      * In-tree only (never the root), never in check (the shuffle move
      * would rarely be a legal evasion), alpha-raise not hard return (a
      * PV node keeps searching for better than the draw). */
-    if (g_cycle && ply > 0 && !in_chk && hmc >= 3) {
+    uint32_t excluded = g_excl[ply];     /* SINGULAR_EXT (see below) */
+    if (g_cycle && ply > 0 && !in_chk && hmc >= 3 && !excluded) {
+        /* (not in a singular exclusion search: the forcing move could be
+         * the excluded one) */
         int d = draw_score(b);
         if (alpha < d && upcoming_repetition(b, key, ply, hmc)) {
             alpha = d;
@@ -4809,6 +4841,11 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         return g_qsearch ? qsearch(b, alpha, beta, ply, in_chk, hmc)
                          : qs_static(b, ply);
 
+
+    /* SINGULAR_EXT: the move excluded at THIS node by its own singular
+     * verification search (0 = a normal search). Its TT key is mixed so the
+     * exclusion-relative results live apart from the real node's entry. */
+    if (excluded) key ^= 0x9E3779B97F4A7C15ULL * (uint64_t)excluded;
 
     /* --- TT probe -------------------------------------------------- */
     uint32_t tt_move = 0;
@@ -4891,7 +4928,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         int tt_weak = g_iir_weak && tt_move
                       && tt_sh_flag == TT_UPPER && tt_depth < depth;
         if (g_iir && depth >= IIR_MIN_DEPTH && (!tt_move || tt_weak)
-                && !in_chk)
+                && !in_chk && !excluded)             /* SINGULAR_EXT */
             depth--;
     }
 
@@ -4995,7 +5032,10 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
     if (g_prune && !is_pv && !in_chk && abs(beta) < MATE_THRESH) {
         /* reverse futility / static null-move (P-04: an improving node
          * prunes one ply deeper for the same eval; off/not-improving = v34) */
-        if (depth <= g_rfp_depth && prune_eval - g_rfp_margin * (depth - improving) >= beta)
+        if (depth <= g_rfp_depth && !excluded          /* SINGULAR_EXT: a
+                                                 * static cut is not "another
+                                                 * move reaches sbeta" */
+                && prune_eval - g_rfp_margin * (depth - improving) >= beta)
             return g_rfp_blend ? (prune_eval + beta) / 2   /* RFP_BLEND */
                                : prune_eval;
         /* FI-106 razoring: hopeless by a wide margin -- let qsearch confirm
@@ -5012,6 +5052,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             && !(g_null_nodouble && prev12 == 0xFFFFFFFF)   /* FI-24(a) */
             && !(g_null_r50 && hmc >= R50_TT_HMC)          /* NULL_R50_GATE */
             && !(g_nmp_cut && !cutnode)                    /* NMP_CUT */
+            && !excluded                              /* SINGULAR_EXT */
             && !(g_cb2 && g_no_null)) {      /* CB-02(c): verify subtree */
             int R = g_null_base + depth / g_null_div;
             if (g_null_evalr) {              /* FI-24(b): eval-scaled R */
@@ -5086,6 +5127,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
     /* FI-107 ProbCut. See set_probcut for why the qsearch filter and the TT
      * veto are the design and not optimisations. */
     if (g_probcut_margin && depth >= g_probcut_depth && !is_pv && !in_chk
+            && !excluded                              /* SINGULAR_EXT */
             && beta > -MATE_THRESH && beta < MATE_THRESH) {
         int pbeta = beta + g_probcut_margin;
         /* TT veto: a DEEPER search already knows this node misses pbeta. */
@@ -5155,6 +5197,33 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
     /* P-23: staged ordering engages at not-in-check, full-ordering nodes
      * with P-43 off (single-reply needs the total move count up front);
      * everything else keeps the v35 generate-all path. */
+    /* SINGULAR_EXT: is the TT move the only good move here? */
+    int se_ext = 0;
+    if (g_singext && tt_move && !excluded && ply > 0 && !in_chk
+            && depth >= g_se_mind && tt_depth >= depth - 3
+            && (tt_sh_flag == TT_LOWER || tt_sh_flag == TT_EXACT)
+            && tt_sh_val > -MATE_THRESH && tt_sh_val < MATE_THRESH
+            && !tt_r50_stale(hmc, tt_sh_val)  /* the cutoff ignores it too */
+            && ply < 2 * g_se_rdepth && ply + 1 < CS_MAXPLY) {
+        int sbeta = tt_sh_val - g_se_margin * depth;
+        int sdepth = (depth - 1) / 2;
+        /* the same-ply search rewrites these per-ply slots; the outer node
+         * and its children must see the outer node's own values */
+        int hs_save = g_hs_eval[ply], se_save = g_seval[ply];
+        g_excl[ply] = tt_move;
+        int sv = negamax(b, sdepth, sbeta - 1, sbeta, ply, prev12, 0, hmc,
+                         chk, srb, cutnode);
+        g_excl[ply] = 0;                 /* restored on every path */
+        g_hs_eval[ply] = hs_save; g_seval[ply] = se_save;
+        if (CS_UNWINDING()) return 0;
+        /* +1 only while the line has room under the CS_MAXPLY bound (64,
+         * which returns a static eval, or 0 in check): every singular node
+         * keeps the depth, so a deep root could otherwise reach it */
+        if (sv < sbeta) se_ext = (ply + depth + 16 < CS_MAXPLY) ? 1 : 0;
+        else if (!is_pv && sbeta >= beta) return sbeta;      /* multicut */
+        else if (tt_sh_val >= beta) se_ext = -1;     /* negative extension */
+    }
+
     int staged = (g_staged == 1 && g_order_mode == 1 && !in_chk
                   && !g_single_reply);
     Stager st;
@@ -5228,6 +5297,8 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             if (i >= n) break;
             m = pick_next(moves, msc, i, n);   /* FI-02.4 */
         }
+        if (excluded && (m & 0x7FFF) == excluded)
+            continue;                                /* SINGULAR_EXT */
         if (i == 0) best_move = m;
         int victim = (m >> MV_SHIFT_VICTIM) & 7;
         int mover  = (m >> MV_SHIFT_MOVER) & 7;
@@ -5300,6 +5371,8 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
          * + P-43 single-reply (node-level; can stack, but n==1 => one line). */
         int ext = (g_check_ext && gives_check && chk > 0) ? 1 : 0;
         int nd = depth - 1 + ext + sr_ext;
+        if (se_ext && (m & 0x7FFF) == tt_move)
+            nd += se_ext;                            /* SINGULAR_EXT */
         int child_chk = chk - ext;
         int child_srb = srb - sr_ext;
 
@@ -5416,6 +5489,9 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
      * zero moves streamed: the first streamed move is never skipped, since
      * LMP/futility both require best > -MATE_THRESH.) Return BEFORE the TT
      * store, exactly like the v35 n==0 path. */
+    if (excluded && best == -CS_INF)
+        return alpha;          /* SINGULAR_EXT: nothing but the excluded
+                                * move -- "every other move fails low" */
     if (staged && best_move == 0) {
         if (!in_chk) SM_TALLY(b);
         int tv = in_chk ? -CS_INF + ply
@@ -5461,6 +5537,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
          * are mutually exclusive under the shipped defaults and the spec's
          * version measured as a DEAD GATE (bench byte-identical). */
         if (g_corr_hist && depth >= 4 && want_eval && !lazy_used
+                && !excluded                          /* SINGULAR_EXT */
                 && best > -MATE_THRESH && best < MATE_THRESH
                 /* The bound must be INFORMATIVE in the direction of the gap:
                  * a fail-high proves only a lower bound, so it cannot testify
@@ -5568,6 +5645,7 @@ static uint32_t root_search(const Board* rb, int depth, int alpha, int beta,
     Board b = *rb;
     uint64_t key = board_key(&b);
     g_path[0] = key;
+    g_se_rdepth = depth;                 /* SINGULAR_EXT: ply < 2*depth */
     if (g_use_nnue)          /* FI-15: seed the per-thread accumulator stack
                               * (root_search is the shared entry for the main
                               * thread AND every SMP helper -- __thread) */
@@ -6043,7 +6121,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 57; }  /* 57 = set_hist_keep(2) keeps all;
+int csearch_abi(void) { return 58; }  /* 58 = set_singular_ext;
+                                       * 57 = set_hist_keep(2) keeps all;
                                        * 56 = cs_root_node_frac;
                                        * 55 = set_hindsight;
                                        * 54 = set_nmp_cut;
