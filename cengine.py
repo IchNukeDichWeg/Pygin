@@ -1833,6 +1833,28 @@ class Engine:
     PV_MAX_LEN = 128
 
     SOFT_STOP_UNSTABLE_FRAC = 0.80
+    # NODE_TM (10.12.2026, PENDING screen vs v67; engine survey item 4.3):
+    # node-fraction time management. After each completed iteration from
+    # NODE_TM_MIN_DEPTH on, the soft stop fraction (after the stability
+    # rule) is multiplied by (NODE_TM_BASE - f) * NODE_TM_SCALE, where f is
+    # the share of this move's root nodes spent on the current best move
+    # (cs_root_node_frac). The hard limit is unchanged. 20 of 22 strong
+    # engines do this: Weiss +11.37 STC / +11.76 LTC, Svart +8.15 / +14.31,
+    # Simbelmyne +9.24, Halogen +7.88. The common form is (1.5 - f) * 1.35,
+    # but measured here (30 UHO positions, depths 7-12) the mean f is ~0.57,
+    # which would make that factor 1.26 on average: more time per move, not
+    # better-placed time. SCALE 1.08 centres the mean factor on ~1.0, so
+    # the screen measures the allocation only: f 0.9 -> x0.65, f 0.3 ->
+    # x1.30. Python-only; the C bookkeeping is always on and node-exact.
+    # False = v67 behaviour.
+    NODE_TM = False
+    NODE_TM_MIN_DEPTH = 7
+    NODE_TM_BASE = 1.5
+    NODE_TM_SCALE = 1.08
+    # Ceiling on the scaled soft fraction: unstable positions (soft 0.80)
+    # with a low f would otherwise reach 1.30, so the soft stop never fires
+    # and the move eats its whole allocation, reserve included.
+    NODE_TM_MAX_FRAC = 0.90
     SOFT_STOP_STABLE_ITERS = 3     # v64 bundle member; 3 alone was +1.01 NULL,
                                    # 1 was REJECTED at -4.52.
     MAX_DEPTH_CAP = 245                       # ID-loop ceiling only. The REAL
@@ -1942,8 +1964,8 @@ class Engine:
 
         lib = ctypes.CDLL(os.path.join(_DIR, self.CSEARCH_SO))
         # BUG-04: must match the NEWEST abi whose exports this file calls
-        # (abi 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
-        if lib.csearch_abi() < 55:
+        # (abi 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
+        if lib.csearch_abi() < 56:
             raise RuntimeError("csearch.so too old -- rebuild via ./setup.sh")
         # FI-27: csearch.so links its OWN eval_c.c -- a shortcut rebuild that
         # touched eval_c without relinking csearch would silently drift the
@@ -2007,6 +2029,8 @@ class Engine:
             self.FH_BLEND,
             self.NMP_CUT,
             self.HINDSIGHT,
+            self.NODE_TM, self.NODE_TM_MIN_DEPTH, self.NODE_TM_BASE,
+            self.NODE_TM_SCALE, self.NODE_TM_MAX_FRAC,
               # FB-55: the guard covered 49 TOGGLES and not one EVAL VALUE --
               # a hole exactly where the .so-cross-contamination class bites.
               # csearch.so's eval params are process-wide too, so two engines
@@ -2038,6 +2062,8 @@ class Engine:
         lib.cs_get_pv.argtypes = [ctypes.POINTER(ctypes.c_uint32),
                                   ctypes.c_int]
         lib.cs_get_pv.restype = ctypes.c_int
+        lib.cs_root_node_frac.argtypes = [ctypes.c_uint32]      # NODE_TM
+        lib.cs_root_node_frac.restype = ctypes.c_double
         self._lib = lib
         lib.set_check_ext_budget(int(self.CHECK_EXT_BUDGET))   # P-47
         lib.set_pv_exact(1 if self.PV_EXACT else 0)            # PV-02
@@ -2642,6 +2668,13 @@ class Engine:
                         soft = self.SOFT_STOP_UNSTABLE_FRAC
                     elif stab_iters >= self.SOFT_STOP_STABLE_ITERS:
                         soft = self.SOFT_STOP_STABLE_FRAC
+                # NODE_TM: scale by the best move's share of the root nodes
+                if (soft is not None and self.NODE_TM
+                        and depth >= self.NODE_TM_MIN_DEPTH):
+                    f = self._lib.cs_root_node_frac(key)
+                    if f >= 0.0:
+                        soft = min(soft * (self.NODE_TM_BASE - f)
+                                   * self.NODE_TM_SCALE, self.NODE_TM_MAX_FRAC)
                 # FI-09(b): a dominant move banks even more of the clock
                 if (soft is not None and self.EASY_MOVE
                         and easy_iters >= self.EASY_ITERS):

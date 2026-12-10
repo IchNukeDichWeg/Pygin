@@ -1491,6 +1491,42 @@ for _attr in ("RFP_BLEND", "FH_BLEND", "NMP_CUT", "HINDSIGHT"):
           f"on {_tg_on:,} vs off {_tg_off:,} nodes"
           if _tg_on is not None and _tg_off is not None else "run failed")
 
+# --- 5i5. NODE_TM: the root node share the time manager reads ------------ #
+# cs_root_node_frac must report the best move's share of this game move's
+# root nodes: -1 before any search, in (0, 1] after one. Then a timed
+# NODE_TM search must read the share (a spy counts the calls, so a removed
+# factor fails) and still return a legal move inside its budget. Fresh
+# process.
+_ntm_code = (
+    "import sys, time, ctypes; sys.path.insert(0, '.'); import chess, cengine\n"
+    "cengine.Engine.NODE_TM = True\n"
+    "e = cengine.Engine(); lib = e._lib\n"
+    "b = chess.Board('r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P4/2PBPN2/PP1N1PPP/R2QK2R w KQ - 0 8')\n"
+    "lib.cs_search_begin((ctypes.c_uint64 * 1)(0), 0, ctypes.c_double(0.0))\n"
+    "pre = lib.cs_root_node_frac(0)\n"
+    "m = e.get_best_move(b, 9)\n"
+    "best = lib.cs_root_node_frac(e._lib.cs_tt_probe_move(*e._bargs(b)))\n"
+    "real = lib.cs_root_node_frac; calls = []\n"
+    "def spy(k):\n"
+    "    v = real(k); calls.append(v); return v\n"
+    "lib.cs_root_node_frac = spy\n"
+    "t0 = time.perf_counter(); m2 = e.get_best_move_timed(b, 0.5)\n"
+    "dt = time.perf_counter() - t0\n"
+    "print('NTM', pre, best, int(m2 in b.legal_moves), dt, len(calls))\n")
+try:
+    _r = subprocess.run([sys.executable, "-c", _ntm_code], capture_output=True,
+                        text=True, timeout=120)
+    _ln = [x for x in _r.stdout.splitlines() if x.startswith("NTM ")]
+    _v = _ln[0].split()[1:] if _ln else None
+except subprocess.TimeoutExpired:
+    _v = None
+check("NODE_TM: root node share sane, timed search legal and in budget",
+      bool(_v) and float(_v[0]) == -1.0 and 0.0 < float(_v[1]) <= 1.0
+      and _v[2] == "1" and float(_v[3]) < 2.5 and int(_v[4]) > 0,
+      f"before {_v[0]}, best-move share {float(_v[1]):.3f}, legal {_v[2]}, "
+      f"0.5 s search took {float(_v[3]):.2f} s, share read {_v[4]}x" if _v
+      else (_r.stderr.strip().splitlines() or ["no output"])[-1][:90])
+
 # --- 5j. FI-82: SPRT tranche pooling (harness, no games played) ---------- #
 # The pooled statistic decides campaigns; the two ways to corrupt it are
 # pooling the wrong experiment and pooling overlapping shards. Subprocess so a

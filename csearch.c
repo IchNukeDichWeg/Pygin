@@ -3989,6 +3989,35 @@ static uint16_t g_rx[256];      /* FI-45: searchmoves inverts a whitelist,
                                  * so exclusions can approach the legal-move
                                  * count -- 16 was sized for MultiPV only */
 static int g_rx_n = 0;
+
+/* NODE_TM: the main thread's nodes per root move, summed over every
+ * iteration of the current game move (reset by cs_search_begin). The
+ * driver reads the share that went to the best move after each completed
+ * iteration (cs_root_node_frac) and scales its soft stop with it. Pure
+ * bookkeeping: the search never reads it, so it is node-exact always.
+ * Helpers and MultiPV-excluded searches do not count. */
+static uint16_t g_tm_mv[256];
+static uint64_t g_tm_cnt[256];
+static int g_tm_n = 0;
+static uint64_t g_tm_total = 0;
+static void tm_add(uint32_t m, uint64_t nodes)
+{
+    uint16_t k = (uint16_t)(m & 0x7FFF);
+    g_tm_total += nodes;
+    for (int i = 0; i < g_tm_n; i++)
+        if (g_tm_mv[i] == k) { g_tm_cnt[i] += nodes; return; }
+    if (g_tm_n < 256) { g_tm_mv[g_tm_n] = k; g_tm_cnt[g_tm_n++] = nodes; }
+}
+/* share of this game move's root nodes spent on move `key` (15-bit), or -1
+ * when nothing was counted yet */
+double cs_root_node_frac(uint32_t key)
+{
+    if (!g_tm_total) return -1.0;
+    uint16_t k = (uint16_t)(key & 0x7FFF);
+    for (int i = 0; i < g_tm_n; i++)
+        if (g_tm_mv[i] == k) return (double)g_tm_cnt[i] / (double)g_tm_total;
+    return 0.0;
+}
 void root_exclude_clear(void) { g_rx_n = 0; }
 void root_exclude_add(int key15)
 {
@@ -5480,6 +5509,7 @@ void cs_search_begin(const uint64_t* hist, int nhist, double budget_sec)
                                          * tells a pooled helper to apply the
                                          * same per-move table policy above */
     g_seldepth = 0;                      /* FI-13a: per-move seldepth */
+    g_tm_n = 0; g_tm_total = 0;          /* NODE_TM: per game move */
     g_helper_nodes = 0;                  /* Lazy-SMP helper node aggregate */
     if (g_tt == NULL && g_use_tt) {
         /* Q-13 + FB-13b: degrade, don't segfault -- and RETRY each move
@@ -5589,6 +5619,7 @@ static uint32_t root_search(const Board* rb, int depth, int alpha, int beta,
                                                     * searched (= v46 exact
                                                     * when no exclusions) */
         uint64_t nodes0 = record ? g_nodes : 0;
+        uint64_t tm0 = g_nodes;                      /* NODE_TM */
         int victim = (m >> MV_SHIFT_VICTIM) & 7;
         int mover  = (m >> MV_SHIFT_MOVER) & 7;
         int child_hmc = (victim || mover == PT_PAWN) ? 0 : hmc + 1;
@@ -5624,6 +5655,10 @@ static uint32_t root_search(const Board* rb, int depth, int alpha, int beta,
             if (v > alpha && v < beta)
                 v = -negamax(&c, depth - 1, -beta, -alpha, 1, cp, gc, child_hmc, g_check_ext_budget, SR_EXT_MAX, 0);
         }
+        if (!g_is_helper && !g_rx_n)                 /* NODE_TM: the work
+                                                      * counts even when the
+                                                      * search was cut */
+            tm_add(m, g_nodes - tm0);
         if (ABORT_GET() || (g_is_helper && HSTOP_GET()))
             break;                                   /* v is garbage */
         (*out_done)++;
@@ -5979,7 +6014,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 55; }  /* 55 = set_hindsight;
+int csearch_abi(void) { return 56; }  /* 56 = cs_root_node_frac;
+                                       * 55 = set_hindsight;
                                        * 54 = set_nmp_cut;
                                        * 53 = set_fh_blend;
                                        * 52 = set_rfp_blend;
