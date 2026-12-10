@@ -22,3 +22,4 @@ capthist-screen: NNUE/shims/engine_capthist.py cengine.py 5000 0 --workers 0 --n
 rfpblend-screen: NNUE/shims/engine_rfpblend.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
 fhblend-screen: NNUE/shims/engine_fhblend.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
 nmpcut-screen: NNUE/shims/engine_nmpcut.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
+hindsight-screen: NNUE/shims/engine_hindsight.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500

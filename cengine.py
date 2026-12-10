@@ -1697,6 +1697,15 @@ class Engine:
     # False = v67 node-exact (bench 593,598).
     NMP_CUT = False
 
+    # HINDSIGHT (10.12.2026, PENDING screen vs v67; engine survey item 4.12):
+    # hindsight depth adjustment. When the move into a node was searched with
+    # a reduced scout, the node compares its static eval with its parent's:
+    # a reduction of 3+ plies whose move did not help the opponent (eval sum
+    # <= 0) gets a ply back; a reduction of 2+ where both evals favour the
+    # side to move by 200+ cp loses one more ply. Stormphrax: +4.33 STC /
+    # +11.92 LTC. False = v67 node-exact (bench 593,598).
+    HINDSIGHT = False
+
     # TB_ZEROING_FIX (bug hunt 07.11.2026, ON since 20.11.2026 without an
     # A/B): mirrored onto the embedded engine.py, whose local Syzygy mover
     # never zeroed a won pawn ending and drew it by repetition (details at
@@ -1933,8 +1942,8 @@ class Engine:
 
         lib = ctypes.CDLL(os.path.join(_DIR, self.CSEARCH_SO))
         # BUG-04: must match the NEWEST abi whose exports this file calls
-        # (abi 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
-        if lib.csearch_abi() < 54:
+        # (abi 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
+        if lib.csearch_abi() < 55:
             raise RuntimeError("csearch.so too old -- rebuild via ./setup.sh")
         # FI-27: csearch.so links its OWN eval_c.c -- a shortcut rebuild that
         # touched eval_c without relinking csearch would silently drift the
@@ -1997,6 +2006,7 @@ class Engine:
             self.RFP_BLEND,
             self.FH_BLEND,
             self.NMP_CUT,
+            self.HINDSIGHT,
               # FB-55: the guard covered 49 TOGGLES and not one EVAL VALUE --
               # a hole exactly where the .so-cross-contamination class bites.
               # csearch.so's eval params are process-wide too, so two engines
@@ -2125,6 +2135,7 @@ class Engine:
         lib.set_rfp_blend(1 if self.RFP_BLEND else 0)               # RFP_BLEND
         lib.set_fh_blend(1 if self.FH_BLEND else 0)                 # FH_BLEND
         lib.set_nmp_cut(1 if self.NMP_CUT else 0)                   # NMP_CUT
+        lib.set_hindsight(1 if self.HINDSIGHT else 0)               # HINDSIGHT
         # FB-19: the six P-26 selectivity knobs, pushed authoritatively too
         # (values = the compiled defaults, so this is a node-identical no-op
         # TODAY; a drifted default or stale .so now fails the ladder instead

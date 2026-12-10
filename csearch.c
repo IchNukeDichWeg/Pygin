@@ -1979,6 +1979,26 @@ void set_fh_blend(int v) { g_fh_blend = v ? 1 : 0; }
 static int g_nmp_cut = 0;
 void set_nmp_cut(int v) { g_nmp_cut = v ? 1 : 0; }
 
+/* HINDSIGHT: 10.12.2026, PENDING screen vs v67 (engine survey 4.12).
+ * Hindsight depth adjustment. When the parent searched the move into this
+ * node with a reduced scout (R plies), the two static evals now say whether
+ * the reduction was fair: child eval + parent eval is the child's gain over
+ * what the parent saw (both side-to-move relative). R >= 3 and a sum <= 0
+ * (the move did not help its mover's opponent) gets one ply back; R >= 2 and
+ * a sum >= g_hs_margin (both sides think the position is good for the side
+ * to move: quiet, likely to cut) takes one more ply off. Stormphrax's form
+ * (+4.33 STC / +11.92 LTC there, margin 202 in its units); Stockfish,
+ * Berserk and others do the same. Needs a real static eval at both nodes
+ * (not in check, not a PV node, not FI-106's lazy bound). The per-ply
+ * reduction is set only around the reduced scout call and cleared after
+ * it, so null-move, ProbCut, first-move and re-search children see 0.
+ * 0 = v67 node-exact. */
+static int g_hindsight = 0;
+static int g_hs_margin = 200;
+void set_hindsight(int v) { g_hindsight = v ? 1 : 0; }
+static __thread int g_hs_red[CS_MAXPLY + 8];
+static __thread int g_hs_eval[CS_MAXPLY + 8];
+
 /* CAPT_HIST: capture history, 10.12.2026, PENDING screen vs v67 (survey 4.4,
  * the FI-05 idea, never built before). g_capth[colour][mover PT][to][victim
  * PT]: how often this capture cut. Captures order on MVV plus the table
@@ -4865,6 +4885,22 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
      * next visitor a recompute, which it can take lazily again. */
     int store_eval = (want_eval && !lazy_used) ? static_eval : TT_EVAL_NONE;
 
+    /* HINDSIGHT: the parent reduced the move into this node by R. Judge that
+     * reduction now that both static evals exist (see set_hindsight). */
+    if (g_hindsight) {
+        int hv = (want_eval && !lazy_used && !is_pv) ? static_eval : SEVAL_NONE;
+        int pr = g_hs_red[ply];
+        g_hs_red[ply] = 0;     /* consumed: a same-ply re-entry (the CB-02
+                                * null verify) must not adjust twice */
+        if (pr && ply >= 1 && hv != SEVAL_NONE
+                && g_hs_eval[ply - 1] != SEVAL_NONE) {
+            int sum = hv + g_hs_eval[ply - 1];
+            if (pr >= 3 && sum <= 0) depth++;
+            else if (pr >= 2 && depth >= 2 && sum >= g_hs_margin) depth--;
+        }
+        g_hs_eval[ply] = hv;
+    }
+
     /* P-04: record this ply's eval and compare to our own two plies ago.
      * Every ancestor on the current path wrote its slot on the way down, so
      * ply-2 is always fresh; the root loop writes g_seval[0]. */
@@ -5254,7 +5290,9 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         if (i == 0) {
             v = -negamax(&c, nd, -beta, -alpha, ply + 1, cp, gives_check, child_hmc, child_chk, child_srb, cn_first);
         } else {                                     /* PVS scout (reduced) */
+            if (g_hindsight) g_hs_red[ply + 1] = R;  /* HINDSIGHT */
             v = -negamax(&c, nd - R, -alpha - 1, -alpha, ply + 1, cp, gives_check, child_hmc, child_chk, child_srb, cn_scout);
+            if (g_hindsight) g_hs_red[ply + 1] = 0;
             if (R && v > alpha)                      /* reduced scout beat alpha */
                 v = -negamax(&c, nd, -alpha - 1, -alpha, ply + 1, cp, gives_check, child_hmc, child_chk, child_srb, cn_full);
             if (v > alpha && v < beta)               /* full-window PV re-search */
@@ -5941,7 +5979,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 54; }  /* 54 = set_nmp_cut;
+int csearch_abi(void) { return 55; }  /* 55 = set_hindsight;
+                                       * 54 = set_nmp_cut;
                                        * 53 = set_fh_blend;
                                        * 52 = set_rfp_blend;
                                        * 51 = set_capt_hist;
