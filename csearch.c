@@ -1945,6 +1945,16 @@ void set_pawn_hist(int v) { g_pawn_hist = v; }
 #define PH_SIZE (1 << PH_BITS)
 static __thread int16_t g_phist[PH_SIZE][CONT_N];
 
+/* RFP_BLEND: 10.12.2026, PENDING screen vs v67 (engine survey 4.15).
+ * Reverse futility returns (eval + beta) / 2 instead of the eval: the eval
+ * cleared beta by at least the margin, but how far past beta it sits is the
+ * least reliable part of a static guess, and the fail-soft value it returns
+ * feeds the parent's bound and the TT. Simbelmyne and Obsidian return the
+ * midpoint. Non-mate only (the RFP gate already requires |beta| below the
+ * mate range and prune_eval is never a mate). 0 = v67 node-exact. */
+static int g_rfp_blend = 0;
+void set_rfp_blend(int v) { g_rfp_blend = v ? 1 : 0; }
+
 /* CAPT_HIST: capture history, 10.12.2026, PENDING screen vs v67 (survey 4.4,
  * the FI-05 idea, never built before). g_capth[colour][mover PT][to][victim
  * PT]: how often this capture cut. Captures order on MVV plus the table
@@ -4872,7 +4882,8 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         /* reverse futility / static null-move (P-04: an improving node
          * prunes one ply deeper for the same eval; off/not-improving = v34) */
         if (depth <= g_rfp_depth && prune_eval - g_rfp_margin * (depth - improving) >= beta)
-            return prune_eval;
+            return g_rfp_blend ? (prune_eval + beta) / 2   /* RFP_BLEND */
+                               : prune_eval;
         /* FI-106 razoring: hopeless by a wide margin -- let qsearch confirm
          * before believing it. Never returns a static score. */
         if (g_razor_margin && depth <= g_razor_depth
@@ -5887,7 +5898,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 51; }  /* 51 = set_capt_hist;
+int csearch_abi(void) { return 52; }  /* 52 = set_rfp_blend;
+                                       * 51 = set_capt_hist;
                                        * 50 = set_qs_nnue; 49 = set_pawn_hist;
                                        * 48 = set_cont_hist live again;
                                        * 47 = set_null_r50;

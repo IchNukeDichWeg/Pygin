@@ -344,6 +344,10 @@ if os.path.exists("csearch.c"):
             ce._lib.set_capt_hist(0)   # CAPT_HIST: default OFF, same pin
         except AttributeError:
             pass                       # pre-abi-51 csearch.so
+        try:
+            ce._lib.set_rfp_blend(0)   # RFP_BLEND: default OFF, same pin
+        except AttributeError:
+            pass                       # pre-abi-52 csearch.so
         # EP-01 FIDE-exact ep hashing: CONFIRMED into v40 (+4.31 null KEPT as
         # correctness -- repetition detection now matches the FIDE arbiter),
         # default ON -- part of the pinned reference search above.
@@ -1446,6 +1450,34 @@ else:
           f"on: {_qon[2]:,} qsearch evals, {_qon[3]} slot mismatches, "
           f"{_qon[4]:,} pushes, {_qon[5]} push mismatches, {_qon[1]:,} nodes;"
           f" off: {_qoff[1]:,} nodes" if _qon and _qoff else "run failed")
+
+# --- 5i4. Search toggles from the engine survey engage when armed -------- #
+# Off is covered by the ladder pins (bench 593,598). On, each toggle must move
+# the tree, or its screen would measure nothing: the node total over three
+# positions at depth 10 must differ from the off run. Fresh process per run.
+def _toggle_nodes(attr):
+    code = ("import sys; sys.path.insert(0, '.'); import chess, cengine\n"
+            + (f"cengine.Engine.{attr} = True\n" if attr else "")
+            + "e = cengine.Engine(); n = 0\n"
+            "for f in ('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',\n"
+            "          'r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P4/2PBPN2/PP1N1PPP/R2QK2R w KQ - 0 8',\n"
+            "          'r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1'):\n"
+            "    e._lib.cs_tt_reset(); e.get_best_move(chess.Board(f), 10); n += e.nodes\n"
+            "print('TGN', n)\n")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                       text=True, timeout=300)
+    for ln in r.stdout.splitlines():
+        if ln.startswith("TGN "):
+            return int(ln.split()[1])
+    return None
+
+_tg_off = _toggle_nodes(None)
+for _attr in ("RFP_BLEND",):
+    _tg_on = _toggle_nodes(_attr)
+    check(f"{_attr} on: the tree moves (3 positions, d10)",
+          _tg_off is not None and _tg_on is not None and _tg_on != _tg_off,
+          f"on {_tg_on:,} vs off {_tg_off:,} nodes"
+          if _tg_on is not None and _tg_off is not None else "run failed")
 
 # --- 5j. FI-82: SPRT tranche pooling (harness, no games played) ---------- #
 # The pooled statistic decides campaigns; the two ways to corrupt it are
