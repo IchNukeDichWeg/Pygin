@@ -368,6 +368,10 @@ if os.path.exists("csearch.c"):
             ce._lib.set_se_double(0)   # SE_DOUBLE: default OFF
         except AttributeError:
             pass                       # pre-abi-59 csearch.so
+        try:
+            ce._lib.set_corr_full(0)   # CORR_FULL: default OFF
+        except AttributeError:
+            pass                       # pre-abi-60 csearch.so
         # EP-01 FIDE-exact ep hashing: CONFIRMED into v40 (+4.31 null KEPT as
         # correctness -- repetition detection now matches the FIDE arbiter),
         # default ON -- part of the pinned reference search above.
@@ -1493,7 +1497,7 @@ def _toggle_nodes(attr):
 
 _tg_off = _toggle_nodes(None)
 for _attr in ("RFP_BLEND", "FH_BLEND", "NMP_CUT", "HINDSIGHT",
-              "HIST_KEEP_ALL", "SINGULAR_EXT"):     # 2nd and 3rd search start warm
+              "HIST_KEEP_ALL", "SINGULAR_EXT", "CORR_FULL"):     # 2nd and 3rd search start warm
     _tg_on = _toggle_nodes(_attr)
     check(f"{_attr} on: the tree moves (3 positions, d10)",
           _tg_off is not None and _tg_on is not None and _tg_on != _tg_off,
@@ -1555,6 +1559,25 @@ except subprocess.TimeoutExpired:
     _v = None
 check("HIST_KEEP_ALL: tables kept across moves, wiped by new_game",
       bool(_v) and _v[1] != _v[0] and _v[2] == _v[0],
+      f"cold {_v[0]:,}, warm {_v[1]:,}, after new_game {_v[2]:,}" if _v
+      else "run failed")
+
+# --- 5i4c. CORR_FULL: learned across moves, wiped per game -------------- #
+# Same oracle as 5i4b for the correction tables: B cold, then A + B (warm,
+# must differ), then A + new_game() + B (must equal cold B).
+_cf_code = _hk_code.replace("cengine.Engine.HIST_KEEP_ALL = True\n"
+                            "cengine.Engine.CONT_HIST = True\n",
+                            "cengine.Engine.CORR_FULL = True\n")
+try:
+    _r = subprocess.run([sys.executable, "-c", _cf_code], capture_output=True,
+                        text=True, timeout=120)
+    _ln = [x for x in _r.stdout.splitlines() if x.startswith("HKA ")]
+    _v = [int(x) for x in _ln[0].split()[1:]] if _ln else None
+except subprocess.TimeoutExpired:
+    _v = None
+check("CORR_FULL: corrections kept across moves, wiped by new_game",
+      bool(_v) and "CORR_FULL" in _cf_code and _v[1] != _v[0]
+      and _v[2] == _v[0],
       f"cold {_v[0]:,}, warm {_v[1]:,}, after new_game {_v[2]:,}" if _v
       else "run failed")
 

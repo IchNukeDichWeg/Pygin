@@ -1407,6 +1407,18 @@ class Engine:
     # SINGULAR_EXT alone.
     SE_DOUBLE = False
 
+    # CORR_FULL (10.12.2026, PENDING screen vs v67; engine survey 4.5):
+    # correction history in the common modern form -- pawn, White non-pawn
+    # and Black non-pawn tables per side to move, correction (2*pawn + npw +
+    # npb)/4 capped at 100 cp, applied to the pruning eval in negamax (and to
+    # the qsearch stand-pat only with QS_NNUE on: the tables learn the net's
+    # gap, the default stand-pat is HCE); learned at every depth with Stockfish's rules
+    # (not in check, quiet best move, bound agrees with the gap). Wiped once
+    # per game. Independent of CORR_HIST (FI-109, pawn-only, prune_eval
+    # only), which stays off. 18 of 22 surveyed engines. False = v67
+    # node-exact.
+    CORR_FULL = False
+
     # Lazy-SMP worker count. Plain class default -- no environment
     # read; hosts set it on the instance (match.py --smp).
     SMP_WORKERS = 1
@@ -1996,8 +2008,8 @@ class Engine:
 
         lib = ctypes.CDLL(os.path.join(_DIR, self.CSEARCH_SO))
         # BUG-04: must match the NEWEST abi whose exports this file calls
-        # (abi 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
-        if lib.csearch_abi() < 59:
+        # (abi 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
+        if lib.csearch_abi() < 60:
             raise RuntimeError("csearch.so too old -- rebuild via ./setup.sh")
         # FI-27: csearch.so links its OWN eval_c.c -- a shortcut rebuild that
         # touched eval_c without relinking csearch would silently drift the
@@ -2044,6 +2056,7 @@ class Engine:
               self.SINGULAR, self.SE_MIN_DEPTH, self.SE_MARGIN, self.SE_BUDGET,
               self.KILLER_INHERIT, self.QUIET_MALUS_ALL, self.HIST_KEEP,
               self.HIST_KEEP_ALL, self.SINGULAR_EXT, self.SE_DOUBLE,
+              self.CORR_FULL,
             self.QS_TTFIRST, self.REP_STRICT, self.QS_SEE_MARGIN,
             self.CUTNODE_LMR, self.TTPV_LMR,
             self.RAZOR_MARGIN, self.RAZOR_DEPTH,
@@ -2216,6 +2229,7 @@ class Engine:
         lib.set_quiet_malus_all(1 if self.QUIET_MALUS_ALL else 0)   # FI-60
         lib.set_singular_ext(1 if self.SINGULAR_EXT else 0)         # 4.6
         lib.set_se_double(1 if self.SE_DOUBLE else 0)               # 4.6
+        lib.set_corr_full(1 if self.CORR_FULL else 0)               # 4.5
         lib.set_hist_keep(2 if self.HIST_KEEP_ALL                   # FI-12 /
                           else 1 if self.HIST_KEEP else 0)          # 4.7
         lib.set_qs_ttfirst(1 if self.QS_TTFIRST else 0)             # FI-67

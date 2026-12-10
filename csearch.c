@@ -3560,6 +3560,69 @@ static inline void corr_update(const Board* b, int diff, int depth)
     *e = (int16_t)v;
 }
 
+/* CORR_FULL: 10.12.2026, PENDING screen vs v67 (engine survey 4.5).
+ * Correction history in the common modern form, beside FI-109 (which stays
+ * as it was): three tables per side to move -- pawn structure, White's
+ * non-pawn pieces, Black's non-pawn pieces. The correction is
+ * (2*pawn + np_white + np_black) / 4, clamped to +-g_cf_cap, and it is
+ * applied to the pruning eval in negamax, and to the qsearch stand-pat only
+ * when QS_NNUE puts the net there (the tables learn the net's gap; the
+ * default HCE stand-pat is on another scale).
+ * Learned at every depth (Stockfish's rules): not in check, best move not a
+ * capture or promotion, the bound agreeing with the sign of the gap, the
+ * weight min(depth+1, 16). Not learned in a singular exclusion search or
+ * from FI-106's lazy bound. Wiped once per game (cs_new_game).
+ * 18 of 22 surveyed engines; Sirius ablation ~104 for its full set.
+ * The non-pawn keys are a cheap bitboard mix, not Zobrist: computed only
+ * when this is on, so it costs nothing dormant. 0 = v67 node-exact. */
+static int g_corr_full = 0;
+void set_corr_full(int v) { g_corr_full = v ? 1 : 0; }
+static int g_cf_cap = 100;
+static __thread int16_t g_cf_pawn[2][CORR_SIZE];
+static __thread int16_t g_cf_np[2][2][CORR_SIZE];   /* [stm][owner] */
+static __thread int g_cf_seen = 0;                  /* new-game generation */
+
+static inline uint64_t cf_mix(uint64_t x)
+{
+    x ^= x >> 33; x *= 0xff51afd7ed558ccdULL;
+    x ^= x >> 33; x *= 0xc4ceb9fe1a85ec53ULL;
+    x ^= x >> 33;
+    return x;
+}
+static inline uint64_t np_key(const Board* b, int c)
+{
+    uint64_t o = b->occ[c];
+    return cf_mix(b->knights & o) ^ cf_mix((b->bishops & o) ^ 0x9E3779B97F4A7C15ULL)
+         ^ cf_mix((b->rooks & o) + 0x632BE59BD9B4E019ULL)
+         ^ cf_mix((b->queens & o) ^ 0x85EBCA77C2B2AE63ULL)
+         ^ cf_mix((b->kings & o) + 0xC2B2AE3D27D4EB4FULL);
+}
+static inline int corr_full_get(const Board* b)
+{
+    int t = b->turn;
+    int v = 2 * g_cf_pawn[t][pawn_key(b) & (CORR_SIZE - 1)]
+          + g_cf_np[t][0][np_key(b, 0) & (CORR_SIZE - 1)]
+          + g_cf_np[t][1][np_key(b, 1) & (CORR_SIZE - 1)];
+    v /= 4 * CORR_GRAIN;
+    if (v >  g_cf_cap) v =  g_cf_cap;
+    if (v < -g_cf_cap) v = -g_cf_cap;
+    return v;
+}
+static inline void cf_ewma(int16_t* e, int diff, int w)
+{
+    int v = ((int)*e * (256 - w * 8) + diff * CORR_GRAIN * (w * 8)) / 256;
+    if (v >  CORR_MAX) v =  CORR_MAX;
+    if (v < -CORR_MAX) v = -CORR_MAX;
+    *e = (int16_t)v;
+}
+static inline void corr_full_update(const Board* b, int diff, int depth)
+{
+    int t = b->turn, w = depth + 1 > 16 ? 16 : depth + 1;
+    cf_ewma(&g_cf_pawn[t][pawn_key(b) & (CORR_SIZE - 1)], diff, w);
+    cf_ewma(&g_cf_np[t][0][np_key(b, 0) & (CORR_SIZE - 1)], diff, w);
+    cf_ewma(&g_cf_np[t][1][np_key(b, 1) & (CORR_SIZE - 1)], diff, w);
+}
+
 /* FI-107 (R10): ProbCut -- absent entirely, and one of Stockfish's biggest
  * node savers. The fail-HIGH mirror of FI-106: if a SHALLOW search at a
  * window well ABOVE beta still fails high, the full-depth search almost
@@ -4588,6 +4651,11 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
         stand = (tt_eval != TT_EVAL_NONE) ? tt_eval    /* FI-03: exact cache */
                                           : qs_static(b, ply);   /* QS_NNUE */
         raw_stand = stand;               /* FI-30: the FI-03 store stays RAW */
+        if (g_corr_full && qs_nn_on()            /* CORR_FULL: the tables */
+                && stand > -MATE_THRESH && stand < MATE_THRESH)  /* learn the
+                                                  * NET's gap; an HCE stand-pat
+                                                  * is on another scale */
+            stand += corr_full_get(b);           /* (raw stays raw) */
         stand = qs_sharpen_stand(stand, qs_sh_flag, qs_sh_val);   /* FB-40 */
         if (stand >= beta) {                         /* fail-soft stand-pat */
             if (has_legal_quiet(b) || gen_noisy(b, moves) > 0) {
@@ -4681,6 +4749,11 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
         stand = (tt_eval != TT_EVAL_NONE) ? tt_eval    /* FI-03: exact cache */
                                           : qs_static(b, ply);   /* QS_NNUE */
         raw_stand = stand;               /* FI-30: the FI-03 store stays RAW */
+        if (g_corr_full && qs_nn_on()            /* CORR_FULL: the tables */
+                && stand > -MATE_THRESH && stand < MATE_THRESH)  /* learn the
+                                                  * NET's gap; an HCE stand-pat
+                                                  * is on another scale */
+            stand += corr_full_get(b);           /* (raw stays raw) */
         stand = qs_sharpen_stand(stand, qs_sh_flag, qs_sh_val);   /* FB-40 */
         if (stand >= beta) {                         /* fail-soft stand-pat */
             PC_RESYNC(b);
@@ -5037,6 +5110,9 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         if (cv < -g_corr_cap) cv = -g_corr_cap;
         prune_eval += cv;
     }
+    if (g_corr_full && want_eval && !lazy_used                /* CORR_FULL */
+            && prune_eval > -MATE_THRESH && prune_eval < MATE_THRESH)
+        prune_eval += corr_full_get(b);
 
     /* --- pre-move pruning (non-PV, not in check) ------------------- */
     if (g_prune && !is_pv && !in_chk && abs(beta) < MATE_THRESH) {
@@ -5569,6 +5645,14 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                 && ((best < static_eval && flag != TT_LOWER)
                     || (best > static_eval && flag != TT_UPPER)))
             corr_update(b, best - static_eval, depth);
+        if (g_corr_full && want_eval && !lazy_used && !in_chk  /* CORR_FULL */
+                && !excluded
+                && !(best_move && (((best_move >> MV_SHIFT_VICTIM) & 7)
+                                   || ((best_move >> 12) & 7)))
+                && best > -MATE_THRESH && best < MATE_THRESH
+                && ((best < static_eval && flag != TT_LOWER)
+                    || (best > static_eval && flag != TT_UPPER)))
+            corr_full_update(b, best - static_eval, depth);
         int replace = (cur_key == key)
                     ? (TT_DEPTH(cur) <= depth
                        && !tt_exact_shield(cur, depth, flag))   /* FI-48 */
@@ -5631,6 +5715,14 @@ void cs_search_begin(const uint64_t* hist, int nhist, double budget_sec)
     memset(g_killers, 0, sizeof(g_killers));
     if (hk != 2) memset(g_counter, 0, sizeof(g_counter));
     cont_new_move(hk);                   /* CONT_HIST: same lifecycle */
+    if (g_corr_full) {                   /* CORR_FULL: wipe once per game */
+        int gen = __atomic_load_n(&g_ng_gen, __ATOMIC_RELAXED);
+        if (gen != g_cf_seen) {
+            g_cf_seen = gen;
+            memset(g_cf_pawn, 0, sizeof(g_cf_pawn));
+            memset(g_cf_np, 0, sizeof(g_cf_np));
+        }
+    }
     g_root_pv_len = 0;                   /* PV-01: fresh line per game move */
     __atomic_fetch_add(&g_move_gen, 1, __ATOMIC_RELAXED);  /* FI-47 S-06:
                                          * tells a pooled helper to apply the
@@ -5911,6 +6003,14 @@ static void helper_new_move(void)
     memset(g_killers, 0, sizeof(g_killers));
     if (hk != 2) memset(g_counter, 0, sizeof(g_counter));
     cont_new_move(hk);                   /* CONT_HIST */
+    if (g_corr_full) {                   /* CORR_FULL: wipe once per game */
+        int gen = __atomic_load_n(&g_ng_gen, __ATOMIC_RELAXED);
+        if (gen != g_cf_seen) {
+            g_cf_seen = gen;
+            memset(g_cf_pawn, 0, sizeof(g_cf_pawn));
+            memset(g_cf_np, 0, sizeof(g_cf_np));
+        }
+    }
 }
 
 static void* helper_entry(void* p)
@@ -6144,7 +6244,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 59; }  /* 59 = set_se_double;
+int csearch_abi(void) { return 60; }  /* 60 = set_corr_full;
+                                       * 59 = set_se_double;
                                        * 58 = set_singular_ext;
                                        * 57 = set_hist_keep(2) keeps all;
                                        * 56 = cs_root_node_frac;
