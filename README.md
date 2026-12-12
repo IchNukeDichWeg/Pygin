@@ -74,6 +74,22 @@ agree to **0.12 Elo**. This is a **placement on that
 list's scale under our conditions, not a rating from it** (our openings, our
 machine, opponents built from source); reproduce with `scripts/rating_ladder.py`.
 
+**The last hand-crafted-eval release, v57, places at ~2928 ±19** on the same
+scale. It played the same two opponents on 12.12.2026, 480 games each at
+2'+1", on a 112-thread server with 56 games at a time:
+
+| Opponent | Games | Score | Result | Places v57 at |
+|---|---|---|---|---|
+| rated 2986 | 480 | 41.77% (113W/175D/192L) | **-57.71 ±23.7** | 2928.3 |
+| rated 3254 | 480 | 13.33% (12W/104D/364L) | **-325.17 ±30.2** | 2928.8 |
+
+The 3254 opponent is 325 points above v57, which makes that row the weaker
+estimate. The two rows agree within a point. The v64 run used a different
+machine and ran fewer games at a time, so the two placements should not be
+compared directly. The next release will be placed on the same kind of
+server to give the gap from v57. Head to head, v57 scored -263.42 ±19.2
+against v67 over 1,000 games at 50+0.5.
+
 The old ~2868 Elo was retracted 2026-09-05: the run's Elo cap never reached the
 engine subprocess (T-14), and everything before 2026-08-13 came from a harness
 that mis-scored repetitions in Stockfish's favour (fixed in `45dd989`). The bug was
