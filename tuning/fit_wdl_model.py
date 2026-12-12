@@ -278,6 +278,15 @@ NEAR_EQUAL_EXTRA = {
     # tempo 0 both sides, the same +26 Elo gap) shows 11-24 cp -- the gap is
     # the strength difference, not a scale shift.
     "engine_tempo15",
+    # 2026-12-10 box run arms: one search toggle each against cengine (or
+    # against engine_conthist, itself one toggle away), all on the v15 net.
+    # Every one of these pairings measured within +-10 Elo.
+    "engine_conthist", "engine_capthist", "engine_rfpblend", "engine_fhblend",
+    "engine_nmpcut", "engine_hindsight", "engine_nodetm", "engine_nodetm135",
+    "engine_histkeepall", "engine_lmrchist",
+    # ABSENT from that run on purpose: engine_singext (+49.39 vs cengine) and
+    # engine_corrfull (-99.90) are lopsided pairings, like b05_deadtag_all.
+    # engine_sedouble only ever played engine_singext, so its log drops too.
     # ALSO ABSENT: engine_v15a/v15b/v16o swap the net (same reason as v13s*).
 }
 _BASE_NUM_RE = re.compile(r"^engine(\d+)$")

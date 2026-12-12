@@ -83,8 +83,8 @@ _WDL_BS = [83.9952667919631, 0.571979115933054, -95.9143821000079, 106.515423515
 # kept in step by it. LIVE since v58: the runtime reports WDL on the eval it
 # actually plays, so arming USE_NNUE has to move this too or every `wdl` line
 # is calibrated to an eval the engine is no longer using.
-_WDL_AS_NNUE = [12.751037261810946, 125.15843514311345, -260.5663145031798, 229.62039082429166]
-_WDL_BS_NNUE = [254.32906190169433, -350.14113138773547, 124.88569386390428, 50.315739181360954]
+_WDL_AS_NNUE = [-91.22424892770725, 318.6073831205522, -368.5289793265594, 244.81327580755885]
+_WDL_BS_NNUE = [145.16168969658864, -145.80482356489512, 13.472459282189826, 69.29088272948695]
 
 # Which family we report WDL on. Bound ONCE, by _bind_wdl_family() right after
 # the engine is constructed -- deliberately not from cengine.Engine.USE_NNUE at
