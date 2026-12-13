@@ -2055,6 +2055,18 @@ static int g_lmr_chist = 0;
 void set_lmr_chist(int v) { g_lmr_chist = v ? 1 : 0; }
 static int g_lmrch_div = 256;
 
+/* PRIOR_CM: 13.12.2026, PENDING screen vs v67 (engine survey 4.17).
+ * When a node fails low (no move beat alpha), the opponent's move that led
+ * here was a good one: its butterfly-history entry gains depth^2, the
+ * cutter's own bonus. Only a quiet prior move (Stockfish's rule: a capture
+ * is ordered by MVV/SEE, not by this table), never after a null move or in
+ * a singular exclusion search. g_pq[ply] = "the move into this ply was
+ * quiet", written by the parent just before the call (root included).
+ * 0 = v67 node-exact. */
+static int g_prior_cm = 0;
+void set_prior_cm(int v) { g_prior_cm = v ? 1 : 0; }
+static __thread uint8_t g_pq[CS_MAXPLY + 8];
+
 /* CAPT_HIST: capture history, 10.12.2026, PENDING screen vs v67 (survey 4.4,
  * the FI-05 idea, never built before). g_capth[colour][mover PT][to][victim
  * PT]: how often this capture cut. Captures order on MVV plus the table
@@ -5212,6 +5224,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                                               * propagate the slot; nn_eval
                                               * swaps perspectives via turn */
                 nn_push_null(ply);           /* (lazy: copied on first read) */
+            g_pq[ply + 1] = 0;               /* PRIOR_CM: no prior move */
             int ns = -negamax(&c, depth - 1 - R, -beta, -beta + 1, ply + 1,
                               0xFFFFFFFF, 0, 0, chk, srb,
                               g_nmp_cut ? 0 : 1);   /* FI-103; NMP_CUT: the
@@ -5303,6 +5316,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                     pcp = (uint32_t)((m & 63) << 6 | ((m >> 6) & 63));
                 if (g_cont_hist)                 /* CONT_HIST child context */
                     g_ctx[ply + 1] = (uint16_t)(cont_pc(b->turn, m) + 1);
+                g_pq[ply + 1] = 0;               /* PRIOR_CM: a capture */
                 v = -negamax(&c, depth - g_probcut_red, -pbeta, -pbeta + 1,
                              ply + 1, pcp, gc, 0, chk, srb,
                              g_nmp_cut ? !cutnode : 0);   /* NMP_CUT: SF label */
@@ -5574,6 +5588,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             g_ctx[ply + 1] = (uint16_t)(cont_pc(color, m) + 1);
 
         uint32_t cp = (ply + 1 < CS_MAXPLY) ? (uint32_t)fromto : 0xFFFFFFFF;
+        g_pq[ply + 1] = (uint8_t)quiet;              /* PRIOR_CM */
         int v;
         /* NMP_CUT: Stockfish's expected-node labels. The first move of a
          * cut node leads to an ALL node and vice versa; a reduced scout
@@ -5669,6 +5684,14 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         tt_store_terminal(tte, key, tv, ply);        /* FI-54 */
         return tv;
     }
+
+    /* PRIOR_CM: a fail-low node credits the quiet move that led here */
+    if (g_prior_cm && best <= alpha_orig && !excluded && prev12 != 0xFFFFFFFF
+            && ply < CS_MAXPLY && g_pq[ply] && !g_no_null  /* not inside a
+                                * CB-02 null-verify re-search: it re-enters
+                                * THIS node, which would credit twice */
+            && !CS_UNWINDING())
+        hist_update(color ^ 1, (int)prev12, depth * depth);
 
     /* FH_BLEND: pull a non-mate fail-high toward beta, weighted by depth */
     if (g_fh_blend && best >= beta
@@ -5929,6 +5952,7 @@ static uint32_t root_search(const Board* rb, int depth, int alpha, int beta,
         }
         int gc = in_check(&c);
         uint32_t cp = (uint32_t)((m & 63) << 6 | ((m >> 6) & 63));
+        g_pq[1] = (uint8_t)(!victim && !((m >> 12) & 7));   /* PRIOR_CM */
         int v;
         if (i == 0) {
             v = -negamax(&c, depth - 1, -beta, -alpha, 1, cp, gc, child_hmc, g_check_ext_budget, SR_EXT_MAX, 0);
@@ -6318,7 +6342,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 61; }  /* 61 = set_lmr_chist;
+int csearch_abi(void) { return 62; }  /* 62 = set_prior_cm;
+                                       * 61 = set_lmr_chist;
                                        * 60 = set_corr_full;
                                        * 59 = set_se_double;
                                        * 58 = set_singular_ext;

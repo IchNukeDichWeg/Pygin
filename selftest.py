@@ -376,6 +376,10 @@ if os.path.exists("csearch.c"):
             ce._lib.set_lmr_chist(0)   # LMR_CHIST: default OFF
         except AttributeError:
             pass                       # pre-abi-61 csearch.so
+        try:
+            ce._lib.set_prior_cm(0)    # PRIOR_CM: default OFF
+        except AttributeError:
+            pass                       # pre-abi-62 csearch.so
         # EP-01 FIDE-exact ep hashing: CONFIRMED into v40 (+4.31 null KEPT as
         # correctness -- repetition detection now matches the FIDE arbiter),
         # default ON -- part of the pinned reference search above.
@@ -1502,7 +1506,7 @@ def _toggle_nodes(attr, val="True"):
 _tg_off = _toggle_nodes(None)
 for _attr in ("RFP_BLEND", "FH_BLEND", "NMP_CUT", "HINDSIGHT",
               "HIST_KEEP_ALL", "SINGULAR_EXT", "CORR_FULL",     # 2nd and 3rd search start warm
-              "IMPROVING"):
+              "IMPROVING", "PRIOR_CM"):
     _tg_on = _toggle_nodes(_attr)
     check(f"{_attr} on: the tree moves (3 positions, d10)",
           _tg_off is not None and _tg_on is not None and _tg_on != _tg_off,
