@@ -14,22 +14,18 @@
 #            at cores/2.
 #   This box (2x Xeon Gold 6330) is a new machine for both: its results form
 #   their own campaigns and never pool with Mac or EPYC runs.
+#
+# Run 2 (prepared 13.12.2026). Run 1's jobs are recorded in
+# box_run_2026-12-10.md and its state files in box_2026-12-10/. Confirms play
+# openings 5000-9999 (4th positional = offset), so no confirm replays the
+# openings its screen was selected on; screens keep openings 0-4999.
 
 bench: 593598
 
-conthist-confirm@9h: NNUE/shims/engine_conthist.py cengine.py 5000 0 --workers HALF --tc 50+0.5 --seed 67
-hce-v57-match: "Old Engine/57/engine57.py" cengine.py 500 0 --workers HALF --tc 50+0.5 --seed 67
-capthist-screen: NNUE/shims/engine_capthist.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
-rfpblend-screen: NNUE/shims/engine_rfpblend.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
-fhblend-screen: NNUE/shims/engine_fhblend.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
-nmpcut-screen: NNUE/shims/engine_nmpcut.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
-hindsight-screen: NNUE/shims/engine_hindsight.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
-nodetm-screen: NNUE/shims/engine_nodetm.py cengine.py 5000 0 --workers HALF --tc 10+0.1 --seed 67 --sprt --sprt-min-pairs 1500
-nodetm135-screen: NNUE/shims/engine_nodetm135.py cengine.py 5000 0 --workers HALF --tc 10+0.1 --seed 67 --sprt --sprt-min-pairs 1500
-histkeepall-screen: NNUE/shims/engine_histkeepall.py NNUE/shims/engine_conthist.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
-singext-screen: NNUE/shims/engine_singext.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
-sedouble-screen: NNUE/shims/engine_sedouble.py NNUE/shims/engine_singext.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
-corrfull-screen: NNUE/shims/engine_corrfull.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
-lmrchist-screen: NNUE/shims/engine_lmrchist.py NNUE/shims/engine_conthist.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
-ladder-v57-weiss11: "Old Engine/57/engine57.py" opponents/anchor_weiss11.py 240 0 --tc 120+1 --workers HALF --seed 62
-ladder-v57-weiss14: "Old Engine/57/engine57.py" opponents/anchor_weiss14.py 240 0 --tc 120+1 --workers HALF --seed 62
+singext-confirm@9h: NNUE/shims/engine_singext.py cengine.py 5000 5000 --workers HALF --tc 50+0.5 --seed 67
+fhblend-confirm@9h: NNUE/shims/engine_fhblend.py cengine.py 5000 5000 --workers HALF --tc 50+0.5 --seed 67
+sedouble-confirm@9h: NNUE/shims/engine_sedouble.py NNUE/shims/engine_singext.py 5000 5000 --workers HALF --tc 50+0.5 --seed 67
+lmrchist-confirm@9h: NNUE/shims/engine_lmrchist.py cengine.py 5000 5000 --workers HALF --tc 50+0.5 --seed 67
+improving-screen: NNUE/shims/engine_improving.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
+priorcm-screen: NNUE/shims/engine_priorcm.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
+corrfull2-screen: NNUE/shims/engine_corrfull2.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
