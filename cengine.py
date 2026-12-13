@@ -1433,6 +1433,17 @@ class Engine:
     # node-exact.
     LMR_CHIST = False
 
+    # IMPROVING (P-04, built for v34; exposed here 13.12.2026, PENDING screen
+    # vs v67; engine survey 4.10): the side to move's static eval beat its
+    # own eval two plies up. RFP prunes one ply deeper when improving, the
+    # frontier futility margin widens by RFP_MARGIN/2 and LMR adds +1 on
+    # quiets when not improving, and PV nodes compute a static eval. Measured
+    # once, NULL +0.38 +/- 6.8 over 10k games at 45+0.1 vs v34 on the
+    # hand-crafted eval (-56% nodes, +1 ply, nothing gained). Re-screened in
+    # the net era: every surveyed engine ties its margins to it. Was
+    # hard-pinned off in the setter loop below. False = v67 node-exact.
+    IMPROVING = False
+
     # Lazy-SMP worker count. Plain class default -- no environment
     # read; hosts set it on the instance (match.py --smp).
     SMP_WORKERS = 1
@@ -2070,7 +2081,7 @@ class Engine:
               self.SINGULAR, self.SE_MIN_DEPTH, self.SE_MARGIN, self.SE_BUDGET,
               self.KILLER_INHERIT, self.QUIET_MALUS_ALL, self.HIST_KEEP,
               self.HIST_KEEP_ALL, self.SINGULAR_EXT, self.SE_DOUBLE,
-              self.CORR_FULL, self.LMR_CHIST,
+              self.CORR_FULL, self.LMR_CHIST, self.IMPROVING,
             self.QS_TTFIRST, self.REP_STRICT, self.QS_SEE_MARGIN,
             self.CUTNODE_LMR, self.TTPV_LMR,
             self.RAZOR_MARGIN, self.RAZOR_DEPTH,
@@ -2212,7 +2223,7 @@ class Engine:
                             ("set_iir", 1), ("set_check_ext", 1),
                             ("set_qgen", 1), ("set_qs_tt", 1),
                             ("set_qs_lazy", 1), ("set_staged", 1),
-                            ("set_single_reply", 0), ("set_improving", 0)):
+                            ("set_single_reply", 0)):
             getattr(lib, setter)(val)
         lib.set_cont_hist(1 if self.CONT_HIST else 0)               # CONT_HIST
         lib.set_pawn_hist(1 if self.PAWN_HIST else 0)               # PAWN_HIST
@@ -2243,6 +2254,7 @@ class Engine:
         lib.set_quiet_malus_all(1 if self.QUIET_MALUS_ALL else 0)   # FI-60
         lib.set_singular_ext(1 if self.SINGULAR_EXT else 0)         # 4.6
         lib.set_se_double(1 if self.SE_DOUBLE else 0)               # 4.6
+        lib.set_improving(1 if self.IMPROVING else 0)               # P-04
         lib.set_corr_full(2 if self.CORR_FULL == 2                  # 4.5
                           else (1 if self.CORR_FULL else 0))
         lib.set_lmr_chist(1 if self.LMR_CHIST else 0)               # 4.8

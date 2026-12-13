@@ -5136,8 +5136,12 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
      * ply-2 is always fresh; the root loop writes g_seval[0]. */
     int improving = 0;
     if (g_improving) {
-        g_seval[ply] = in_chk ? SEVAL_NONE : static_eval;
-        if (!in_chk && ply >= 2 && g_seval[ply - 2] != SEVAL_NONE)
+        /* 13.12.2026: a FI-106 lazy eval is the cheap HCE bound, not the
+         * net's number -- record none, as HINDSIGHT does (lazy_used is 0
+         * without the net, so the HCE path is unchanged) */
+        g_seval[ply] = (in_chk || lazy_used) ? SEVAL_NONE : static_eval;
+        if (g_seval[ply] != SEVAL_NONE && ply >= 2
+                && g_seval[ply - 2] != SEVAL_NONE)
             improving = static_eval > g_seval[ply - 2];
     }
 
@@ -5841,8 +5845,12 @@ static uint32_t root_search(const Board* rb, int depth, int alpha, int beta,
     /* P-04: seed the eval stack -- the ply-2 reference for ply-2 nodes.
      * Per-thread (__thread), and root_search is the shared entry for the
      * main thread and every SMP helper, so each thread seeds its own. */
-    if (g_improving)
-        g_seval[0] = in_check(&b) ? SEVAL_NONE : eval_full_stm(&b);
+    if (g_improving)        /* 13.12.2026: with the net on, the tree's evals
+                             * are the net's, so an HCE root reference would
+                             * compare two scales at every ply-2 node; record
+                             * none (ply 2 reads as not improving) instead */
+        g_seval[0] = (in_check(&b) || g_use_nnue) ? SEVAL_NONE
+                                                  : eval_full_stm(&b);
     int alpha_orig = alpha;
 
     uint32_t moves[256];

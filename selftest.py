@@ -1501,7 +1501,8 @@ def _toggle_nodes(attr, val="True"):
 
 _tg_off = _toggle_nodes(None)
 for _attr in ("RFP_BLEND", "FH_BLEND", "NMP_CUT", "HINDSIGHT",
-              "HIST_KEEP_ALL", "SINGULAR_EXT", "CORR_FULL"):     # 2nd and 3rd search start warm
+              "HIST_KEEP_ALL", "SINGULAR_EXT", "CORR_FULL",     # 2nd and 3rd search start warm
+              "IMPROVING"):
     _tg_on = _toggle_nodes(_attr)
     check(f"{_attr} on: the tree moves (3 positions, d10)",
           _tg_off is not None and _tg_on is not None and _tg_on != _tg_off,
