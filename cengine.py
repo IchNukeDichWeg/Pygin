@@ -1407,7 +1407,12 @@ class Engine:
     # SINGULAR_EXT alone.
     SE_DOUBLE = False
 
-    # CORR_FULL (10.12.2026, PENDING screen vs v67; engine survey 4.5):
+    # CORR_FULL (10.12.2026; engine survey 4.5). True/1 REJECTED on the box
+    # 12.12.2026: -99.90 +/- 8.2 at 1.75M nodes, its EWMA corrections were too
+    # big (mean 64 cp, 47% at the cap). 2 = the damped version, PENDING
+    # screen vs v67: Stockfish's gravity update (bonus gap*depth/8 capped at
+    # 256, entries in +-1024, correction sum*25/1024), locally mean 28 cp and
+    # 0.1% at the cap. Mode 1 as first built:
     # correction history in the common modern form -- pawn, White non-pawn
     # and Black non-pawn tables per side to move, correction (2*pawn + npw +
     # npb)/4 capped at 100 cp, applied to the pruning eval in negamax (and to
@@ -2238,7 +2243,8 @@ class Engine:
         lib.set_quiet_malus_all(1 if self.QUIET_MALUS_ALL else 0)   # FI-60
         lib.set_singular_ext(1 if self.SINGULAR_EXT else 0)         # 4.6
         lib.set_se_double(1 if self.SE_DOUBLE else 0)               # 4.6
-        lib.set_corr_full(1 if self.CORR_FULL else 0)               # 4.5
+        lib.set_corr_full(2 if self.CORR_FULL == 2                  # 4.5
+                          else (1 if self.CORR_FULL else 0))
         lib.set_lmr_chist(1 if self.LMR_CHIST else 0)               # 4.8
         lib.set_hist_keep(2 if self.HIST_KEEP_ALL                   # FI-12 /
                           else 1 if self.HIST_KEEP else 0)          # 4.7

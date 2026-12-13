@@ -1483,9 +1483,9 @@ else:
 # Off is covered by the ladder pins (bench 593,598). On, each toggle must move
 # the tree, or its screen would measure nothing: the node total over three
 # positions at depth 10 must differ from the off run. Fresh process per run.
-def _toggle_nodes(attr):
+def _toggle_nodes(attr, val="True"):
     code = ("import sys; sys.path.insert(0, '.'); import chess, cengine\n"
-            + (f"cengine.Engine.{attr} = True\n" if attr else "")
+            + (f"cengine.Engine.{attr} = {val}\n" if attr else "")
             + "e = cengine.Engine(); n = 0\n"
             "for f in ('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',\n"
             "          'r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P4/2PBPN2/PP1N1PPP/R2QK2R w KQ - 0 8',\n"
@@ -1507,6 +1507,16 @@ for _attr in ("RFP_BLEND", "FH_BLEND", "NMP_CUT", "HINDSIGHT",
           _tg_off is not None and _tg_on is not None and _tg_on != _tg_off,
           f"on {_tg_on:,} vs off {_tg_off:,} nodes"
           if _tg_on is not None and _tg_off is not None else "run failed")
+
+# CORR_FULL = 2 (the damped update) must be its own tree: neither the
+# default nor mode 1. A mode switch that fell through to mode 1 passes the
+# loop above but fails here.
+_cf2 = _toggle_nodes("CORR_FULL", "2")
+_cf1 = _toggle_nodes("CORR_FULL")
+check("CORR_FULL = 2 (damped): its own tree, not off and not mode 1",
+      None not in (_cf2, _cf1, _tg_off) and _cf2 not in (_cf1, _tg_off),
+      f"mode 2 {_cf2:,} vs mode 1 {_cf1:,} vs off {_tg_off:,} nodes"
+      if None not in (_cf2, _cf1, _tg_off) else "run failed")
 
 # SE_DOUBLE only acts on top of SINGULAR_EXT: on-both must differ from SE
 # alone, or the toggle is dead.
@@ -1589,6 +1599,20 @@ except subprocess.TimeoutExpired:
     _v = None
 check("CORR_FULL: corrections kept across moves, wiped by new_game",
       bool(_v) and "CORR_FULL" in _cf_code and _v[1] != _v[0]
+      and _v[2] == _v[0],
+      f"cold {_v[0]:,}, warm {_v[1]:,}, after new_game {_v[2]:,}" if _v
+      else "run failed")
+# Mode 2 learns into the same tables with another rule: the same wipe oracle.
+_cf2_code = _cf_code.replace("CORR_FULL = True", "CORR_FULL = 2")
+try:
+    _r = subprocess.run([sys.executable, "-c", _cf2_code], capture_output=True,
+                        text=True, timeout=120)
+    _ln = [x for x in _r.stdout.splitlines() if x.startswith("HKA ")]
+    _v = [int(x) for x in _ln[0].split()[1:]] if _ln else None
+except subprocess.TimeoutExpired:
+    _v = None
+check("CORR_FULL = 2: corrections kept across moves, wiped by new_game",
+      bool(_v) and "CORR_FULL = 2" in _cf2_code and _v[1] != _v[0]
       and _v[2] == _v[0],
       f"cold {_v[0]:,}, warm {_v[1]:,}, after new_game {_v[2]:,}" if _v
       else "run failed")

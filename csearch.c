@@ -3592,12 +3592,33 @@ static inline void corr_update(const Board* b, int diff, int depth)
  * 18 of 22 surveyed engines; Sirius ablation ~104 for its full set.
  * The non-pawn keys are a cheap bitboard mix, not Zobrist: computed only
  * when this is on, so it costs nothing dormant. 0 = v67 node-exact. */
+/* CORR_FULL mode 2 (13.12.2026, PENDING screen vs v67): the same three
+ * tables, learned with Stockfish's gravity rule instead of the EWMA above.
+ * Mode 1 measured -99.90 +/- 8.2 on the box (12.12): its corrections were
+ * too large (mean 64 cp, 47% at the 100 cp cap), because the EWMA moves an
+ * entry up to half way to each new gap. Mode 2 adds
+ * bonus = clamp(gap * depth / 8, +-256) and pulls the entry back by
+ * entry * |bonus| / 1024, so entries live in +-1024; the correction is
+ * (2*pawn + np_white + np_black) * 25 / 1024, at most 100 cp by
+ * construction. Locally: mean 28 cp, 0.1% at the cap. */
 static int g_corr_full = 0;
-void set_corr_full(int v) { g_corr_full = v ? 1 : 0; }
 static int g_cf_cap = 100;
 static __thread int16_t g_cf_pawn[2][CORR_SIZE];
 static __thread int16_t g_cf_np[2][2][CORR_SIZE];   /* [stm][owner] */
 static __thread int g_cf_seen = 0;                  /* new-game generation */
+void set_corr_full(int v)
+{
+    int m = (v == 2) ? 2 : (v ? 1 : 0);
+    if (m != g_corr_full) {              /* the modes store on different
+                                          * scales: never read one's table
+                                          * with the other's rule (main
+                                          * thread's tables; helpers wipe
+                                          * at their next new game) */
+        memset(g_cf_pawn, 0, sizeof(g_cf_pawn));
+        memset(g_cf_np, 0, sizeof(g_cf_np));
+    }
+    g_corr_full = m;
+}
 
 static inline uint64_t cf_mix(uint64_t x)
 {
@@ -3620,6 +3641,8 @@ static inline int corr_full_get(const Board* b)
     int v = 2 * g_cf_pawn[t][pawn_key(b) & (CORR_SIZE - 1)]
           + g_cf_np[t][0][np_key(b, 0) & (CORR_SIZE - 1)]
           + g_cf_np[t][1][np_key(b, 1) & (CORR_SIZE - 1)];
+    if (g_corr_full == 2)
+        return v * 25 / 1024;                /* |v| <= 4096 -> <= 100 cp */
     v /= 4 * CORR_GRAIN;
     if (v >  g_cf_cap) v =  g_cf_cap;
     if (v < -g_cf_cap) v = -g_cf_cap;
@@ -3632,9 +3655,25 @@ static inline void cf_ewma(int16_t* e, int diff, int w)
     if (v < -CORR_MAX) v = -CORR_MAX;
     *e = (int16_t)v;
 }
+static inline void cf_gravity(int16_t* e, int bonus)
+{
+    int v = *e + bonus - (int)*e * (bonus < 0 ? -bonus : bonus) / 1024;
+    if (v >  1024) v =  1024;
+    if (v < -1024) v = -1024;
+    *e = (int16_t)v;
+}
 static inline void corr_full_update(const Board* b, int diff, int depth)
 {
     int t = b->turn, w = depth + 1 > 16 ? 16 : depth + 1;
+    if (g_corr_full == 2) {
+        int bonus = diff * depth / 8;
+        if (bonus >  256) bonus =  256;
+        if (bonus < -256) bonus = -256;
+        cf_gravity(&g_cf_pawn[t][pawn_key(b) & (CORR_SIZE - 1)], bonus);
+        cf_gravity(&g_cf_np[t][0][np_key(b, 0) & (CORR_SIZE - 1)], bonus);
+        cf_gravity(&g_cf_np[t][1][np_key(b, 1) & (CORR_SIZE - 1)], bonus);
+        return;
+    }
     cf_ewma(&g_cf_pawn[t][pawn_key(b) & (CORR_SIZE - 1)], diff, w);
     cf_ewma(&g_cf_np[t][0][np_key(b, 0) & (CORR_SIZE - 1)], diff, w);
     cf_ewma(&g_cf_np[t][1][np_key(b, 1) & (CORR_SIZE - 1)], diff, w);
