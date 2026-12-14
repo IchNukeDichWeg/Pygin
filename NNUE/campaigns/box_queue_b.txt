@@ -1,0 +1,9 @@
+# Box B of run 2 (2x c5a.24xlarge, 14.12.2026). Same format, rules and
+# instruments as box_queue.txt, which box A reads and which holds the full
+# header. Run with `--queue NNUE/campaigns/box_queue_b.txt`.
+
+bench: 593598
+
+fhblend-confirm@9h: NNUE/shims/engine_fhblend.py cengine.py 5000 5000 --workers HALF --tc 50+0.5 --seed 67
+lmrchist-confirm@9h: NNUE/shims/engine_lmrchist.py cengine.py 5000 5000 --workers HALF --tc 50+0.5 --seed 67
+priorcm-screen: NNUE/shims/engine_priorcm.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
