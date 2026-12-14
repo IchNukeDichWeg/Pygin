@@ -16,8 +16,8 @@ import cengine
 
 
 class Engine(cengine.Engine):
-    SINGULAR_EXT = True       # singext-confirm
+    SINGULAR_EXT = True       # singext-confirm: +39.32 +/- 4.0, CONFIRMED
     SE_DOUBLE = True          # sedouble-confirm (vs SINGULAR_EXT)
-    FH_BLEND = True           # fhblend-confirm
+    # FH_BLEND dropped: its confirm read +1.53 +/- 4.1 (NULL)
     CONT_HIST = True          # lmrchist-confirm (LMR_CHIST reads these rows)
     LMR_CHIST = True          # lmrchist-confirm

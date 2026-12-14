@@ -1769,7 +1769,9 @@ class Engine:
     # return the midpoint. False = v67 node-exact (bench 593,598).
     RFP_BLEND = False
 
-    # FH_BLEND (10.12.2026, PENDING screen vs v67; engine survey item 4.15):
+    # FH_BLEND (10.12.2026; engine survey item 4.15). Screen ACCEPT H1 +9.26
+    # +/- 5.2 (stopped at the bound), but the 50+0.5 confirm on the AWS box
+    # 14.12.2026 read +1.53 +/- 4.1 over 10,000 games: NULL, stays off.
     # a negamax fail-high returns (best * depth + beta) / (depth + 1), so
     # the noisy margin past beta shrinks most at shallow nodes. Integral's
     # form (+7.57 STC / +2.04 LTC there). Mates untouched; the value stays
