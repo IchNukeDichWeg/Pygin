@@ -380,6 +380,10 @@ if os.path.exists("csearch.c"):
             ce._lib.set_prior_cm(0)    # PRIOR_CM: default OFF
         except AttributeError:
             pass                       # pre-abi-62 csearch.so
+        try:
+            ce._lib.set_se_params(7, 2)   # SINGEXT_*: the screened package
+        except AttributeError:
+            pass                       # pre-abi-63 csearch.so
         # EP-01 FIDE-exact ep hashing: CONFIRMED into v40 (+4.31 null KEPT as
         # correctness -- repetition detection now matches the FIDE arbiter),
         # default ON -- part of the pinned reference search above.
@@ -1527,7 +1531,8 @@ check("CORR_FULL = 2 (damped): its own tree, not off and not mode 1",
 # alone, or the toggle is dead.
 def _toggle_nodes2(attrs):
     code = ("import sys; sys.path.insert(0, '.'); import chess, cengine\n"
-            + "".join(f"cengine.Engine.{a} = True\n" for a in attrs)
+            + "".join(f"cengine.Engine.{a}\n" if "=" in a
+                      else f"cengine.Engine.{a} = True\n" for a in attrs)
             + "e = cengine.Engine(); n = 0\n"
             "for f in ('r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P4/2PBPN2/PP1N1PPP/R2QK2R w KQ - 0 8',\n"
             "          'r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1'):\n"
@@ -1546,6 +1551,14 @@ check("SE_DOUBLE on top of SINGULAR_EXT: the tree moves (2 positions, d12)",
       _se1 is not None and _se2 is not None and _se1 != _se2,
       f"SE {_se1:,} vs SE+double {_se2:,} nodes"
       if _se1 is not None and _se2 is not None else "run failed")
+# SINGEXT_MIN_DEPTH / SINGEXT_MARGIN must reach the C side: each swept value
+# gives its own tree on top of SINGULAR_EXT.
+for _sp in ("SINGEXT_MARGIN = 1", "SINGEXT_MIN_DEPTH = 6"):
+    _spn = _toggle_nodes2(["SINGULAR_EXT", _sp])
+    check(f"{_sp} on top of SINGULAR_EXT: the tree moves (2 positions, d12)",
+          _se1 is not None and _spn is not None and _spn != _se1,
+          f"SE {_se1:,} vs {_sp} {_spn:,} nodes"
+          if _se1 is not None and _spn is not None else "run failed")
 # LMR_CHIST reads the continuation rows, so it is checked with CONT_HIST on:
 # on-both must differ from CONT_HIST alone.
 _lc1 = _toggle_nodes2(["CONT_HIST"])

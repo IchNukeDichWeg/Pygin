@@ -1406,6 +1406,12 @@ class Engine:
     # Simbelmyne +11.86. Screened against engine_singext.py. False =
     # SINGULAR_EXT alone.
     SE_DOUBLE = False
+    # SINGEXT_MIN_DEPTH / SINGEXT_MARGIN (14.12.2026, PENDING sweep vs
+    # SINGULAR_EXT): the depth gate of the singular test and the sbeta drop
+    # in cp per ply (sbeta = tt - MARGIN*depth). Only read with SINGULAR_EXT
+    # on. 7 / 2 = the screened package.
+    SINGEXT_MIN_DEPTH = 7
+    SINGEXT_MARGIN = 2
 
     # CORR_FULL (10.12.2026; engine survey 4.5). True/1 REJECTED on the box
     # 12.12.2026: -99.90 +/- 8.2 at 1.75M nodes, its EWMA corrections were too
@@ -2043,8 +2049,8 @@ class Engine:
 
         lib = ctypes.CDLL(os.path.join(_DIR, self.CSEARCH_SO))
         # BUG-04: must match the NEWEST abi whose exports this file calls
-        # (abi 62 = set_prior_cm; 61 = set_lmr_chist; 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
-        if lib.csearch_abi() < 62:
+        # (abi 63 = set_se_params; 62 = set_prior_cm; 61 = set_lmr_chist; 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
+        if lib.csearch_abi() < 63:
             raise RuntimeError("csearch.so too old -- rebuild via ./setup.sh")
         # FI-27: csearch.so links its OWN eval_c.c -- a shortcut rebuild that
         # touched eval_c without relinking csearch would silently drift the
@@ -2092,6 +2098,7 @@ class Engine:
               self.KILLER_INHERIT, self.QUIET_MALUS_ALL, self.HIST_KEEP,
               self.HIST_KEEP_ALL, self.SINGULAR_EXT, self.SE_DOUBLE,
               self.CORR_FULL, self.LMR_CHIST, self.IMPROVING, self.PRIOR_CM,
+              self.SINGEXT_MIN_DEPTH, self.SINGEXT_MARGIN,
             self.QS_TTFIRST, self.REP_STRICT, self.QS_SEE_MARGIN,
             self.CUTNODE_LMR, self.TTPV_LMR,
             self.RAZOR_MARGIN, self.RAZOR_DEPTH,
@@ -2264,6 +2271,14 @@ class Engine:
         lib.set_quiet_malus_all(1 if self.QUIET_MALUS_ALL else 0)   # FI-60
         lib.set_singular_ext(1 if self.SINGULAR_EXT else 0)         # 4.6
         lib.set_se_double(1 if self.SE_DOUBLE else 0)               # 4.6
+        if not (4 <= int(self.SINGEXT_MIN_DEPTH) <= 16
+                and 0 <= int(self.SINGEXT_MARGIN) <= 8):
+            # the C setter falls back to 7 / 2 outside these ranges, which
+            # would make a sweep shim silently measure the default
+            raise ValueError("SINGEXT_MIN_DEPTH must be 4..16 and "
+                             "SINGEXT_MARGIN 0..8")
+        lib.set_se_params(int(self.SINGEXT_MIN_DEPTH),
+                          int(self.SINGEXT_MARGIN))                 # 4.6
         lib.set_improving(1 if self.IMPROVING else 0)               # P-04
         lib.set_prior_cm(1 if self.PRIOR_CM else 0)                 # 4.17
         lib.set_corr_full(2 if self.CORR_FULL == 2                  # 4.5

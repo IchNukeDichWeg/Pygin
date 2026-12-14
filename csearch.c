@@ -2025,6 +2025,14 @@ static int g_singext = 0;
 void set_singular_ext(int v) { g_singext = v ? 1 : 0; }
 static int g_se_mind = 7;           /* min depth for the test */
 static int g_se_margin = 2;         /* sbeta drop, cp per ply of depth */
+/* SINGEXT_MIN_DEPTH / SINGEXT_MARGIN (14.12.2026): the two SINGULAR_EXT
+ * constants above as setoptions, for a sweep on the box. Values outside a
+ * sane range keep the default, so 7 / 2 stay node-exact. */
+void set_se_params(int mind, int margin)
+{
+    g_se_mind = (mind >= 4 && mind <= 16) ? mind : 7;
+    g_se_margin = (margin >= 0 && margin <= 8) ? margin : 2;
+}
 static __thread uint32_t g_excl[CS_MAXPLY + 8];   /* 0 = no exclusion */
 static __thread int g_se_rdepth = 0;               /* root depth, this iter */
 /* SE_DOUBLE: 10.12.2026, PENDING screen, needs SINGULAR_EXT (survey 4.6).
@@ -6342,7 +6350,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 62; }  /* 62 = set_prior_cm;
+int csearch_abi(void) { return 63; }  /* 63 = set_se_params;
+                                       * 62 = set_prior_cm;
                                        * 61 = set_lmr_chist;
                                        * 60 = set_corr_full;
                                        * 59 = set_se_double;
