@@ -1388,7 +1388,10 @@ class Engine:
     # thread, so the screen measures the real effect. False = v67 node-exact.
     HIST_KEEP_ALL = False
 
-    # SINGULAR_EXT (10.12.2026, PENDING screen vs v67; engine survey 4.6):
+    # SINGULAR_EXT (10.12.2026; engine survey 4.6). CONFIRMED 14.12.2026:
+    # +39.32 +/- 4.0 over 10,000 games at 50+0.5 vs v67 (AWS box, ptnml
+    # 74/815/2221/1690/200), after a +49.39 nodes screen. Default flip owed
+    # with the combined v68 run.
     # singular extensions as the modern package -- +1 ply for a TT move that
     # every other move fails to match at a lowered beta, multicut when the
     # excluded search still beats beta, and a -1 ply negative extension when
