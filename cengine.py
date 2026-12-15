@@ -1426,8 +1426,9 @@ class Engine:
     # at 1.75M nodes on the AWS box): the depth gate of the singular test
     # and the sbeta drop in cp per ply (sbeta = tt - MARGIN*depth). Only
     # read with SINGULAR_EXT on. 7 / 2 = the screened package. MARGIN 1:
-    # NULL +3.65 +/- 4.0 over 10,000 games (null bundle list 2). Other
-    # points PENDING.
+    # NULL +3.65 +/- 4.0 over 10,000 games (null bundle list 2). MIN_DEPTH
+    # 6: NULL +3.61 +/- 4.1 over 10,000 games (list 2). MARGIN 3 and
+    # MIN_DEPTH 8 not run (box run 2 stopped 15.12.2026).
     SINGEXT_MIN_DEPTH = 7
     SINGEXT_MARGIN = 2
 
