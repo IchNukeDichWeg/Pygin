@@ -26,7 +26,7 @@
 # positional = offset), so no confirm replays the openings its screen was
 # selected on; screens keep openings 0-4999.
 
-bench: 593598
+bench: 718610
 
 singext-confirm@9h: NNUE/shims/engine_singext.py cengine.py 5000 5000 --workers HALF --tc 50+0.5 --seed 67
 sedouble-confirm@9h: NNUE/shims/engine_sedouble.py NNUE/shims/engine_singext.py 5000 5000 --workers HALF --tc 50+0.5 --seed 67

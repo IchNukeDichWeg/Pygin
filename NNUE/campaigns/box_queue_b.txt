@@ -2,7 +2,7 @@
 # instruments as box_queue.txt, which box A reads and which holds the full
 # header. Run with `--queue NNUE/campaigns/box_queue_b.txt`.
 
-bench: 593598
+bench: 718610
 
 fhblend-confirm@9h: NNUE/shims/engine_fhblend.py cengine.py 5000 5000 --workers HALF --tc 50+0.5 --seed 67
 lmrchist-confirm@9h: NNUE/shims/engine_lmrchist.py cengine.py 5000 5000 --workers HALF --tc 50+0.5 --seed 67
