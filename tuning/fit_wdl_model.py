@@ -288,6 +288,17 @@ NEAR_EQUAL_EXTRA = {
     # engine_corrfull (-99.90) are lopsided pairings, like b05_deadtag_all.
     # engine_sedouble only ever played engine_singext, so its log drops too.
     # ALSO ABSENT: engine_v15a/v15b/v16o swap the net (same reason as v13s*).
+    # 2026-12-14 box run 2 arms, v15 net, each within +-11 Elo of its
+    # opponent: priorcm vs cengine (-5.42), and four arms against
+    # engine_singext (SINGULAR_EXT on), which is therefore listed too:
+    # sedouble +1.63, semargin1 +3.65, semind6 +3.61, lmrdiv150se -10.94.
+    # engine_singext's own logs against cengine (+39 to +49) are lopsided and
+    # stay out of the scanned folder (New logs/box_2026-12-14/ is not read).
+    # Never file an engine_singext_vs_cengine log flat into New logs/.
+    # ABSENT on purpose: engine_improving (+24.29), engine_corrfull2 (-66.63)
+    # and engine_combined68 (+90.45), all lopsided.
+    "engine_priorcm", "engine_singext", "engine_sedouble", "engine_semargin1",
+    "engine_semind6", "engine_lmrdiv150se",
 }
 _BASE_NUM_RE = re.compile(r"^engine(\d+)$")
 _MIN_C_ERA_SNAPSHOT = 53
