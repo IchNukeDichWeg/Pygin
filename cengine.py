@@ -1446,8 +1446,11 @@ class Engine:
     # node-exact.
     LMR_CHIST = False
 
-    # IMPROVING (P-04, built for v34; exposed here 13.12.2026, PENDING screen
-    # vs v67; engine survey 4.10): the side to move's static eval beat its
+    # IMPROVING (P-04, built for v34; exposed here 13.12.2026; engine survey
+    # 4.10). SCREEN ACCEPT H1 15.12.2026 vs v67 at 1.75M nodes (AWS box):
+    # +24.29 +/- 7.8 over 3,023 games, LLR +3.518, stopped at the bound so
+    # the size is biased high; a fixed-budget confirm decides (it rides in
+    # the combined v68 run). The side to move's static eval beat its
     # own eval two plies up. RFP prunes one ply deeper when improving, the
     # frontier futility margin widens by RFP_MARGIN/2 and LMR adds +1 on
     # quiets when not improving, and PV nodes compute a static eval. Measured
