@@ -1464,7 +1464,10 @@ class Engine:
     # hard-pinned off in the setter loop below. False = v67 node-exact.
     IMPROVING = False
 
-    # PRIOR_CM (13.12.2026, PENDING screen vs v67; engine survey 4.17): when
+    # PRIOR_CM (13.12.2026; engine survey 4.17). REJECTED 15.12.2026 on the
+    # AWS box: -5.42 +/- 4.6 over 8,785 games at 1.75M nodes vs v67, LLR
+    # -2.955. The history vein stays closed apart from the confirmed
+    # CONT_HIST + LMR_CHIST pair. When
     # a node fails low, the opponent's quiet move that led to it gains
     # depth^2 in the butterfly history (Stockfish's prior-countermove
     # bonus). Not after a null move or a capture, not in a singular
