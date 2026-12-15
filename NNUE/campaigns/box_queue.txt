@@ -36,3 +36,7 @@ corrfull2-screen: NNUE/shims/engine_corrfull2.py cengine.py 5000 0 --workers 0 -
 # that holds, against v67. It starts after corrfull2, by which time the
 # priorcm screen on box B has its verdict, so a priorcm pass can still join.
 combined68-confirm@7h: NNUE/shims/engine_combined68.py cengine.py 5000 5000 --workers HALF --tc 50+0.5 --seed 67
+# Fillers (14.12.2026): LMR_DIV around the v64 value on top of SINGULAR_EXT.
+# Moved here from box B on 15.12, to fill box A after the combined run.
+lmrdiv150se-screen: NNUE/shims/engine_lmrdiv150se.py NNUE/shims/engine_singext.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
+lmrdiv190se-screen: NNUE/shims/engine_lmrdiv190se.py NNUE/shims/engine_singext.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500

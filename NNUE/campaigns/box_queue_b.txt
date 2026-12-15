@@ -14,6 +14,3 @@ semargin1-screen: NNUE/shims/engine_semargin1.py NNUE/shims/engine_singext.py 50
 semind6-screen: NNUE/shims/engine_semind6.py NNUE/shims/engine_singext.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
 semargin3-screen: NNUE/shims/engine_semargin3.py NNUE/shims/engine_singext.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
 semind8-screen: NNUE/shims/engine_semind8.py NNUE/shims/engine_singext.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
-# Fillers (14.12.2026): LMR_DIV around the v64 value on top of SINGULAR_EXT.
-lmrdiv150se-screen: NNUE/shims/engine_lmrdiv150se.py NNUE/shims/engine_singext.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
-lmrdiv190se-screen: NNUE/shims/engine_lmrdiv190se.py NNUE/shims/engine_singext.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
