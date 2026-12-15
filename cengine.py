@@ -1403,7 +1403,9 @@ class Engine:
     # Nodes at fixed depth 14 over 4 positions: 2,838,078 -> 4,025,538.
     # False = v67 node-exact.
     SINGULAR_EXT = False
-    # SE_DOUBLE (10.12.2026, PENDING screen; needs SINGULAR_EXT): a singular
+    # SE_DOUBLE (10.12.2026; needs SINGULAR_EXT). Screen NULL +6.01 +/- 4.1;
+    # the 50+0.5 confirm vs SINGULAR_EXT on the AWS box 15.12.2026 read
+    # +1.63 +/- 3.9 over 10,000 games: NULL, stays off. A singular
     # TT move whose alternatives fail 16+ cp below sbeta gets +2 ply, 100+
     # cp below (quiet TT move) +3, non-PV only. Weiss +11.52 / +11.18,
     # Simbelmyne +11.86. Screened against engine_singext.py. False =
