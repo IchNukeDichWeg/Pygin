@@ -24,6 +24,18 @@ figure is what the ledger banked. They are now the shipped defaults; the table
 is kept as the record of what the bundle contained. New positive NULLs start a
 fresh list.
 
+### List 2 (from 15.12.2026)
+
+Measured at 1.75M nodes on the AWS box (2x c5a.24xlarge, run 2), full
+10,000-game budget, no bound crossed, against the tree named in Base.
+
+| Setting | HEAD | Candidate | Base | Elo | LLR | State file |
+|---|---|---|---|---|---|---|
+| `SINGEXT_MARGIN` | 2 | 1 | SINGULAR_EXT | +3.65 +/- 4.0 | +1.382 | `NNUE/campaigns/box_2026-12-14/sprt_engine_semargin1_vs_engine_singext_n1750000.json` |
+
+SINGEXT_MARGIN 1 estimated about 11,300 more games to accept at the cap, so
+it got no extension.
+
 Every entry measured at 10+0.1, 48 workers, 2x EPYC 7443, against the v63 tree,
 full 10,000-game budget, no bound crossed.
 

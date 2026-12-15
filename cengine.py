@@ -1411,10 +1411,12 @@ class Engine:
     # Simbelmyne +11.86. Screened against engine_singext.py. False =
     # SINGULAR_EXT alone.
     SE_DOUBLE = False
-    # SINGEXT_MIN_DEPTH / SINGEXT_MARGIN (14.12.2026, PENDING sweep vs
-    # SINGULAR_EXT): the depth gate of the singular test and the sbeta drop
-    # in cp per ply (sbeta = tt - MARGIN*depth). Only read with SINGULAR_EXT
-    # on. 7 / 2 = the screened package.
+    # SINGEXT_MIN_DEPTH / SINGEXT_MARGIN (14.12.2026, sweep vs SINGULAR_EXT
+    # at 1.75M nodes on the AWS box): the depth gate of the singular test
+    # and the sbeta drop in cp per ply (sbeta = tt - MARGIN*depth). Only
+    # read with SINGULAR_EXT on. 7 / 2 = the screened package. MARGIN 1:
+    # NULL +3.65 +/- 4.0 over 10,000 games (null bundle list 2). Other
+    # points PENDING.
     SINGEXT_MIN_DEPTH = 7
     SINGEXT_MARGIN = 2
 
