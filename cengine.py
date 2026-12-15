@@ -1455,8 +1455,12 @@ class Engine:
     # IMPROVING (P-04, built for v34; exposed here 13.12.2026; engine survey
     # 4.10). SCREEN ACCEPT H1 15.12.2026 vs v67 at 1.75M nodes (AWS box):
     # +24.29 +/- 7.8 over 3,023 games, LLR +3.518, stopped at the bound so
-    # the size is biased high; a fixed-budget confirm decides (it rides in
-    # the combined v68 run). The side to move's static eval beat its
+    # the size is biased high. Its confirm rode in the combined v68 run
+    # (SINGULAR_EXT + CONT_HIST + LMR_CHIST + IMPROVING vs v67, 50+0.5,
+    # 10,000 games): +90.45 +/- 4.2, CONFIRMED as a bundle. The members
+    # alone add to about +46 without IMPROVING, so IMPROVING (or its
+    # interplay with singular extensions) carries roughly +44 at the clock;
+    # not measured alone. The side to move's static eval beat its
     # own eval two plies up. RFP prunes one ply deeper when improving, the
     # frontier futility margin widens by RFP_MARGIN/2 and LMR adds +1 on
     # quiets when not improving, and PV nodes compute a static eval. Measured
