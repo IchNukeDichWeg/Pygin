@@ -21,22 +21,22 @@ representation, move generation and legality.
 ### At a glance
 
 <table>
-<tr><td><b>~3164</b></td><td>CCRL Blitz placement of v64, &plusmn;15</td><td><b>6.71M nps</b></td><td>v67; the net costs ~28% of it</td></tr>
+<tr><td><b>~3164</b></td><td>CCRL Blitz placement of v64, &plusmn;15</td><td><b>5.98M nps</b></td><td>v68; the net costs ~28% of it</td></tr>
 <tr><td><b>~+573 Elo</b></td><td>A/B-confirmed, v31&rarr;v68</td><td><b>~19 ply</b></td><td>from startpos in 5 s</td></tr>
-<tr><td><b>+90.45 Elo</b></td><td>v67&rarr;v68, the largest C-era step</td><td><b>1.28&times;</b></td><td>v67 single-thread vs v31</td></tr>
+<tr><td><b>+90.45 Elo</b></td><td>v67&rarr;v68, the largest C-era step</td><td><b>1.16&times;</b></td><td>v68 single-thread vs v31</td></tr>
 <tr><td><b>+93.87 Elo</b></td><td>v58&rarr;v64, measured directly</td><td><b>1 dependency</b></td><td><code>python-chess</code> only</td></tr>
 </table>
 
 <table>
 <tr>
-<td><img src="docs/elo_progression.svg?v=67" width="100%" alt="Cumulative A/B Elo across the C era, v31=0 climbing to +483 at v67"/></td>
-<td><img src="docs/speed_progression.svg?v=67" width="100%" alt="Single-thread speed as a multiple of v31, peaking at 1.62x and ending at 1.28x"/></td>
+<td><img src="docs/elo_progression.svg?v=68" width="100%" alt="Cumulative A/B Elo across the C era, v31=0 climbing to +574 at v68"/></td>
+<td><img src="docs/speed_progression.svg?v=68" width="100%" alt="Single-thread speed as a multiple of v31, peaking at 1.48x and ending at 1.16x"/></td>
 </tr>
 </table>
 
 <table>
 <tr>
-<td><img src="docs/mate_progression.svg?v=67" width="100%" alt="Mate-finding on mates2000.epd across the C era, rising from 24.4% at v31 to a 51-53% plateau, then settling at 44.5% at v67"/></td>
+<td><img src="docs/mate_progression.svg?v=68" width="100%" alt="Mate-finding on mates2000.epd across the C era, rising from 23.8% at v31 to a 50-52% plateau, dipping to 37.9% at v58 and back to 49.4% at v68"/></td>
 </tr>
 </table>
 

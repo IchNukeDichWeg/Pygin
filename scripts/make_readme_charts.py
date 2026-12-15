@@ -19,24 +19,31 @@ import os
 # v31 is the C-era baseline (delta 0); its +215 vs v30 is odds-derived, not an
 # A/B, so it does not enter the cumulative line.
 DATA = {
-    31: (0.00, 5.25), 32: (7.30, 5.24), 33: (23.52, 5.31), 34: (6.81, 5.31),
-    35: (72.00, 6.37), 36: (24.67, 7.23), 37: (0.17, 7.05), 38: (1.36, 6.37),
-    39: (8.86, 7.09), 40: (4.31, 7.10), 41: (-2.88, 7.44), 42: (3.27, 7.92),
-    43: (5.18, 7.93), 44: (13.31, 8.50), 45: (13.52, 7.75), 46: (5.94, 7.34),
-    47: (3.16, 7.31), 48: (4.73, 7.63), 49: (0.97, 7.58), 50: (1.60, 7.52),
-    51: (11.12, 7.54), 52: (6.63, 7.57), 53: (37.52, 7.61), 54: (31.20, 7.29),
-    55: (9.66, 7.59), 56: (11.44, 7.86), 57: (0.00, 7.84), 58: (19.11, 5.87),
-    59: (13.84, 6.37), 60: (0.00, 6.33), 61: (15.89, 6.38), 62: (0.00, 6.41),
-    63: (0.00, 6.38), 64: (5.94, 6.30), 65: (61.91, 6.19), 66: (51.94, 6.65),
-    67: (9.17, 6.71),
+    31: (0.00, 5.16), 32: (7.30, 5.24), 33: (23.52, 5.25), 34: (6.81, 5.21),
+    35: (72.00, 5.61), 36: (24.67, 7.11), 37: (0.17, 7.02), 38: (1.36, 6.70),
+    39: (8.86, 7.52), 40: (4.31, 7.58), 41: (-2.88, 7.01), 42: (3.27, 6.71),
+    43: (5.18, 7.62), 44: (13.31, 7.09), 45: (13.52, 7.66), 46: (5.94, 7.42),
+    47: (3.16, 7.19), 48: (4.73, 7.20), 49: (0.97, 7.15), 50: (1.60, 7.32),
+    51: (11.12, 7.43), 52: (6.63, 7.35), 53: (37.52, 7.42), 54: (31.20, 7.26),
+    55: (9.66, 7.46), 56: (11.44, 7.61), 57: (0.00, 7.64), 58: (19.11, 5.72),
+    59: (13.84, 6.25), 60: (0.00, 6.19), 61: (15.89, 6.23), 62: (0.00, 6.23),
+    63: (0.00, 6.23), 64: (5.94, 5.57), 65: (61.91, 5.97), 66: (51.94, 6.34),
+    67: (9.17, 6.35), 68: (90.45, 5.98),
 }
 
 # EVERY NPS FIGURE ABOVE IS FROM ONE MACHINE and one instrument:
 # nps_history_bench.py's trimmed mean across 10 positions, 3 runs x 4s,
-# --workers 1, swept v31-v67 in ONE session on a Mac17,8 (Apple M5 Pro),
-# 2026-11-25 15:33-16:15 CET, 1-minute load 1.2-2.7 (logged every minute).
-# An earlier sweep the same afternoon ran beside another job at load ~35 and
-# read v66 at 3.08M, half of this: discarded, the load rule above it again.
+# --workers 1, swept v31-v68 in ONE session on a Mac17,8 (Apple M5 Pro),
+# 2026-12-15 19:18-20:02 CET, 1-minute load 1.8-4.3 (logged every minute;
+# another project's job held ~2 cores throughout). Against the 2026-11-25
+# sweep the median version reads -2.4% (range -16.6% at v44 to +6.8% at v40),
+# v31 -1.7% (5.16 vs 5.25): a session offset again, and one version's step
+# stays good to ~10% at best. v68 reads -5.8% under v67 (5.98 vs 6.35); the
+# singular-extension verification searches change the tree, and no paired
+# NPS run separates that from session noise.
+# The 2026-11-25 sweep ran 15:33-16:15 CET, 1-minute load 1.2-2.7.
+# An earlier sweep that afternoon ran beside another job at load ~35 and
+# read v66 at 3.08M, half of the clean value: discarded, the load rule above it again.
 # Against the 2026-11-05 sweep the median version reads +7.3% (range -7.3% at
 # v39 to +13.1% at v51), v31 +2.9% (5.25 vs 5.10): a session offset, so read
 # steps. v67 reads +0.9% over v66 here; that is the speed merge on arm64 as a
@@ -69,10 +76,17 @@ DATA = {
 # the SHORTEST mate. v1-v30 predate the C core and are not runnable through
 # cuci_old, so the series starts at v31.
 #
-# WHOLE SERIES re-run in ONE session, 2026-11-25 16:15-17:00 CET, Mac17,8,
-# load ~6 (the run's own concurrency), ~55s per version except v67, which took
-# 10 min of wall time for the same fixed 0.25s per position (cause not found;
-# its counts sit next to v66's). Against the 2026-11-05 run the median version
+# WHOLE SERIES re-run in ONE session, 2026-12-15 20:02-20:59 CET, Mac17,8,
+# load ~2-7, ~60s per version except v67 and v68, which took ~10 min each
+# while the load FELL to ~1.5 (the same v67 stall as the 2026-11-25 run; cause
+# still not found, a 300-position probe with syzygy runs both in ~7s). Their
+# counts agree with a load-immune fixed-node run (2M nodes: v67 897 found,
+# v68 1001; here 880 and 987). Against the 2026-11-25 run the median version
+# reads 0.60 points LOWER (range -1.60 to -0.35). v67 -> v68 is +5.35 found
+# (44.00 -> 49.35) but only +0.40 shortest: singular extensions find more
+# mates, not shorter ones.
+# The 2026-11-25 run was 16:15-17:00 CET, Mac17,8, load ~6, ~55s per version
+# except v67 (10 min, same stall). Against the 2026-11-05 run the median version
 # reads 0.48 points HIGHER (range -0.10 to +2.10). v66 -> v67 is flat, 44.70 ->
 # 44.55 found, 38.55 shortest both: the bug-hunt score fixes and the faster
 # search neither cost nor buy mate-finding at 0.25s.
@@ -90,16 +104,16 @@ DATA = {
 # its own snapshot (matetrack_history.sh used to hardcode it as the live tree,
 # which put v64's number under a v60 label).
 MATETRACK = [
-    (31, 24.40, 21.85), (32, 27.65, 24.50), (33, 27.45, 24.35), (34, 28.45, 25.05),
-    (35, 42.60, 36.90), (36, 44.65, 38.70), (37, 44.80, 39.10), (38, 51.30, 44.75),
-    (39, 52.15, 45.70), (40, 51.75, 45.25), (41, 51.75, 45.10), (42, 51.60, 45.00),
-    (43, 51.55, 45.25), (44, 51.90, 45.55), (45, 52.30, 45.15), (46, 51.55, 44.30),
-    (47, 50.80, 43.55), (48, 51.30, 43.80), (49, 52.00, 44.50), (50, 51.65, 44.95),
-    (51, 52.85, 45.45), (52, 48.90, 42.00), (53, 49.50, 42.00), (54, 49.60, 41.95),
-    (55, 49.90, 42.05), (56, 44.15, 37.30), (57, 44.15, 37.30), (58, 38.70, 34.45),
-    (59, 40.95, 36.55), (60, 41.80, 37.05), (61, 41.75, 37.00), (62, 40.80, 36.45),
-    (63, 41.15, 36.80), (64, 43.25, 37.55), (65, 42.50, 36.90), (66, 44.70, 38.55),
-    (67, 44.55, 38.55),
+    (31, 23.80, 21.40), (32, 26.15, 23.30), (33, 25.85, 23.05), (34, 27.05, 24.00),
+    (35, 41.85, 36.25), (36, 44.30, 38.40), (37, 44.40, 38.85), (38, 50.75, 44.35),
+    (39, 51.60, 45.20), (40, 51.30, 44.80), (41, 51.20, 44.60), (42, 51.20, 44.65),
+    (43, 51.15, 44.90), (44, 51.45, 45.15), (45, 51.55, 44.55), (46, 51.05, 43.90),
+    (47, 50.30, 43.15), (48, 50.85, 43.45), (49, 51.35, 44.00), (50, 51.15, 44.55),
+    (51, 52.35, 45.15), (52, 48.30, 41.50), (53, 48.80, 41.50), (54, 48.35, 41.00),
+    (55, 48.70, 41.35), (56, 43.65, 36.95), (57, 43.65, 36.95), (58, 37.85, 33.70),
+    (59, 39.85, 35.70), (60, 40.70, 36.00), (61, 40.65, 35.95), (62, 39.70, 35.45),
+    (63, 39.85, 35.65), (64, 42.65, 36.95), (65, 41.80, 36.45), (66, 43.90, 37.80),
+    (67, 44.00, 38.05), (68, 49.35, 38.45),
 ]
 
 # Knight odds win% vs FULL-STRENGTH Stockfish 18 -- the external yardstick.
