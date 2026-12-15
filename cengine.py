@@ -1420,10 +1420,14 @@ class Engine:
 
     # CORR_FULL (10.12.2026; engine survey 4.5). True/1 REJECTED on the box
     # 12.12.2026: -99.90 +/- 8.2 at 1.75M nodes, its EWMA corrections were too
-    # big (mean 64 cp, 47% at the cap). 2 = the damped version, PENDING
-    # screen vs v67: Stockfish's gravity update (bonus gap*depth/8 capped at
-    # 256, entries in +-1024, correction sum*25/1024), locally mean 28 cp and
-    # 0.1% at the cap. Mode 1 as first built:
+    # big (mean 64 cp, 47% at the cap). 2 = the damped version:
+    # Stockfish's gravity update (bonus gap*depth/8 capped at 256, entries
+    # in +-1024, correction sum*25/1024), locally mean 28 cp and 0.1% at the
+    # cap. REJECTED too on the AWS box 15.12.2026: -66.63 +/- 8.1 over 3,019
+    # games, LLR -8.658. Smaller corrections did not save it, so the loss is
+    # in applying a learned correction to this net's pruning eval at all,
+    # not in the size. Do not retry without a new reason. Mode 1 as first
+    # built:
     # correction history in the common modern form -- pawn, White non-pawn
     # and Black non-pawn tables per side to move, correction (2*pawn + npw +
     # npb)/4 capped at 100 cp, applied to the pruning eval in negamax (and to
