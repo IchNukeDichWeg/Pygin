@@ -1831,6 +1831,18 @@ class Engine:
     # +11.92 LTC. False = v67 node-exact (bench 593,598).
     HINDSIGHT = False
 
+    # DEPTH1_RESCUE_NODES (15.12.2026): node cap on the depth-1 rescue in
+    # _search_impl (the re-arm after a stop or deadline that lands before any
+    # root move is finished). Uncapped it ignored the clock: on a mates2000
+    # position with eight pawns on the 7th rank, qsearch's promotion tree
+    # makes depth 1 cost >2M nodes, and a `go movetime 250` answered after
+    # 585 s. Depth-1 cost over 4,000 positions (mates2000 + UHO openings):
+    # median 76 nodes, 99.9th pct 40,835, Kiwipete 687; only four promotion
+    # setups exceed 400k. 100,000 keeps every normal case (~15 ms at 6M nps);
+    # past it the rescue keeps a partial depth-1 move, else legal[0] as v66.
+    # 0 = uncapped (v67/v68 behaviour). Host-only: bench is untouched.
+    DEPTH1_RESCUE_NODES = 100_000
+
     # TB_ZEROING_FIX (bug hunt 07.11.2026, ON since 20.11.2026 without an
     # A/B): mirrored onto the embedded engine.py, whose local Syzygy mover
     # never zeroed a won pawn ending and drew it by repetition (details at
@@ -2837,12 +2849,25 @@ class Engine:
             # A stop that lands before depth 1 completes (`go` + `stop` back
             # to back, stdin EOF, a GUI "move now") left no move at all, and
             # the net below played legal[0]: Nxf7 on Kiwipete, 10 of 10.
-            # Re-arm with no deadline and finish depth 1, a few hundred nodes.
+            # Re-arm with no deadline and finish depth 1, a few hundred nodes,
+            # under a NODE cap (DEPTH1_RESCUE_NODES): a promotion-heavy depth 1
+            # once held a 250 ms move for 585 s. Capped out, a finished root
+            # move still counts (same partial rule as the ID loop).
             # Only reachable after an abort, so fixed-depth bench is untouched.
-            self._lib.cs_search_begin(arr, len(hist), 0.0)
-            key, score, n1, done, aborted, _ = self._root(
-                bargs, 1, -CS_INF, CS_INF, 0, hmc)
-            if key and not aborted:
+            # A `go nodes N` budget stays the tighter bound (determinism).
+            user_cap = int(self.node_limit) if self.node_limit else 0
+            cap = int(self.DEPTH1_RESCUE_NODES or 0)
+            if user_cap:
+                cap = min(cap, user_cap) if cap else user_cap
+            self._lib.set_node_limit(ctypes.c_uint64(cap))
+            try:
+                self._lib.cs_search_begin(arr, len(hist), 0.0)
+                key, score, n1, done, aborted, _ = self._root(
+                    bargs, 1, -CS_INF, CS_INF, 0, hmc)
+            finally:
+                self._lib.set_node_limit(ctypes.c_uint64(user_cap))
+            # full window, so a finished root move's score is exact
+            if key and (not aborted or done >= 1):
                 best_key = key
                 prev_score = score
                 reached_depth = 1

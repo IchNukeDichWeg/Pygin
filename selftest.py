@@ -1685,6 +1685,41 @@ check("NODE_TM: root node share sane, timed search legal and in budget",
       f"0.5 s search took {float(_v[3]):.2f} s, share read {_v[4]}x" if _v
       else (_r.stderr.strip().splitlines() or ["no output"])[-1][:90])
 
+# --- 5i6. Depth-1 rescue: a move without finishing, but never unbounded --- #
+# A stop before any root move is done re-arms depth 1 (dc0bda9). Kiwipete's
+# stop lands like cuci's `go`+`stop` race (stop() inside the go-pending
+# window, so the ID loop breaks before depth 1; a 1e-6 s deadline would NOT
+# reach the rescue: depth 1 is 687 nodes and the clock is polled every 4,096)
+# and must still get the searched c3b5, not legal[0]'s hanging Nxf7. The
+# mates2000 position whose depth 1 costs >2M nodes (eight promoting pawns)
+# must answer a 0.25 s search in well under 2 s (uncapped: 585 s). Fresh
+# process with a timeout, so a regression fails instead of hanging the suite.
+_d1_code = (
+    "import sys, time; sys.path.insert(0, '.'); import chess, cengine\n"
+    "e = cengine.Engine()\n"
+    "kp = chess.Board('r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1')\n"
+    "e._lib.cs_tt_reset(); e._go_pending = True; e.stop()\n"
+    "m1 = e.get_best_move_timed(kp, 5.0); d1 = e.last_depth\n"
+    "net = e.safety_net_hits\n"
+    "bad = chess.Board('N7/PPPPPPPP/K1k3rB/b1pnnb1p/8/1r6/pp3p2/7q w - - 0 1')\n"
+    "e._lib.cs_tt_reset(); t0 = time.perf_counter()\n"
+    "m2 = e.get_best_move_timed(bad, 0.25); dt = time.perf_counter() - t0\n"
+    "print('D1R', m1, net, int(m2 in bad.legal_moves), dt, d1)\n")
+try:
+    _r = subprocess.run([sys.executable, "-c", _d1_code], capture_output=True,
+                        text=True, timeout=60)
+    _ln = [x for x in _r.stdout.splitlines() if x.startswith("D1R ")]
+    _v = _ln[0].split()[1:] if _ln else None
+    _why = (_r.stderr.strip().splitlines() or ["no output"])[-1][:90]
+except subprocess.TimeoutExpired:
+    _v, _why = None, "timed out after 60 s: the rescue is unbounded"
+check("depth-1 rescue: Kiwipete gets a searched move, a 2M-node depth 1 "
+      "stays in budget",
+      bool(_v) and _v[0] == "c3b5" and _v[1] == "0" and _v[2] == "1"
+      and float(_v[3]) < 2.0 and _v[4] == "1",
+      f"Kiwipete {_v[0]} at depth {_v[4]} (net {_v[1]}), promotion storm "
+      f"legal {_v[2]} in {float(_v[3]):.2f} s" if _v else _why)
+
 # --- 5j. FI-82: SPRT tranche pooling (harness, no games played) ---------- #
 # The pooled statistic decides campaigns; the two ways to corrupt it are
 # pooling the wrong experiment and pooling overlapping shards. Subprocess so a
