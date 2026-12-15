@@ -1231,6 +1231,8 @@ class Engine:
                            # 11,896 games). 230 (less reduction) was REJECTED at
                            # -7.94 in the same batch, so the sign is a measured
                            # slope. Alone, 170 read only +4.66 +/- 4.7 (NULL).
+                           # 150 on top of SINGULAR_EXT REJECTED 15.12.2026:
+                           # -10.94 +/- 6.1 at 1.75M nodes, LLR -2.974.
 
     # FI-24(a)+(b): the null-move refinement batch, ARMED 2026-07-21 for
     # the thirty-first campaign vs Old Engine/51 (nodes@1.75M standard).
