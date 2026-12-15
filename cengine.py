@@ -9,7 +9,13 @@ transposition table, pruning, quiescence and the full static eval
 positions). Born as phase-3 step 6 of the C-core plan; the shipped engine
 since Old Engine/31.
 
-ITS DEFAULTS ARE v67 (2026-11-25, frozen as Old Engine/67): v66 plus the
+ITS DEFAULTS ARE v68 (2026-12-15, frozen as Old Engine/68): v67 plus four
+search changes on by default -- SINGULAR_EXT (singular extensions with
+multicut and negative extension), CONT_HIST (continuation history in move
+ordering), LMR_CHIST (history-driven LMR) and IMPROVING (the improving flag,
+fixed for the net) -- measured as one bundle: +90.45 +/- 4.2 over v67 on a
+fixed 10,000 games at 50+0.5. Bench signature 718,610 (v67: 593,598).
+v67 (2026-11-25) was: v66 plus the
 2026-11 bug-hunt score fixes on by default (R50_CHECK_DRAW, TB_ZEROING_FIX,
 PROBCUT_MATE_FIX, TT_MATE_R50) and the node-identical futility-without-make
 and LMP-bounded quiet sort (+5.1 to +6.1% NPS x86): +9.17 +/- 4.1 over v66 on
@@ -612,14 +618,17 @@ DORMANT (default OFF, mechanism kept for longer-TC re-tests):
   * P-04 "improving" heuristic (set_improving; +0.38 +/-6.8 @10k vs v34 --
     a dead null despite -56% nodes and +1 ply: at this TC the deeper tree
     saw nothing new. v30's recipe: eval stack vs ply-2 feeding RFP depth /
-    frontier-futility margin / LMR+1; OFF = v34 node-exact).
+    frontier-futility margin / LMR+1; OFF = v34 node-exact). Graduated to
+    ON-by-default in v68 after the net-era fix (13.12.2026): confirmed inside
+    the combined v68 run, +90.45 +/- 4.2 vs v67.
   * Q-01 continuation history (set_cont_hist; -0.87 +/-6.8 @10k 50+0.20 vs
     v36, 2026-07-10 -- a dead NULL: the 1-ply/2-ply continuation scores
     (v30's #1.6, piece-to keyed int16 tables) bought nothing at this depth
     and their ~1.6MB of tables cost cache; OFF = v36 node-exact). Deleted
     27.07.2026; re-added 08.12.2026 in the coloured one-table form as
     CONT_HIST, which PASSED its screen on the NNUE core (SPRT ACCEPT H1,
-    09.12.2026); fixed-budget confirm owed.
+    09.12.2026). Confirmed with LMR_CHIST (+6.95 +/- 4.1, 15.12.2026) and
+    ON-by-default since v68.
   * (EP-01 graduated from this list to ON-by-default: CONFIRMED into v40,
     see the ledger above.)
   * FI-08 qsearch depth-0 eviction guard (set_qs_evict_max; +0.14 +/-6.8
@@ -630,8 +639,8 @@ DORMANT (default OFF, mechanism kept for longer-TC re-tests):
 
 Deliberate deviations from v30 (documented, revisit if an A/B says so):
   * no root random tiebreak (deterministic best move),
-  * no singular extensions / razoring (dormant or absent in v30 at match
-    depths anyway),
+  * no razoring (dormant or absent in v30 at match depths anyway); singular
+    extensions are ON since v68 (SINGULAR_EXT),
   * repetition detection covers negamax nodes; quiescence only its
     in-check nodes (CB-01, path-logged keys),
   * (the raw-ep-hash deviation was FIXED by EP-01 in v40: the key now
@@ -1390,8 +1399,8 @@ class Engine:
 
     # SINGULAR_EXT (10.12.2026; engine survey 4.6). CONFIRMED 14.12.2026:
     # +39.32 +/- 4.0 over 10,000 games at 50+0.5 vs v67 (AWS box, ptnml
-    # 74/815/2221/1690/200), after a +49.39 nodes screen. Default flip owed
-    # with the combined v68 run.
+    # 74/815/2221/1690/200), after a +49.39 nodes screen. ON since v68
+    # (combined run +90.45 +/- 4.2 vs v67).
     # singular extensions as the modern package -- +1 ply for a TT move that
     # every other move fails to match at a lowered beta, multicut when the
     # excluded search still beats beta, and a -1 ply negative extension when
@@ -1402,7 +1411,7 @@ class Engine:
     # (The old SINGULAR attribute above stays refused: it was P-33.)
     # Nodes at fixed depth 14 over 4 positions: 2,838,078 -> 4,025,538.
     # False = v67 node-exact.
-    SINGULAR_EXT = False
+    SINGULAR_EXT = True             # v68 default (combined run +90.45 +/- 4.2)
     # SE_DOUBLE (10.12.2026; needs SINGULAR_EXT). Screen NULL +6.01 +/- 4.1;
     # the 50+0.5 confirm vs SINGULAR_EXT on the AWS box 15.12.2026 read
     # +1.63 +/- 3.9 over 10,000 games: NULL, stays off. A singular
@@ -1450,7 +1459,7 @@ class Engine:
     # Screened with CONT_HIST on (engine_lmrchist.py vs engine_conthist.py),
     # since without it only the butterfly term is left. False = v67
     # node-exact.
-    LMR_CHIST = False
+    LMR_CHIST = True             # v68 default (combined run +90.45 +/- 4.2)
 
     # IMPROVING (P-04, built for v34; exposed here 13.12.2026; engine survey
     # 4.10). SCREEN ACCEPT H1 15.12.2026 vs v67 at 1.75M nodes (AWS box):
@@ -1467,8 +1476,9 @@ class Engine:
     # once, NULL +0.38 +/- 6.8 over 10k games at 45+0.1 vs v34 on the
     # hand-crafted eval (-56% nodes, +1 ply, nothing gained). Re-screened in
     # the net era: every surveyed engine ties its margins to it. Was
-    # hard-pinned off in the setter loop below. False = v67 node-exact.
-    IMPROVING = False
+    # hard-pinned off in the setter loop below until v68. False = v67
+    # node-exact.
+    IMPROVING = True             # v68 default (combined run +90.45 +/- 4.2)
 
     # PRIOR_CM (13.12.2026; engine survey 4.17). REJECTED 15.12.2026 on the
     # AWS box: -5.42 +/- 4.6 over 8,785 games at 1.75M nodes vs v67, LLR
@@ -1738,7 +1748,7 @@ class Engine:
 
     # CONT_HIST (re-added 08.12.2026; SCREEN PASSED 09.12.2026: 10+0.1 vs
     # v67, SPRT [0,4] ACCEPT H1 at 3,721 pairs, stopped early, so no effect
-    # size yet; a fixed-budget confirm decides the default): continuation
+    # size; ON since v68, see the confirm below): continuation
     # history in quiet move ordering. One table keyed by the coloured
     # piece-to of the previous move (1-ply) and of our own move before it
     # (2-ply), summed onto butterfly history; quiet cutoffs update it with the
@@ -1749,7 +1759,7 @@ class Engine:
     # 1.18 MB per-thread table. False = v67 node-exact (bench 593,598).
     # Confirm alone 12.12.2026: +3.79 +/- 4.2 (NULL). With LMR_CHIST on top,
     # CONFIRMED 15.12.2026 at +6.95 +/- 4.1 (see LMR_CHIST): the pair ships.
-    CONT_HIST = False
+    CONT_HIST = True             # v68 default (combined run +90.45 +/- 4.2)
 
     # PAWN_HIST (08.12.2026; NULL 09.12.2026: -1.81 +/-4.3 over the full
     # 10k at 10+0.1 vs v67, SPRT [0,4] LLR -1.61, no decision; kept off,

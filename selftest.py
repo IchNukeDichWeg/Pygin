@@ -260,17 +260,17 @@ CE_LADDER = {
     1: (94, 111),
     2: (201, 111),
     3: (367, 111),
-    4: (1879, 91),
-    5: (5554, 122),
-    6: (28958, 47),
-    7: (50243, 133),
-    8: (99793, 49),
-    9: (167386, 96),
-    10: (222072, 96),
-    11: (304880, 78),
-    12: (444254, 91),
-    13: (727382, 82),
-    14: (1148710, 86),
+    4: (1458, 91),
+    5: (2589, 104),
+    6: (6041, 75),
+    7: (14733, 120),
+    8: (30872, 77),
+    9: (54093, 92),
+    10: (138041, 75),
+    11: (228372, 90),
+    12: (354160, 82),
+    13: (464030, 81),
+    14: (723632, 92),
 }
 if os.path.exists("csearch.c"):
     try:
@@ -313,11 +313,11 @@ if os.path.exists("csearch.c"):
             ce._lib.set_single_reply(0)
         except AttributeError:
             pass                       # pre-P-43 csearch.so: no such toggle
-        # P-04 improving-flag is DORMANT (default OFF after a dead-null 10k
-        # A/B: +0.38); the default already reproduces v34, so this pin is
-        # belt-and-braces against a future default flip.
+        # P-04 improving flag: ON since v68 (fixed for the net 13.12.2026,
+        # confirmed inside the combined v68 run, +90.45 +/- 4.2 vs v67);
+        # pinned to the shipped default.
         try:
-            ce._lib.set_improving(0)
+            ce._lib.set_improving(1)
         except AttributeError:
             pass                       # pre-P-04 csearch.so: no such toggle
         # P-44 qsearch TT probe: CONFIRMED into v35 (+8.06 isolation A/B),
@@ -325,11 +325,11 @@ if os.path.exists("csearch.c"):
         # P-23 staged ordering: CONFIRMED into v36 (+24.67 A/B vs v35),
         # default ON -- part of the pinned reference search above.
         # CONT_HIST (continuation history; Q-01's dead NULL vs v36 was
-        # -0.87 +/-6.8, re-added 08.12.2026 PENDING a screen) is default OFF;
-        # the default already reproduces the ladder, so this pin is
-        # belt-and-braces against a future default flip.
+        # -0.87 +/-6.8, re-added 08.12.2026): ON since v68 (confirmed with
+        # LMR_CHIST, +6.95 +/- 4.1, and inside the combined v68 run); pinned
+        # to the shipped default.
         try:
-            ce._lib.set_cont_hist(0)
+            ce._lib.set_cont_hist(1)
         except AttributeError:
             pass                       # pre-Q-01 csearch.so: no such toggle
         try:
@@ -361,7 +361,7 @@ if os.path.exists("csearch.c"):
         except AttributeError:
             pass                       # pre-abi-55 csearch.so
         try:
-            ce._lib.set_singular_ext(0)   # SINGULAR_EXT: default OFF
+            ce._lib.set_singular_ext(1)   # SINGULAR_EXT: ON since v68
         except AttributeError:
             pass                       # pre-abi-58 csearch.so
         try:
@@ -373,7 +373,7 @@ if os.path.exists("csearch.c"):
         except AttributeError:
             pass                       # pre-abi-60 csearch.so
         try:
-            ce._lib.set_lmr_chist(0)   # LMR_CHIST: default OFF
+            ce._lib.set_lmr_chist(1)   # LMR_CHIST: ON since v68
         except AttributeError:
             pass                       # pre-abi-61 csearch.so
         try:
@@ -616,13 +616,14 @@ if os.path.exists("csearch.c"):
         # with no such change in the diff is the regression this exists for.
         # Old Engine/62 (the b05 core) reads 3,294,864 here; v61's core and
         # HEAD both read the pinned value.
-        TT_RETAINED_NODES = 2_625_805
+        TT_RETAINED_NODES = 1_908_847
         # Measured with FI-38 OFF: this pin guards the TT store/replacement
         # path, and since K=50 became the default (2026-09-11) the shipped tree
         # reads 2,840,988 here. Isolating keeps the number the snapshot docs
         # quote and keeps the pin about the TT rule, not the SEE prune.
         # Re-pinned 2,197,716 -> 2,625,805 for v66's E-05 tempo default (+15),
-        # which moves every searched tree.
+        # which moves every searched tree, and 2,625,805 -> 1,908,847 for the
+        # v68 defaults (SINGULAR_EXT, CONT_HIST, LMR_CHIST, IMPROVING).
         ce._lib.set_see_scaled(0)
         ce._lib.set_tt_bits(19)            # 12 MiB: real replacement pressure
         ce._lib.cs_tt_reset()
@@ -646,8 +647,9 @@ if os.path.exists("csearch.c"):
         # K=0 is proven node-exact by every pin above: the ladder, bench and
         # retained-TT all run with it off. This proves the switch ENGAGES --
         # a build whose set_see_scaled is a silent no-op would pass all of
-        # them and screen a null. K=25 kiwipete d12 reads 353,215 here (history
-        # from the checks above carries in; 294,962 before v66's tempo); in a
+        # them and screen a null. K=25 kiwipete d12 reads 294,216 here (history
+        # from the checks above carries in; 353,215 on v67, 294,962 before
+        # v66's tempo); in a
         # fresh process it reads 249,734 against 371,398 off (v15 net, 2026-10-14).
         _KIWI = "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1"
         ce._lib.set_see_scaled(25)
@@ -657,9 +659,9 @@ if os.path.exists("csearch.c"):
         ce._lib.set_see_scaled(int(getattr(ce, "SEE_SCALED_K", 0)))
         ce._lib.cs_tt_reset()
         check("FI-38 SEE_SCALED_K engages (K=25 kiwipete d12)",
-              _see_n == 353_215,
-              f"{_see_n:,} nodes" + ("" if _see_n == 353_215 else
-                  " != 353,215 -- the setter did not engage, or the hunk changed"))
+              _see_n == 294_216,
+              f"{_see_n:,} nodes" + ("" if _see_n == 294_216 else
+                  " != 294,216 -- the setter did not engage, or the hunk changed"))
 
         # --- 5b-seeq. FI-38 quiets half: see_quiet oracle + engagement -- #
         # see() returns 0 for every non-capture by design, which is why the
@@ -694,8 +696,8 @@ if os.path.exists("csearch.c"):
         check("FI-38 see_quiet: hand-computed quiet-move SEE (5 cases)",
               not _bad, "all match" if not _bad else
               "; ".join(f"{u} got {g} want {w}" for f, u, w, g in _bad))
-        # Engagement: K2=24 kiwipete d12 reads 389,971 here (358,492 before
-        # v66's tempo); fresh process 331,861
+        # Engagement: K2=24 kiwipete d12 reads 378,471 here (389,971 on
+        # v67, 358,492 before v66's tempo); fresh process 331,861
         # against 371,398 off (v15 net, 2026-10-14).
         ce._lib.set_see_scaled(0)          # isolate: measured with captures off
         ce._lib.set_see_quiet(24)
@@ -706,13 +708,13 @@ if os.path.exists("csearch.c"):
         ce._lib.set_see_scaled(int(getattr(ce, "SEE_SCALED_K", 0)))
         ce._lib.cs_tt_reset()
         check("FI-38 SEE_QUIET_K2 engages (K2=24 kiwipete d12)",
-              _seeq_n == 389_971,
-              f"{_seeq_n:,} nodes" + ("" if _seeq_n == 389_971 else
-                  " != 389,971 -- the setter did not engage, or the hunk changed"))
+              _seeq_n == 378_471,
+              f"{_seeq_n:,} nodes" + ("" if _seeq_n == 378_471 else
+                  " != 378,471 -- the setter did not engage, or the hunk changed"))
 
         # --- 5b-e04. E-04 material-scaled net output: engagement pin ---- #
         # Off is proven node-exact by every pin above. On, kiwipete d12 reads
-        # 487,334 here (464,599 before v66's tempo); fresh process 460,322
+        # 560,422 here (487,334 on v67, 464,599 before v66's tempo); fresh process 460,322
         # against 371,398 off (v15 net, 2026-10-14). The v14-era 439,343 matched the audit's scratch build of
         # the same formula, with startpos, bench and the retained probe.
         ce._lib.set_see_scaled(0)          # isolate: measured with FI-38 off
@@ -723,14 +725,15 @@ if os.path.exists("csearch.c"):
         ce._lib.set_nn_matscale(1 if getattr(ce, "NNUE_MATSCALE", False) else 0)
         ce._lib.set_see_scaled(int(getattr(ce, "SEE_SCALED_K", 0)))
         ce._lib.cs_tt_reset()
-        check("E-04 NNUE_MATSCALE engages (kiwipete d12)", _ms_n == 487_334,
-              f"{_ms_n:,} nodes" + ("" if _ms_n == 487_334 else
-                  " != 487,334 -- the setter did not engage, or the scale changed"))
+        check("E-04 NNUE_MATSCALE engages (kiwipete d12)", _ms_n == 560_422,
+              f"{_ms_n:,} nodes" + ("" if _ms_n == 560_422 else
+                  " != 560,422 -- the setter did not engage, or the scale changed"))
 
         # --- 5b-e05. E-05 NNUE tempo: engagement pin ---------------------- #
         # +15 is the shipped default since v66, so every pin above runs with it
         # on and a set to 15 here would prove nothing. This proves the switch
-        # still turns OFF: tempo 0 kiwipete d12 reads 520,980 in this suite;
+        # still turns OFF: tempo 0 kiwipete d12 reads 372,994 in this suite
+        # (520,980 on v67);
         # in a fresh process 371,398 off against 347,790 on (v15 net, 2026-11-05).
         ce._lib.set_see_scaled(0)          # isolate: measured with FI-38 off
         ce._lib.set_nn_tempo(0)
@@ -740,9 +743,9 @@ if os.path.exists("csearch.c"):
         ce._lib.set_nn_tempo(int(getattr(ce, "NNUE_TEMPO", 0)))
         ce._lib.set_see_scaled(int(getattr(ce, "SEE_SCALED_K", 0)))
         ce._lib.cs_tt_reset()
-        check("E-05 NNUE_TEMPO turns off (tempo 0 kiwipete d12)", _tp_n == 520_980,
-              f"{_tp_n:,} nodes" + ("" if _tp_n == 520_980 else
-                  " != 520,980 -- the setter did not engage, or the term changed"))
+        check("E-05 NNUE_TEMPO turns off (tempo 0 kiwipete d12)", _tp_n == 372_994,
+              f"{_tp_n:,} nodes" + ("" if _tp_n == 372_994 else
+                  " != 372,994 -- the setter did not engage, or the term changed"))
 
         # --- 5c. NPS: 2s timed search, print throughput ------------------ #
         # Catches the two disasters a fixed-depth ladder can't: a slow/
@@ -1488,10 +1491,16 @@ else:
           f" off: {_qoff[1]:,} nodes" if _qon and _qoff else "run failed")
 
 # --- 5i4. Search toggles from the engine survey engage when armed -------- #
-# Off is covered by the ladder pins (bench 593,598). On, each toggle must move
-# the tree, or its screen would measure nothing: the node total over three
-# positions at depth 10 must differ from the off run. Fresh process per run.
-def _toggle_nodes(attr, val="True"):
+# The shipped default is covered by the ladder pins. Flipped from that default
+# (on for a dormant toggle, off for a v68 default), each toggle must move the
+# tree, or its screen would measure nothing: the node total over three
+# positions at depth 10 must differ from the default run. Fresh process per run.
+def _toggle_nodes(attr, val=None):
+    # val None = the opposite of the shipped default (v68 turned SINGULAR_EXT
+    # and IMPROVING on, so their engagement check now switches them OFF)
+    if attr and val is None:
+        import cengine as _ce
+        val = "False" if getattr(_ce.Engine, attr) is True else "True"
     code = ("import sys; sys.path.insert(0, '.'); import chess, cengine\n"
             + (f"cengine.Engine.{attr} = {val}\n" if attr else "")
             + "e = cengine.Engine(); n = 0\n"
@@ -1510,18 +1519,18 @@ def _toggle_nodes(attr, val="True"):
 _tg_off = _toggle_nodes(None)
 for _attr in ("RFP_BLEND", "FH_BLEND", "NMP_CUT", "HINDSIGHT",
               "HIST_KEEP_ALL", "SINGULAR_EXT", "CORR_FULL",     # 2nd and 3rd search start warm
-              "IMPROVING", "PRIOR_CM"):
+              "IMPROVING", "PRIOR_CM", "CONT_HIST"):
     _tg_on = _toggle_nodes(_attr)
-    check(f"{_attr} on: the tree moves (3 positions, d10)",
+    check(f"{_attr} flipped from its default: the tree moves (3 positions, d10)",
           _tg_off is not None and _tg_on is not None and _tg_on != _tg_off,
-          f"on {_tg_on:,} vs off {_tg_off:,} nodes"
+          f"flipped {_tg_on:,} vs default {_tg_off:,} nodes"
           if _tg_on is not None and _tg_off is not None else "run failed")
 
 # CORR_FULL = 2 (the damped update) must be its own tree: neither the
 # default nor mode 1. A mode switch that fell through to mode 1 passes the
 # loop above but fails here.
 _cf2 = _toggle_nodes("CORR_FULL", "2")
-_cf1 = _toggle_nodes("CORR_FULL")
+_cf1 = _toggle_nodes("CORR_FULL", "True")
 check("CORR_FULL = 2 (damped): its own tree, not off and not mode 1",
       None not in (_cf2, _cf1, _tg_off) and _cf2 not in (_cf1, _tg_off),
       f"mode 2 {_cf2:,} vs mode 1 {_cf1:,} vs off {_tg_off:,} nodes"
@@ -1559,9 +1568,9 @@ for _sp in ("SINGEXT_MARGIN = 1", "SINGEXT_MIN_DEPTH = 6"):
           _se1 is not None and _spn is not None and _spn != _se1,
           f"SE {_se1:,} vs {_sp} {_spn:,} nodes"
           if _se1 is not None and _spn is not None else "run failed")
-# LMR_CHIST reads the continuation rows, so it is checked with CONT_HIST on:
-# on-both must differ from CONT_HIST alone.
-_lc1 = _toggle_nodes2(["CONT_HIST"])
+# LMR_CHIST reads the continuation rows, so it is checked with CONT_HIST on
+# (both are v68 defaults): CONT_HIST alone must differ from both on.
+_lc1 = _toggle_nodes2(["CONT_HIST", "LMR_CHIST = False"])
 _lc2 = _toggle_nodes2(["CONT_HIST", "LMR_CHIST"])
 check("LMR_CHIST on top of CONT_HIST: the tree moves (2 positions, d12)",
       _lc1 is not None and _lc2 is not None and _lc1 != _lc2,
@@ -1571,8 +1580,13 @@ check("LMR_CHIST on top of CONT_HIST: the tree moves (2 positions, d12)",
 # draft split its if/else chain and silently changed SE alone; the check
 # above could not see it. Re-pin only on a deliberate SINGULAR_EXT change
 # (or a change to the default search, which moves every tree).
+# Since v68 the defaults add CONT_HIST, LMR_CHIST and IMPROVING, so "alone"
+# switches those three off again: the v67 base plus SINGULAR_EXT.
+_se1v67 = _toggle_nodes2(["SINGULAR_EXT", "CONT_HIST = False",
+                          "LMR_CHIST = False", "IMPROVING = False"])
 check("SINGULAR_EXT alone: the committed tree (pin 873,213, 2 positions d12)",
-      _se1 == 873213, f"{_se1:,} nodes" if _se1 is not None else "run failed")
+      _se1v67 == 873213,
+      f"{_se1v67:,} nodes" if _se1v67 is not None else "run failed")
 
 # --- 5i4b. HIST_KEEP_ALL: kept across moves, wiped per game ------------- #
 # Search B cold, then A then B (B starts warm: must differ), then A,
