@@ -1433,7 +1433,9 @@ class Engine:
     # node-exact.
     CORR_FULL = False
 
-    # LMR_CHIST (10.12.2026, PENDING screen; engine survey 4.8): a quiet
+    # LMR_CHIST (10.12.2026; engine survey 4.8). CONFIRMED together with
+    # CONT_HIST 15.12.2026: +6.95 +/- 4.1 over 10,000 games at 50+0.5 vs v67
+    # (AWS box), after a +7.10 nodes screen vs CONT_HIST alone. A quiet
     # move's LMR moves by its summed history (butterfly + both continuation
     # rows) / 256, clamped to +-2 ply (the history bonus here is depth^2,
     # so the sum is small: 8192 never fired). Overrides LMR_HIST for quiets.
@@ -1727,6 +1729,8 @@ class Engine:
     # the v36 HCE engine (-0.87 +/-6.8 @10k 50+0.20) and was deleted; that
     # verdict is ~130 Elo of ledger and a different eval family old. Costs a
     # 1.18 MB per-thread table. False = v67 node-exact (bench 593,598).
+    # Confirm alone 12.12.2026: +3.79 +/- 4.2 (NULL). With LMR_CHIST on top,
+    # CONFIRMED 15.12.2026 at +6.95 +/- 4.1 (see LMR_CHIST): the pair ships.
     CONT_HIST = False
 
     # PAWN_HIST (08.12.2026; NULL 09.12.2026: -1.81 +/-4.3 over the full
