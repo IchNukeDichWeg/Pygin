@@ -1916,9 +1916,9 @@ class Engine:
     # not conditioned on crossing a bound.
     # An earlier read of +33.83 was vs v55 with ProbCut off, and STOPPED EARLY
     # at the accept bound -- superseded, and its magnitude was inflated by the
-    # stopping rule. x86 is weaker (+5.91 vs v55, 4,000 games), but ~2/3 of
-    # that gap is the AVX2 tail running 27% off its own machine's pace, which
-    # is fixable code rather than an architectural fact -- see NNUE/README.md.)
+    # stopping rule. x86 was weaker (+5.91 vs v55, 4,000 games); FI-110
+    # (31.07.2026) found the AVX2 tail's extra gap is the hardware, not
+    # fixable code -- see NNUE/README.md.)
     # v59 (2026-08-10): ISOLATED and CONFIRMED -- same v4 net both sides,
     # this toggle the only difference, vs Old Engine/58: GSPRT[0,4] LLR
     # +2.950 ACCEPT at 2,264 pairs (ptnml 69/509/975/595/116, pooled score
