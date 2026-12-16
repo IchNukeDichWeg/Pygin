@@ -1,92 +1,74 @@
-# NNUE -- FI-15 build-out (round 1 screened at parity; speed-bound, not eval-bound)
+# NNUE -- the net lane
 
-The complete NNUE infrastructure for Pygin: data generation, PyTorch
-trainer, quantized export, C inference (accumulator + NEON/scalar forward),
-and hybrid integration behind one master toggle. **THE NET IS ARMED AND HAS
-BEEN SINCE v58 (2026-08-04): `cengine.USE_NNUE` defaults to True and the
-shipped engine plays with `nnue_v12_bf86c4ced057.nnue`.** The sentence that
-stood here said everything was dormant by default, which stopped being true
-seven releases ago. Turning the toggle OFF still gives a search byte-exact vs
-the same build without any of this, which is what makes it an A/B control. The bench signature is NOT a fixed
-number to quote: it re-baselines at every ship and every eval change, so
-verify by COMPARING (run `bench` before and after an NNUE-side change --
-it must not move), never against a number copied from a doc. Reference
-points: the build-out was verified at 1,083,772/1,508,415 (v50 era,
-2026-07-18) and again at 1,122,753 (v53, 2026-07-22).
+The NNUE side of Pygin: data generation, the PyTorch trainer, quantized
+export, C inference (incremental accumulator, NEON and AVX2 forward pass) and
+the hybrid integration in `cengine.py`. The architecture and file formats are
+frozen in **docs/DESIGN_nnue.md -> "Phase 1 spec (FROZEN)"**: KA8T features
+(8 king buckets, horizontal mirror, 12 planes, 6144 inputs per perspective)
+plus T16 threat encoding (16 int8 aggregate scalars from one attack-union
+pass), `.nnue` format v1, `.pygdata` training data format v1.
 
-The frozen architecture/format contract is **docs/DESIGN_nnue.md → "Phase 1 spec
-(FROZEN)"**. Summary: KA8T feature set (8 king buckets, horizontal mirror,
-12 planes, IN=6144/perspective; plain-768 = same code path at KB=1) + T16
-threat encoding (16 int8 aggregate scalars from one attack-union pass),
-net FT→2×H → [2H+16]→d2→32→1 (shipped: H=256, d2=16; `train.py --hidden`
-takes H up to 512), int16/int8 quantization QA=127/QB=64,
-`.nnue` format v1, `.pygdata` training data format v1.
+## Current state (16.12.2026, v68)
 
-State (2026-07-31): BEST MEASUREMENT -- +19.30 +/- 15.3 vs the CURRENT engine.
+| | |
+|---|---|
+| Net | `nnue_v15_4f85b4f247cd.nnue`, shipped since v65 (14.10.2026) |
+| Armed | `USE_NNUE = True` since v58 (04.08.2026) |
+| Shape | `(6144 -> 256)x2 + T16 -> 16 -> 32 -> 1`, int16/int8, QA=127, QB=64 (`train.py --hidden` takes H up to 512) |
+| Where it scores | negamax static eval; qsearch stand-pat stays on the hand-written eval |
+| Lazy evaluation | `LAZY_NNUE = True` since v59 |
+| Tempo | `NNUE_TEMPO = 15` since v66 |
+| SIMD | NEON+dotprod or AVX2; a scalar build plays the hand-written eval (`NNUE_REQUIRE_SIMD`) |
+| Speed cost | the net takes ~28% of the search's NPS (v68, 5.98M nps single-thread on the Mac) |
 
-  candidate vs baseline      box    inst    games    Elo             note
-  net vs HCE/55 (pooled)     x86    nodes  13,769   +5.70 +/- 4.6   CI>0
-  lazy vs net                Mac    nodes   2,000  +26.63 +/-15.3   screen
-  net+lazy vs 55             Mac    CLOCK   1,803  +33.83 +/-16.2   STOPPED EARLY
-  net+lazy vs 55             x86    CLOCK   4,000   +5.91 +/- 8.1   full budget
-  net+lazy vs 56             Mac    CLOCK   2,000  +19.30 +/-15.3   FULL BUDGET
+Turning `USE_NNUE` off plays the hand-written eval only, which is the A/B
+control. The bench signature changes with every ship and every eval change,
+so check an NNUE-side change by running `bench` before and after it (it must
+not move), never against a number copied from a doc. For reference, v68
+benches 718,610.
 
-The last row is the one to quote. It is the only measurement with every
-confound controlled at once: the CURRENT baseline (v56, ProbCut armed on both
-sides), a clock instead of an NPS calibration, the reference machine,
-per-family WDL adjudication, and the full budget played -- so the point
-estimate is NOT conditioned on having crossed a bound. nElo +29.43, Ptnml
-40/203/420/280/57, pair ratio 1.39, 95% lower bound +4.00, P(Elo>0) ~99%.
+## What the net has been worth
 
-The +33.83 above is SUPERSEDED, and how it died is the lesson: it was measured
-against v55 with ProbCut off, and it stopped the instant it crossed the SPRT
-bound. An SPRT accept is always taken at a favourable fluctuation, so its
-magnitude is biased upward by construction -- fine as a verdict, useless as an
-effect size. Re-run to a fixed budget it fell 14.5 Elo.
+| Release | Change | Elo | How measured |
+|---|---|---|---|
+| v58 | first net that pays (`nnue_v4`); the gain came from a cosine learning-rate schedule | +19.11 ±7.8 | SPRT, stopped early, x86 50+0.2 |
+| v59 | `LAZY_NNUE` on | +13.84 ±6.4 | SPRT, stopped early, x86 50+0.5 |
+| v60 | `nnue_v12`, trained on positions from Pygin's own match logs | +42.50 ±17.3 | SPRT, stopped early, 50+0.5 |
+| v64 | `nnue_v14` | +78.82 ±8.3 | SPRT, stopped early, 3,004 games |
+| v65 | `nnue_v15` | **+61.91 ±4.3** | fixed 9,976 games, x86 50+0.5 |
+| v66 | `NNUE_TEMPO` +15 | **+25.62 ±4.2** | fixed 10,000 games, x86 50+0.5 |
 
-Not yet an SPRT accept vs v56: the LLR stands at +1.783 of +2.944, and ~2,000
-more games at this shape would cross. The state file auto-names and pools, so
-a second tranche continues it. Note that a pooled accept answers a DIFFERENT
-question than +19.30 -- take the verdict from the SPRT and the magnitude from
-this full-budget run, never the magnitude from the stopped one.
+A run that stopped at an SPRT bound gives a verdict, not a size: it stops on
+a favourable swing, so its Elo reads high. Only the fixed-budget rows are
+effect sizes.
 
-x86 remains weaker and is the open item, not a blocker -- see below.
+Tried and not shipped:
 
-CLOSED (2026-07-31): the x86 tail gap is ARCHITECTURAL, not a code defect.
+| Idea | Result |
+|---|---|
+| H=512 (wider accumulator) | REJECTED 25.11.2026, -33.92 ±8.1: worse validation loss and -12.4% NPS |
+| `NNUE_MATSCALE` (E-04, output scaled by material) | REJECTED 11.09.2026, -10.64 ±6.3 |
+| `QS_NNUE` (the net as qsearch stand-pat) | built 10.12.2026 (`89e4fa6`), screen still owed |
 
-The lead recorded here on 2026-07-30 was that the AVX2 tail ran 27% off its
-own machine's pace and that ~2/3 of the arm64-vs-x86 Elo gap was therefore
-fixable code. FI-110 tested that and it is WRONG.
+## x86 vs arm64 (FI-110, 31.07.2026)
 
-Diagnosis was: nn_dot_row ends with a horizontal reduction (extract, two
-shuffles, two adds, move-to-scalar) where NEON needs one instruction, so the
-per-row finish was the x86-specific cost. FI-110 amortised it -- four rows per
-pass, one reduction, activation vector loaded once. Measured:
+The net's last layers (pure int8 dot products) ran 3.24x slower on the x86
+box than on the Mac, while the rest of its work ran 2.54x slower. FI-110
+tested whether that extra gap was code: it batched four rows per horizontal
+reduction, which is the step where AVX2 needs several instructions and NEON
+needs one.
 
   tail       before    after
   arm64        174n     154n    -11.5%
   x86          546n     499n     -8.6%     (predicted -21%)
 
-  x86/Mac by stage, BOTH on the new kernel:
-    threats 2.56x   refresh 2.48x   increm 2.58x   -> baseline 2.54x
-    tail    3.24x                                  -> 1.28x off pace
-
-The optimisation is real and was kept -- ~+3.0 Elo on x86, ~+2.6 on arm64,
-free and node-exact. But it helped BOTH platforms by a similar proportion, so
-the ratio did not move: 27% off pace before, 28% after. A cost that arm64 also
-pays cannot be what makes x86 slower.
-
-What is left is most likely microarchitecture: the tail is pure int8 dot
-product, while threats/refresh/incremental are mixed integer and memory work.
-The M-series' advantage on SDOT throughput is simply larger than its general
-advantage over an Ice Lake-SP core. That is hardware, and no kernel rewrite
-recovers it.
-
-CONSEQUENCE: the x86 result (+5.91 +/- 8.1 vs v55, 4,000 games) should be read
-as roughly genuine rather than as an artifact awaiting a fix. NNUE is worth
-materially less on Intel than on Apple silicon, and a release note has to say
-so. Do not spend another kernel pass chasing this ratio without a NEW
-hypothesis -- this one is spent.
+The kernel was kept (about +3 Elo on each platform, node-exact), but it sped
+up both machines by a similar amount, so the ratio did not move (27% off
+pace before, 28% after). The remaining gap is the hardware: Apple's SDOT
+throughput lead is larger than its general lead over an Ice Lake-SP core.
+Do not spend another kernel pass on this ratio without a new hypothesis.
+The Elo read at the time (+5.91 ±8.1 vs v55 on x86, with the v4 net) is out
+of date; the v65 and v66 confirms above ran on x86.
 
 ## Layout
 
@@ -217,8 +199,8 @@ Enable in play (visible class attrs, no env vars -- the house rule):
 
 ```python
 import cengine
-cengine.Engine.USE_NNUE = True                      # master toggle (abi 19)
-cengine.Engine.NNUE_FILE = "NNUE/nets/toy.nnue"     # default already this
+cengine.Engine.USE_NNUE = True                      # master toggle, default True since v58
+cengine.Engine.NNUE_FILE = "NNUE/nets/toy.nnue"     # default is the shipped net
 ```
 
 `cuci.py`'s fingerprint echoes `use_nnue=` for PGN forensics. Toggle OFF is
@@ -249,18 +231,20 @@ check -- not an acceptance run.
 
 ## Screening a net
 
-`engine_nnue.py` (repo root) is a three-line subclass of `cengine.Engine`
-with `USE_NNUE = True`, so arming a net never means editing `cengine.py` and
-arming it for cuci, the selftest, the workbench and every other consumer at
-once.
+A screen changes only the net. Copy a shim such as
+`NNUE/shims/engine_v15net.py` (a subclass of `cengine.Engine` that sets
+`NNUE_FILE`), point it at the candidate, and play it against the shipped
+tree. A shim means arming a candidate never touches `cengine.py`, so cuci,
+the selftest and every other consumer keep the shipped net.
 
 ```
-python3 match.py engine_nnue.py "Old Engine/55/engine55.py" 1000 --workers 0 --nodes 1750000
+python3 match.py NNUE/shims/engine_v15net.py cengine.py 5000 0 --workers $(($(nproc)/2)) --tc 10+0.1 --sprt --sprt-min-pairs 1500
 ```
 
-Watch the calibration lines: the HCE side should be granted proportionally
-MORE nodes, because `--nodes` equalises TIME, not nodes. If both sides get
-the same budget, the NNUE side did not arm.
+`nproc` is Linux; on the Mac use `$(($(sysctl -n hw.ncpu)/2))`. A short
+timed screen prices the net's speed along with its judgement. A
+net that passes is then confirmed over a fixed 10,000 games at 50+0.5 on the
+reference box before it ships.
 
 A wrong `NNUE_FILE` raises from the loader rather than falling back to the
 HCE -- otherwise a typo would produce an HCE-vs-HCE run reading as "the net is
