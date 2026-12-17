@@ -6,37 +6,20 @@
 # Order is priority. A name already in ~/box_results/done.txt is skipped, so
 # never reuse a name for a different experiment.
 #
-# Instruments (stated here, before the run):
-#   confirm  timed 50+0.5, workers cores/2, fixed 10,000 games, no SPRT.
-#   screens  --nodes 1,750,000 (NPS-calibrated), workers 0, SPRT [0,4]
-#            normalized, min 1,500 pairs, seed 67: search-decision changes.
-#            Screens that move NPS or time management run timed 10+0.1
-#            at cores/2.
-#   Run 2 runs on 2x AWS c5a.24xlarge (EPYC 7R32, 48 cores / 96 threads
-#   each, eu-north-1a spot), the same machine for every job of the run. It is
-#   new for confirms and screens alike, so none of its results pool with Mac,
-#   earlier EPYC or Xeon runs.
-#   Timed runs: HALF = 48 workers per box, 2 engines per core (SMT).
+# Run 3 (17.12.2026), one box: 2x AMD EPYC 7443 (48 cores / 96 threads).
+# New machine, so nothing here pools with earlier Mac, EPYC or Xeon runs.
+# Recorded in box_run_2026-12-17.md. Deadline 17.12.2026 15:45 CET.
 #
-# Run 2 (prepared 13.12.2026, split over two boxes 14.12.2026). Box A reads
-# this file, box B reads box_queue_b.txt (`--queue`); a line belongs in the
-# file of the box that should run it. Run 1's jobs are recorded in
-# box_run_2026-12-10.md and its state files in box_2026-12-10/; run 2 is
-# recorded in box_run_2026-12-14.md. Confirms play openings 5000-9999 (4th
-# positional = offset), so no confirm replays the openings its screen was
-# selected on; screens keep openings 0-4999.
-
+# Instruments (stated here, before the run):
+#   ladder   v68 (cengine.py) against one rated anchor, 240 openings = 480
+#            games, 2'+1" (--tc 120+1), workers cores/2, seed 62, no SPRT:
+#            the conditions of the 12.12 v57 placement. Anchors from the
+#            CCRL Blitz list computed 12.12.2026.
+#   screen   timed 10+0.1, workers cores/2, SPRT [0,4] normalized, min
+#            1,500 pairs, seed 67, openings 0-4999. QS_NNUE adds a forward
+#            pass per qsearch node, so its screen is timed, not --nodes.
 bench: 718610
-
-singext-confirm@9h: NNUE/shims/engine_singext.py cengine.py 5000 5000 --workers HALF --tc 50+0.5 --seed 67
-sedouble-confirm@9h: NNUE/shims/engine_sedouble.py NNUE/shims/engine_singext.py 5000 5000 --workers HALF --tc 50+0.5 --seed 67
-improving-screen: NNUE/shims/engine_improving.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
-corrfull2-screen: NNUE/shims/engine_corrfull2.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
-# The combined run (moved here from box B on 15.12): every run-2 change
-# that holds, against v67. It starts after corrfull2, by which time the
-# priorcm screen on box B has its verdict, so a priorcm pass can still join.
-combined68-confirm@7h: NNUE/shims/engine_combined68.py cengine.py 5000 5000 --workers HALF --tc 50+0.5 --seed 67
-# Fillers (14.12.2026): LMR_DIV around the v64 value on top of SINGULAR_EXT.
-# Moved here from box B on 15.12, to fill box A after the combined run.
-lmrdiv150se-screen: NNUE/shims/engine_lmrdiv150se.py NNUE/shims/engine_singext.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
-lmrdiv190se-screen: NNUE/shims/engine_lmrdiv190se.py NNUE/shims/engine_singext.py 5000 0 --workers 0 --nodes 1750000 --seed 67 --sprt --sprt-min-pairs 1500
+ladder-v68-weiss14@1h: cengine.py opponents/anchor_weiss14.py 240 0 --tc 120+1 --workers HALF --seed 62
+ladder-v68-ethereal1275@1h: cengine.py opponents/anchor_ethereal1275.py 240 0 --tc 120+1 --workers HALF --seed 62
+qsnnue-screen@1.5h: NNUE/shims/engine_qsnnue.py cengine.py 5000 0 --workers HALF --tc 10+0.1 --seed 67 --sprt --sprt-min-pairs 1500
+ladder-v68-weiss20@1h: cengine.py opponents/anchor_weiss20.py 240 0 --tc 120+1 --workers HALF --seed 62
