@@ -1,24 +1,40 @@
-# Prompt: build a Trap Door Chess engine in Pygin
+# Prompt: build the strongest Trap Door Chess engine, as a new project
 
-Paste everything below this line into a new coding session that runs in the
-Pygin repository root. It is self-contained: the rules, the reference
-code, the design and the milestones are all here. `TrapDoor/PLAN.md` holds
-the same material as a reference document.
+Paste everything below the line into a new coding session started in the
+folder that holds the ClaudeChess (Pygin) checkout. It is self-contained:
+rules, reference code, design, correctness gates and milestones are all
+here. `TrapDoor/PLAN.md` in ClaudeChess holds the same rules as a reference
+document.
 
 ---
 
-You are adding chess.com's new variant **Trap Door Chess** to Pygin, the
-chess engine in this repository (C search core `csearch.c`, Python driver
-`cengine.py`, NNUE code in `NNUE/`, match tooling `match.py`, regression
-suite `selftest.py`). The goal is the strongest Trap Door engine we can
-measure, built as a variant mode of Pygin behind a visible toggle, with
-standard chess left untouched.
+Build a new, standalone chess engine for chess.com's variant **Trap Door
+Chess**, aiming for the strongest engine that can be measured: C search
+core, NNUE evaluation, a proven-correct move generator, and the testing
+infrastructure to show each step is real. It is a new project, not a mode
+inside Pygin. Pygin (the ClaudeChess repository next to it) is a source of
+proven techniques and tools to copy from, not a dependency.
 
-Work through the milestones in section 6 in order. Stop and report after
-each one. Do not start a later milestone before the earlier one's gate
-passes.
+Work through the milestones in section 8 in order. Stop and report after
+each one. A milestone is finished only when its gate passes.
 
-## 1. The rules (verified, do not re-derive)
+## 1. Project setup
+
+- Create the project in a new folder `TrapDoorEngine/` next to `ClaudeChess/`,
+  run `git init` with `main` as the branch, and commit to `main`. Do not
+  create a GitHub remote or publish anything until the owner says so.
+- Layout: `src/` (C11 engine), `tools/` (Python: referee, match runner,
+  SPRT, datagen driver, tuner, trainer), `oracle/` (the reference
+  implementation, section 3), `tests/` (correctness suites), `nets/`,
+  `docs/`. One `Makefile` with `release`, `debug` (asserts on),
+  `sanitize` (`-fsanitize=address,undefined`), and `pgo` targets, building
+  for the host (`-march=native` / Apple arm64) with a portable fallback.
+- One command, `make test`, runs every correctness suite (section 4). It
+  must pass before every commit.
+- Write the README and design notes as you go; record every measured
+  result in `docs/results.md` with date, machine, instrument and numbers.
+
+## 2. The rules (verified, treat as the specification)
 
 The official text is one sentence: standard chess, except that after
 Black's 12th move the outer ring of squares drops out of the board, taking
@@ -27,9 +43,8 @@ board the variant's rule string is `prm/p8$qrbn snk/12`: normal promotion
 plus the "Shrinking Board" rule with parameter 12. No other rule is on, and
 stalemate is a draw.
 
-Every row below was played on chess.com's own Trap Door analysis board
-(which runs the variant's rule engine) on 17.12.2026, and every row is a
-test in `TrapDoor/test_trapdoor.py`. Treat this table as the specification.
+Every row below was played on chess.com's own Trap Door analysis board on
+17.12.2026, and every row is a test in the oracle's test suite.
 
 | # | Question | Answer | Test position / moves |
 |---|----------|--------|-----------------------|
@@ -42,226 +57,269 @@ test in `TrapDoor/test_trapdoor.py`. Treat this table as the specification.
 | 7 | Stalemate created by the drop | Draw | `8/6k1/8/8/2q5/8/1K6/8 b - - 0 12`, 12...Qd3 |
 | 8 | May Black's 12th move ignore a check from a rim piece that will fall? | No. Legality is normal 8x8 chess | `8/8/R2k4/8/8/8/3K4/8 b - - 0 12`: 12...Ke6 illegal, 12...Kc5 legal |
 | 9 | Promotion after the drop | On the new last rank (rank 7 for White, rank 2 for Black), mandatory, to Q/R/B/N | c6-c7 illegal, c6-c7=Q legal |
-| 10 | A pawn already on rank 7 when the floor drops | Stays a pawn and can never move again (its push and capture squares are gone) | 12.c7 Ke6 13.Kd3 |
+| 10 | A pawn already on rank 7 when the floor drops | Stays a pawn and can never move again | 12.c7 Ke6 13.Kd3 |
 | 11 | Double step after the drop | Still allowed from rank 2 / rank 7 | 13.d2-d4 legal |
 | 12 | En passant across the drop | Allowed | 12...d7-d5 13.exd6 |
 | 13 | Castling | Normal before the drop, impossible after it | 4.O-O legal |
 | 14 | Threefold repetition before the drop | A draw. The countdown is not part of the position, and the start position counts | Nf3 Nf6 Ng1 Ng8 twice: draw after 4...Ng8 |
 
 Not verified (the analysis board does not decide them): insufficient
-material (score it as a draw anyway), whether the drop resets the 50-move
-clock (leave it unchanged; at most 24 at the drop, so it cannot matter), and
-whether a post-drop position can repeat a pre-drop one (near impossible).
+material (score it as a draw), whether the drop resets the 50-move clock
+(leave it unchanged; it is at most 24 at the drop), and whether a post-drop
+position can repeat a pre-drop one (close to impossible in a real game).
 
 The old "Trapdoor Chess" on chessvariants.org is a different game. Ignore it.
 
 What the rules imply for play (reasoning, not measured):
 
-- The first 24 plies are a race. Every piece on the rim at the drop is
-  lost. Capturing a rim piece the opponent would lose anyway wastes a tempo.
+- The first 24 plies are a race: every piece on the rim at the drop is lost.
+  Capturing a rim piece the opponent would lose anyway wastes a tempo.
 - Minimum moves to leave the rim, ignoring blockers: king, knights, bishops
   and the queen 1; rooks in the corners 2 (every square on their lines is
-  rim); a- and h-pawns only by capturing toward the centre. Pawns on b-g are
-  already safe.
+  rim); a- and h-pawns only by capturing toward the centre. Pawns on b-g
+  start safe.
 - Castling is pointless: the castled king still sits on the rim.
 - After the drop it is chess on 6x6: promotion is two or three steps away,
   and a pawn frozen on the last rank is a dead blocker.
 - Repetition before the drop is a legal draw, so the side losing the race
   will try to repeat or give perpetual check until the clock runs out.
 
-## 2. The reference implementation (the oracle)
+## 3. The oracle (reference implementation)
 
-`TrapDoor/trapdoor.py` is a pure-Python bitboard move generator that
-implements section 1 exactly. Read it completely before writing C. It is
-the oracle for everything you build, the same role `NNUE/nnue_ref.py` plays
-for `NNUE/nnue.c`. Do not change its behaviour; if you think it is wrong,
-stop and report with a position.
+Copy `ClaudeChess/TrapDoor/trapdoor.py` and `ClaudeChess/TrapDoor/test_trapdoor.py`
+into `oracle/` unchanged and read `trapdoor.py` completely before writing
+any C. It is a pure-Python bitboard generator that implements section 2
+exactly; every C component is checked against it. Do not change its
+behaviour. If you believe it is wrong, stop and report with a position.
+
+What backs it: `python3 oracle/test_trapdoor.py` (~3 s, `--full` ~10 s)
+checks standard perft numbers, a second independent implementation built on
+python-chess that agrees move for move through the drop (perft divides and
+120 seeded random games), the 14 chess.com cases, and the helpers. Eight
+planted bugs were each confirmed to fail it.
 
 API: `Position(fen)` (copy-make), `.legal_children()` -> `[(move, child)]`,
 `.legal_moves()`, `.push(move)`, `.push_uci(uci)`, `.status()` -> `None` or
 `(result, termination)`, `.countdown`, `.dropped`, `.rep_key()`,
 `.tt_key()`, `.fen()`; `Game(fen)` adds repetition and the 50-move rule;
-`perft(pos, depth)`. Moves are ints `from | to << 6 | promo << 12` with
-a1 = 0. FENs may carry chess.com's suffix (`- - prm/p8$qrbn snk/12`); it is
-ignored. A FEN with fullmove > 12 is a dropped position, and pieces on the
-rim there raise `ValueError`.
+`perft(pos, depth)`. Moves are ints `from | to << 6 | promo << 12`, a1 = 0.
+FENs may carry chess.com's suffix (`- - prm/p8$qrbn snk/12`), which is
+ignored. A FEN with fullmove > 12 is a dropped position; pieces on the rim
+there raise `ValueError`.
 
-`python3 TrapDoor/test_trapdoor.py` (~3 s, `--full` ~10 s) checks it:
-standard perft numbers before the drop, a second independent
-implementation on python-chess that must agree move for move through the
-drop (perft divides plus 120 random games), the 14 chess.com cases, and
-helpers. Eight planted bugs were each confirmed to fail the suite.
+Two state facts drive the whole design:
 
-Two state facts drive the design:
+- `countdown` = plies until the drop: 24 at the start, 1 before Black's 12th
+  move, 0 after. The FEN fullmove number determines it; no FEN extension.
+- Two keys. The repetition key (pieces, side, castling, e.p. only if an
+  e.p. capture is legal) has no countdown, because chess.com ignores it. The
+  TT key adds the countdown, because a rook on a4 at countdown 9 is safe and
+  at countdown 1 it is lost.
 
-- The phase lives in the fullmove number. `countdown` = plies until the drop:
-  24 at the start, 1 before Black's 12th move, 0 after. No FEN extension.
-- Two keys. `rep_key` (pieces, side, castling, e.p. only if an e.p. capture
-  is legal) is what repetition compares. `tt_key` adds the countdown,
-  because a rook on a4 at countdown 9 is safe and at countdown 1 it is lost.
+## 4. Correctness: the gates every change must keep green
 
-## 3. Engine design: a variant mode in Pygin
+The engine is only as strong as it is correct. Build these before the search,
+and run all of them in `make test`:
 
-Build it into `csearch.c` behind a visible toggle, `cs_set_trapdoor(int)`,
-modelled on how `g_chess960` / `cs_set_chess960` work. Search, TT, time
-control, NNUE code and match tooling carry over. With the toggle off,
-standard chess must stay node-identical: the bench node count must not
-move.
+1. **Perft parity.** The engine answers `perft <depth>` and `divide <depth>`
+   over UCI (plus a `moves` command listing legal moves). Standard perft
+   numbers before the drop (start d6, kiwipete d5, positions 3-5), and divide
+   parity with the oracle from at least 50 positions at fullmove 10-13 at
+   depth 4-5.
+2. **Move-set fuzzing.** A driver plays at least 10,000 seeded random games
+   through the oracle and the engine side by side and compares the legal
+   move set, the status, the countdown and both keys' equality classes at
+   every ply. Bias the random moves toward the centre so that a good share
+   of games survive the drop (the oracle's tests use 80 %; about 20 % of
+   games survive the drop that way).
+3. **Incremental-vs-scratch checks** in the debug build: after every
+   make/unmake, the Zobrist keys, occupancy, and the NNUE accumulator must
+   equal a from-scratch recomputation (assert). Run the fuzz corpus under
+   the debug and sanitize builds.
+4. **Colour symmetry.** The rules are colour-symmetric given the countdown:
+   flipping colours and the board while keeping the countdown must negate
+   the eval and mirror the move list. Test it on the internal state (a
+   flipped position with Black to move and an even countdown cannot come
+   from a FEN, so build it directly).
+5. **Drop tactics suite.** Positions around moves 9-13 with one correct
+   answer that the oracle can prove by exhaustive search to the drop (king
+   escape races, the 12th-move mate that loses, the guard that falls, the
+   stalemate made by the drop, the pawn frozen on rank 7). The engine must
+   solve all of them within a fixed node budget.
+6. **Bench signature.** `bench` searches a fixed position set to a fixed
+   depth and prints the node count. Every commit message states it; a
+   change that should not alter search must keep it identical.
+7. **Plant the bug.** Every new check must be shown to fail on a planted
+   bug before it is trusted. Record which bugs each suite catches.
 
-### 3.1 Board and move generation
+## 5. Engine design (C)
 
-1. `Board` gains `int countdown` (24 at the start, 0 after the drop).
-2. One mask per position: `bmask = countdown ? ~0ULL : INNER`, with
-   `INNER = 0x007E7E7E7E7E7E00`. AND every target set with it: pawn pushes,
-   pawn captures, knight, king and magic slider attacks. The 6x6 board is
-   convex, so a ray between two inner squares never crosses the rim and the
-   magic tables need no change.
-3. Promotion mask per side and phase: rank 8 / rank 1 before the drop,
-   rank 7 / rank 2 (inner files only) after it. After the drop a pawn
-   landing on rank 7 (White) must promote.
-4. Castling only while `countdown > 0`; the drop clears the rights.
-5. `apply_move`: if `countdown > 0`, decrement it; when it hits 0, apply the
-   drop: AND all piece boards with `INNER`, recompute `occ`, clear an e.p.
-   square that lies on the rim, and recompute the Zobrist key, the FI-42
-   material/PST accumulator and the NNUE accumulator from scratch (once per
-   line, so a full refresh is fine).
-6. Legality of the move that triggers the drop is judged on the pre-drop
-   8x8 board (rule 8). Pygin tests legality before applying a move
-   (`legal()`), which is the right order; keep it.
-7. After the drop, a missing king is terminal: that side is mated at this
-   ply; both missing is a draw. Test this BEFORE mate/stalemate (rule 5).
+Copy proven techniques from Pygin's `csearch.c` (magic bitboards, TT design,
+history tables, the search features that passed SPRT there, time management)
+instead of reinventing them. Adapt each to the variant, and re-measure every
+one here: a gain in standard chess is not a gain in Trap Door.
 
-### 3.2 Hashing and repetition
+### 5.1 Board and move generation
 
-- TT key: `key ^= Z_COUNT[countdown]`, 25 random keys (0..24).
-- Repetition (game history and in-search) and FI-29's cuckoo cycle test
-  must use a key without the countdown. Keep a separate `rkey` in `Board`
-  that never sees `Z_COUNT`. Otherwise no repetition is ever found before the
-  drop, and chess.com does declare one.
-- The Python driver passes the game history to the C search. It must send
-  the countdown and the repetition keys, and it must use `trapdoor.Game`
-  (not python-chess) to track the game, because python-chess cannot play
-  this variant (rule 9 alone breaks it).
+- Bitboards, `a1 = 0`, magic or PEXT sliders, legal move generation with
+  check and pin masks, staged generation (TT move, captures by MVV-LVA/SEE,
+  killers, quiets by history).
+- `Board.countdown` (24 at the start, 0 after the drop).
+- One mask: `bmask = countdown ? ~0ULL : INNER`, with
+  `INNER = 0x007E7E7E7E7E7E00`. AND every target set with it. The 6x6 board
+  is convex, so rays between inner squares never cross the rim and the magic
+  tables need no change.
+- Promotion masks per side and phase: rank 8 / rank 1 before the drop,
+  rank 7 / rank 2 (inner files) after it, mandatory.
+- Castling only while `countdown > 0`; the drop clears the rights.
+- Making a move decrements `countdown`; when it reaches 0, apply the drop:
+  AND all piece boards with `INNER`, recompute occupancy, clear an e.p.
+  square on the rim, recompute both keys and refresh the NNUE accumulator
+  from scratch (once per line). Unmake restores a saved copy.
+- Legality of the move that triggers the drop is judged on the 8x8 board
+  before the drop (rule 8).
+- After the drop a missing king is terminal (that side is mated at this ply;
+  both missing is a draw), tested BEFORE mate and stalemate (rule 5).
+- Keys: `Z_COUNT[25]` goes into the TT key only. Repetition (game history,
+  in-search, and any cuckoo upcoming-repetition test) uses a separate key
+  without it.
 
-### 3.3 Search changes (each one its own toggle, measured alone)
+### 5.2 Search
 
-- Null move: a null move also takes a ply off the countdown. Switch it off
-  while `countdown` is 1-4 at first, then measure whether the limit can go
-  lower.
-- Forward pruning (RFP, futility, LMP, razoring) trusts static eval. While
-  the drop is inside the remaining depth, the eval must price doomed pieces
-  (3.4) or pruning cuts the rescue moves. Start with no futility-type
-  pruning when `countdown <= 2`.
-- Qsearch: captures take time too, so a qsearch line can cross the drop and
-  must apply it and the king test like the main search.
-- Move ordering before the drop: a bonus for rescue moves (rim square to
-  inner square) that grows as the countdown shrinks.
-- Time management: spend more around moves 8-13.
+- Iterative deepening, aspiration windows, PVS alpha-beta, quiescence,
+  lockless TT with depth/age replacement, Lazy SMP, mate-distance pruning.
+- Pruning and reductions (each behind a toggle, measured alone): null move,
+  reverse futility, futility, LMP, LMR with history, SEE pruning, ProbCut,
+  internal iterative reductions, singular extensions with multicut,
+  check extensions, improving flag, history / continuation history /
+  capture history / correction history.
+- Drop awareness:
+  - A null move also takes a ply off the countdown. Start with no null move
+    while `countdown` is 1-4; measure whether the limit can go lower.
+  - Forward pruning trusts static eval. While the drop is inside the
+    remaining depth the eval must price doomed pieces (5.3), or pruning cuts
+    the rescue moves. Start with no futility-type pruning at
+    `countdown <= 2`.
+  - Qsearch lines can cross the drop; apply it and the king test there too.
+  - Move ordering before the drop: a bonus for rescue moves (rim square to
+    inner square), growing as the countdown shrinks.
+- UCI: `UCI_Variant` with value `trapdoor`, standard `position fen ... moves
+  ...` (the fullmove number carries the countdown), `go` with clocks, nodes,
+  depth and movetime; `Threads`, `Hash`, `EvalFile`, and one option per
+  search toggle.
+- Time management: more time around moves 8-13, where the drop enters the
+  horizon and mistakes cost whole pieces.
 
-### 3.4 Hand-written evaluation (the bootstrap)
-
-Needed first, because no teacher engine exists for this variant (see 4.3).
+### 5.3 Hand-written evaluation (bootstrap and fallback)
 
 - After the drop: material and piece-square tables for 6x6, passed pawns
   scaled for a two- or three-step promotion, frozen last-rank pawns worth
-  about zero, king safety and mobility re-tuned for the small board.
-- Before the drop: the normal 8x8 eval for pieces that will survive, plus a
-  doomed-material term. Moves left before the drop: side to move
-  `ceil(countdown/2)`, the other side `floor(countdown/2)`. Compute each rim
-  piece's rescue cost (section 1 table, blockers included), spend the moves
-  on the king first and the most valuable pieces after it; what cannot be
-  saved counts as lost, weighted toward full value as the countdown runs out.
+  about zero, king safety and mobility for the small board.
+- Before the drop: the 8x8 eval for pieces that will survive, plus a
+  doomed-material term. Moves left: side to move `ceil(countdown/2)`, the
+  other side `floor(countdown/2)`. Compute each rim piece's rescue cost
+  (blockers included), spend the moves on the king first and the most
+  valuable pieces after it; what cannot be saved counts as lost, weighted
+  toward full value as the countdown runs out.
 - A king on the rim with no time left to escape is a lost game, not a penalty.
-- All weights are Texel-tuned on self-play games (Pygin has the tuner). The
-  starting values are guesses. Do not trust forum claims about piece values
-  (for example "knights beat bishops on 6x6"); let the tuner decide.
+- Texel-tune all weights on self-play games (port Pygin's tuner). Do not
+  trust forum claims about piece values; let the tuner decide.
 
-## 4. NNUE
+## 6. NNUE
 
-### 4.1 Inputs
+### 6.1 Architecture (starting point; every change is measured)
 
-Pygin's KA8T feature set (8 king buckets x 768 piece-squares + T16
-threats, see `NNUE/config.py` and `docs/DESIGN_nnue.md`) works as it is:
-the 6x6 board is a subset of the 64 squares, and rim squares are never
-active after the drop. Add:
+- Inputs per perspective: king buckets x 768 piece-squares (port Pygin's
+  KA8T bucket scheme as the start), plus 25 one-hot countdown features
+  (0 = dropped, 1..24). The countdown changes every ply: one row out, one
+  row in. Without it the net cannot tell a safe rook from a doomed one.
+- A post-drop king-bucket map: the king is always on b2-g7 after the drop,
+  so the 8x8 bucket map leaves half the buckets unused.
+- Feature transformer of width H (start at 256, try 512 once the data
+  supports it) with SCReLU, then output stacks selected by phase: countdown
+  above 8, countdown 1-8, dropped (optionally times a material bucket).
+- Quantized int16 accumulator, int8 tail weights, SIMD inference (NEON on
+  arm64, AVX2 on x86) with a scalar reference path that the SIMD path must
+  match bit for bit (a test). Incremental accumulator updates with a full
+  refresh at the drop and on king-bucket changes.
+- The net file carries a header (format version, feature set, H, output
+  buckets, a hash) that the loader checks.
 
-1. Countdown features: 25 one-hot inputs (0 = dropped, 1..24) added into
-   the accumulator for both perspectives. One row out and one row in per
-   ply. Without them the net cannot tell a safe rook from a doomed one.
-2. A second king-bucket map for the post-drop phase: the king is always on
-   b2-g7 then, so half of the current `QK_MAP` buckets go unused.
+### 6.2 Data
 
-### 4.2 Output
-
-Three output stacks (one 2H->32->32->1 tail each), selected per position:
-countdown above 8, countdown 1-8, dropped. The feature transformer is
-shared. Positions just before the drop behave unlike both other phases,
-which is why the middle stack exists.
-
-### 4.3 Data and training
-
-- No external teacher: Fairy-Stockfish has no known rule for a board that
-  shrinks after a fixed move. Check its `variants.ini` options before you
-  rely on that; if it can express the rules, say so before using it.
-- Bootstrap: the tuned HCE engine plays self-play games from the start
-  position with 4-8 random opening plies. Each position gets a fixed-node
-  search score (as in `NNUE/gen_data.py`) blended with the game result.
-- Iterate: net v1 makes the data for v2, and so on. Every generation must
-  beat both the previous net and the HCE baseline in a match; lower
-  validation loss alone does not count. Self-consistent drift is the known
-  risk of this loop.
+- No teacher engine exists: Fairy-Stockfish has no known rule for a board
+  that shrinks after a fixed move. Check its `variants.ini` options first;
+  if it can express these rules, report that before using it.
+- Datagen in C inside the engine (a `genfens`/`datagen` command): self-play
+  from the start position with 4-8 random opening plies, fixed-node search
+  per move (find the node count where label quality stops improving, as
+  Pygin did: there it was ~25,000), adjudication by the rules only.
+- Records store the position, the countdown, the search score and the game
+  result. A versioned binary format with a magic header.
 - Labels near the drop swing hard. Keep pre-drop positions whose labelling
   search reaches past the drop (`countdown <= depth`), or weight the game
   result more for the others.
-- The data format needs the countdown: store the fullmove number or one
-  extra byte per record in `NNUE/data_format.py`, and bump `DATA_VERSION`.
 
-## 5. Testing and measurement
+### 6.3 Training and the loop
 
-- C port gate: perft and per-ply legal-move sets of the C generator must
-  match `trapdoor.py` on a random-game corpus (at least the 120 seeded games
-  of `test_trapdoor.py`) and the 14 rule positions. Add that comparison as
-  a new check in `selftest.py`, and plant at least one bug to prove the
-  check fails.
-- Toggle off: the standard bench node count is unchanged and `selftest.py`
-  passes.
-- Referee: `match.py` referees with python-chess and cannot play this
-  variant. Add `--variant trapdoor` with `trapdoor.Game` as the referee
-  (it only pushes one move per ply, so its speed is fine). Results must
-  include king falls and both draw types.
-- Openings: a fixed EPD of start-position lines with 2-6 random plies.
-- Instrument: the same SPRT setup as standard chess. One change per run.
+- Trainer in PyTorch under `tools/`, with a float reference forward pass
+  that the quantized C inference must match within a stated tolerance
+  (a test), loss on a blend of search score and WDL result, LR schedule,
+  checkpoints, and a validation split by game, not by position.
+- Iterate: the HCE makes the data for net v1, v1 for v2, and so on. Every
+  net must beat the previous net AND the HCE in an SPRT match before it
+  replaces either. Lower validation loss alone does not count; the
+  self-consistent drift of this loop is the known risk.
 
-## 6. Milestones
+## 7. Measurement
+
+- Referee and match runner in `tools/` (port Pygin's `match.py` and
+  `testing/sprt.py`): the oracle's `Game` is the referee, so no game result
+  can come from engine code. Pentanomial SPRT, paired openings with colours
+  swapped, a fixed opening EPD (start position plus 2-6 random plies) per
+  campaign.
+- Instruments: fixed nodes for search-decision screens, a fixed time control
+  for anything that changes speed, with the worker count tied to the core
+  count (timed runs: half the cores). Never pool runs from different
+  instruments.
+- One change per test. Elo always with its error margin. A test that stopped
+  at an SPRT bound gives a verdict, not an effect size; quote sizes only from
+  fixed-budget runs.
+- Keep an anchor ladder: the HCE version, each released net, and the first
+  working search, so progress stays measurable against fixed points.
+
+## 8. Milestones
 
 | # | Milestone | Gate |
 |---|-----------|------|
-| M0 | Rules + reference move generator | done (`TrapDoor/`) |
-| M1 | C move generation, drop, keys, toggle | parity with `trapdoor.py` (5), bench unchanged with the toggle off, `selftest.py` passes |
-| M2 | Driver + referee + match harness | `match.py --variant trapdoor` plays full games and scores king falls, mates and draws correctly |
-| M3 | Search changes + doomed-material HCE | each toggle measured against the drop-aware but otherwise standard engine |
-| M4 | Texel tune on self-play | tuned HCE beats the hand values |
-| M5 | NNUE v1 from HCE self-play, then iterate | each net beats the previous one and the HCE |
-| M6 | Opening book for the 24-ply race + time management | measured against no book |
+| M0 | Project setup, oracle copied, `make test` runs the oracle suite | oracle suite passes in the new repo |
+| M1 | Board, legal move generation, drop, keys, perft/divide/moves over UCI | gates 4.1-4.3 and 4.6 pass, plus planted-bug proof |
+| M2 | Referee, match runner, SPRT, opening EPD | a full match between two engine builds runs and scores king falls, mates and all draw types correctly |
+| M3 | Search core + drop-aware HCE | drop tactics suite (4.5) solved; beats a random mover and a 1-ply greedy engine by a wide margin |
+| M4 | Full search feature set, each toggle measured | every kept feature has its SPRT verdict in `docs/results.md` |
+| M5 | Texel-tuned HCE | beats the hand values |
+| M6 | NNUE v1, then iterate | each net beats the previous one and the HCE; symmetry and SIMD-vs-scalar tests pass |
+| M7 | Opening book for the 24-ply race, time management, Lazy SMP scaling | each measured against the version without it |
 
-## 7. Working rules
+## 9. Working rules
 
-- Follow the repo's CLAUDE.md and its commit format (the commit-msg hook in
-  `.githooks/` checks it). One logical change per commit.
-- Run `python3 selftest.py` and `python3 TrapDoor/test_trapdoor.py` before
-  every commit.
-- No environment-variable switches. Every new behaviour gets a visible
-  toggle (in-file constant or `setoption`), and the docstrings say whether
-  it is pending, confirmed or rejected.
-- Never start long jobs yourself (match campaigns, self-play generation,
-  training, tuning runs). Hand over the exact command with a measured time
-  estimate, and continue with other work.
-- Elo is always reported with its error margin. A sequential test that
-  stopped at a bound gives a verdict, not an effect size.
+- Follow the owner's global CLAUDE.md (commit format with a `Type:` line
+  and a `Session:` trailer, one logical change per commit, never amend,
+  dates as DD.MM.YYYY, Zurich time).
+- `make test` before every commit; a fresh-eyes review by a subagent for
+  every non-trivial diff.
+- No environment-variable switches: every behaviour has a visible toggle
+  (UCI option or in-file constant), and docs say whether it is pending,
+  confirmed or rejected.
+- Never start long jobs yourself (match campaigns, datagen, training,
+  tuning). Hand over the exact command with a time estimate measured on
+  this machine, and keep working on other items.
+- Anything over ~10 s shows a progress bar with count, rate and ETA.
+- No personal data in the repo: no names, emails or absolute home paths.
 - The engine is for analysis and engine-vs-engine play only. chess.com's
   fair-play rules forbid engine help in rated games and in the Trap Door
   championship, so build no live-game integration.
 
-After each milestone, report: what changed (files and commits), the gate
-results with numbers, anything unverified, and the next milestone's first
-step.
+After each milestone, report: what changed (files, commits), the gate
+results with numbers, what is still unverified, and the first step of the
+next milestone.

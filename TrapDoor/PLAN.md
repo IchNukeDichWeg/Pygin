@@ -3,6 +3,11 @@
 Status 17.12.2026: rules pinned, reference move generator done and tested
 (`trapdoor.py`, `test_trapdoor.py`). No engine work has started yet.
 
+Decision 17.12.2026: the engine is a new standalone project, not a mode
+inside Pygin. `PROMPT.md` is the build prompt for it. Sections 4-7 below
+describe the design in Pygin terms; the same design carries over, with
+Pygin's techniques copied in rather than switched on.
+
 Trap Door Chess is the variant chess.com built with the MrBeast team for
 *Beast Games: World Champions* (episode 2). It went live on chess.com on
 16.12.2026 at `chess.com/variants/trap-door`.
