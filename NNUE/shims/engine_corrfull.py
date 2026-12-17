@@ -7,7 +7,7 @@ White's non-pawn pieces, Black's non-pawn pieces. Each learns the gap
 between what the search proved and the static eval; the correction
 (2*pawn + npw + npb)/4, capped at 100 cp, goes onto the pruning eval in the
 main search (and onto the qsearch stand-pat only with QS_NNUE on, since the
-tables learn the net's gap and the default stand-pat is HCE). Learned at every depth with
+tables learn the net's gap; the default stand-pat was HCE until v69). Learned at every depth with
 Stockfish's rules; wiped once per game.
 
 WHY. Engine survey item 4.5: 18 of 22 engines; Sirius's ablation puts its

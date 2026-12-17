@@ -257,20 +257,20 @@ check("timed search returns in budget", mv2 is not None and dt < 2.0,
 # Skipped (not failed) if csearch.c is absent (pre-phase-3 checkouts).
 CE_LADDER_FEN = "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 3 3"
 CE_LADDER = {
-    1: (94, 111),
-    2: (201, 111),
-    3: (367, 111),
-    4: (1458, 91),
-    5: (2589, 104),
-    6: (6041, 75),
-    7: (14733, 120),
-    8: (30872, 77),
-    9: (54093, 92),
-    10: (138041, 75),
-    11: (228372, 90),
-    12: (354160, 82),
-    13: (464030, 81),
-    14: (723632, 92),
+    1: (86, 89),
+    2: (174, 89),
+    3: (1755, 68),
+    4: (2995, 95),
+    5: (8982, 59),
+    6: (12032, 83),
+    7: (27259, 86),
+    8: (45434, 81),
+    9: (80355, 68),
+    10: (132012, 86),
+    11: (262702, 72),
+    12: (452757, 64),
+    13: (650810, 70),
+    14: (3025858, 51),
 }
 if os.path.exists("csearch.c"):
     try:
@@ -337,7 +337,7 @@ if os.path.exists("csearch.c"):
         except AttributeError:
             pass                       # pre-abi-49 csearch.so
         try:
-            ce._lib.set_qs_nnue(0)     # QS_NNUE: default OFF, same pin
+            ce._lib.set_qs_nnue(1)     # QS_NNUE: ON since v69, pinned
         except AttributeError:
             pass                       # pre-abi-50 csearch.so
         try:
@@ -616,14 +616,15 @@ if os.path.exists("csearch.c"):
         # with no such change in the diff is the regression this exists for.
         # Old Engine/62 (the b05 core) reads 3,294,864 here; v61's core and
         # HEAD both read the pinned value.
-        TT_RETAINED_NODES = 1_908_847
+        TT_RETAINED_NODES = 1_817_876
         # Measured with FI-38 OFF: this pin guards the TT store/replacement
         # path, and since K=50 became the default (2026-09-11) the shipped tree
         # reads 2,840,988 here. Isolating keeps the number the snapshot docs
         # quote and keeps the pin about the TT rule, not the SEE prune.
         # Re-pinned 2,197,716 -> 2,625,805 for v66's E-05 tempo default (+15),
         # which moves every searched tree, and 2,625,805 -> 1,908,847 for the
-        # v68 defaults (SINGULAR_EXT, CONT_HIST, LMR_CHIST, IMPROVING).
+        # v68 defaults (SINGULAR_EXT, CONT_HIST, LMR_CHIST, IMPROVING), and
+        # 1,908,847 -> 1,817,876 for v69's QS_NNUE default.
         ce._lib.set_see_scaled(0)
         ce._lib.set_tt_bits(19)            # 12 MiB: real replacement pressure
         ce._lib.cs_tt_reset()
@@ -647,8 +648,8 @@ if os.path.exists("csearch.c"):
         # K=0 is proven node-exact by every pin above: the ladder, bench and
         # retained-TT all run with it off. This proves the switch ENGAGES --
         # a build whose set_see_scaled is a silent no-op would pass all of
-        # them and screen a null. K=25 kiwipete d12 reads 294,216 here (history
-        # from the checks above carries in; 353,215 on v67, 294,962 before
+        # them and screen a null. K=25 kiwipete d12 reads 356,670 here (history
+        # from the checks above carries in; 294,216 on v68, 353,215 on v67, 294,962 before
         # v66's tempo); in a
         # fresh process it reads 249,734 against 371,398 off (v15 net, 2026-10-14).
         _KIWI = "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1"
@@ -659,9 +660,9 @@ if os.path.exists("csearch.c"):
         ce._lib.set_see_scaled(int(getattr(ce, "SEE_SCALED_K", 0)))
         ce._lib.cs_tt_reset()
         check("FI-38 SEE_SCALED_K engages (K=25 kiwipete d12)",
-              _see_n == 294_216,
-              f"{_see_n:,} nodes" + ("" if _see_n == 294_216 else
-                  " != 294,216 -- the setter did not engage, or the hunk changed"))
+              _see_n == 356_670,
+              f"{_see_n:,} nodes" + ("" if _see_n == 356_670 else
+                  " != 356,670 -- the setter did not engage, or the hunk changed"))
 
         # --- 5b-seeq. FI-38 quiets half: see_quiet oracle + engagement -- #
         # see() returns 0 for every non-capture by design, which is why the
@@ -696,8 +697,8 @@ if os.path.exists("csearch.c"):
         check("FI-38 see_quiet: hand-computed quiet-move SEE (5 cases)",
               not _bad, "all match" if not _bad else
               "; ".join(f"{u} got {g} want {w}" for f, u, w, g in _bad))
-        # Engagement: K2=24 kiwipete d12 reads 378,471 here (389,971 on
-        # v67, 358,492 before v66's tempo); fresh process 331,861
+        # Engagement: K2=24 kiwipete d12 reads 392,135 here (378,471 on
+        # v68, 389,971 on v67, 358,492 before v66's tempo); fresh process 331,861
         # against 371,398 off (v15 net, 2026-10-14).
         ce._lib.set_see_scaled(0)          # isolate: measured with captures off
         ce._lib.set_see_quiet(24)
@@ -708,13 +709,13 @@ if os.path.exists("csearch.c"):
         ce._lib.set_see_scaled(int(getattr(ce, "SEE_SCALED_K", 0)))
         ce._lib.cs_tt_reset()
         check("FI-38 SEE_QUIET_K2 engages (K2=24 kiwipete d12)",
-              _seeq_n == 378_471,
-              f"{_seeq_n:,} nodes" + ("" if _seeq_n == 378_471 else
-                  " != 378,471 -- the setter did not engage, or the hunk changed"))
+              _seeq_n == 392_135,
+              f"{_seeq_n:,} nodes" + ("" if _seeq_n == 392_135 else
+                  " != 392,135 -- the setter did not engage, or the hunk changed"))
 
         # --- 5b-e04. E-04 material-scaled net output: engagement pin ---- #
         # Off is proven node-exact by every pin above. On, kiwipete d12 reads
-        # 560,422 here (487,334 on v67, 464,599 before v66's tempo); fresh process 460,322
+        # 346,518 here (560,422 on v68, 487,334 on v67, 464,599 before v66's tempo); fresh process 460,322
         # against 371,398 off (v15 net, 2026-10-14). The v14-era 439,343 matched the audit's scratch build of
         # the same formula, with startpos, bench and the retained probe.
         ce._lib.set_see_scaled(0)          # isolate: measured with FI-38 off
@@ -725,15 +726,15 @@ if os.path.exists("csearch.c"):
         ce._lib.set_nn_matscale(1 if getattr(ce, "NNUE_MATSCALE", False) else 0)
         ce._lib.set_see_scaled(int(getattr(ce, "SEE_SCALED_K", 0)))
         ce._lib.cs_tt_reset()
-        check("E-04 NNUE_MATSCALE engages (kiwipete d12)", _ms_n == 560_422,
-              f"{_ms_n:,} nodes" + ("" if _ms_n == 560_422 else
-                  " != 560,422 -- the setter did not engage, or the scale changed"))
+        check("E-04 NNUE_MATSCALE engages (kiwipete d12)", _ms_n == 346_518,
+              f"{_ms_n:,} nodes" + ("" if _ms_n == 346_518 else
+                  " != 346,518 -- the setter did not engage, or the scale changed"))
 
         # --- 5b-e05. E-05 NNUE tempo: engagement pin ---------------------- #
         # +15 is the shipped default since v66, so every pin above runs with it
         # on and a set to 15 here would prove nothing. This proves the switch
-        # still turns OFF: tempo 0 kiwipete d12 reads 372,994 in this suite
-        # (520,980 on v67);
+        # still turns OFF: tempo 0 kiwipete d12 reads 298,084 in this suite
+        # (372,994 on v68, 520,980 on v67);
         # in a fresh process 371,398 off against 347,790 on (v15 net, 2026-11-05).
         ce._lib.set_see_scaled(0)          # isolate: measured with FI-38 off
         ce._lib.set_nn_tempo(0)
@@ -743,9 +744,9 @@ if os.path.exists("csearch.c"):
         ce._lib.set_nn_tempo(int(getattr(ce, "NNUE_TEMPO", 0)))
         ce._lib.set_see_scaled(int(getattr(ce, "SEE_SCALED_K", 0)))
         ce._lib.cs_tt_reset()
-        check("E-05 NNUE_TEMPO turns off (tempo 0 kiwipete d12)", _tp_n == 372_994,
-              f"{_tp_n:,} nodes" + ("" if _tp_n == 372_994 else
-                  " != 372,994 -- the setter did not engage, or the term changed"))
+        check("E-05 NNUE_TEMPO turns off (tempo 0 kiwipete d12)", _tp_n == 298_084,
+              f"{_tp_n:,} nodes" + ("" if _tp_n == 298_084 else
+                  " != 298,084 -- the setter did not engage, or the term changed"))
 
         # --- 5c. NPS: 2s timed search, print throughput ------------------ #
         # Catches the two disasters a fixed-depth ladder can't: a slow/
@@ -1492,7 +1493,7 @@ else:
 
 # --- 5i4. Search toggles from the engine survey engage when armed -------- #
 # The shipped default is covered by the ladder pins. Flipped from that default
-# (on for a dormant toggle, off for a v68 default), each toggle must move the
+# (on for a dormant toggle, off for a v68/v69 default), each toggle must move the
 # tree, or its screen would measure nothing: the node total over three
 # positions at depth 10 must differ from the default run. Fresh process per run.
 def _toggle_nodes(attr, val=None):
@@ -1581,9 +1582,11 @@ check("LMR_CHIST on top of CONT_HIST: the tree moves (2 positions, d12)",
 # above could not see it. Re-pin only on a deliberate SINGULAR_EXT change
 # (or a change to the default search, which moves every tree).
 # Since v68 the defaults add CONT_HIST, LMR_CHIST and IMPROVING, so "alone"
-# switches those three off again: the v67 base plus SINGULAR_EXT.
+# switches those three off again: the v67 base plus SINGULAR_EXT. v69 adds
+# QS_NNUE, which goes off too.
 _se1v67 = _toggle_nodes2(["SINGULAR_EXT", "CONT_HIST = False",
-                          "LMR_CHIST = False", "IMPROVING = False"])
+                          "LMR_CHIST = False", "IMPROVING = False",
+                          "QS_NNUE = False"])
 check("SINGULAR_EXT alone: the committed tree (pin 873,213, 2 positions d12)",
       _se1v67 == 873213,
       f"{_se1v67:,} nodes" if _se1v67 is not None else "run failed")
@@ -1690,7 +1693,8 @@ check("NODE_TM: root node share sane, timed search legal and in budget",
 # stop lands like cuci's `go`+`stop` race (stop() inside the go-pending
 # window, so the ID loop breaks before depth 1; a 1e-6 s deadline would NOT
 # reach the rescue: depth 1 is 687 nodes and the clock is polled every 4,096)
-# and must still get the searched c3b5, not legal[0]'s hanging Nxf7. The
+# and must still get a searched move (e2a6 since v69's QS_NNUE; c3b5 before
+# it), not legal[0]'s hanging Nxf7. The
 # mates2000 position whose depth 1 costs >2M nodes (eight promoting pawns)
 # must answer a 0.25 s search in well under 2 s (uncapped: 585 s). Fresh
 # process with a timeout, so a regression fails instead of hanging the suite.
@@ -1715,7 +1719,7 @@ except subprocess.TimeoutExpired:
     _v, _why = None, "timed out after 60 s: the rescue is unbounded"
 check("depth-1 rescue: Kiwipete gets a searched move, a 2M-node depth 1 "
       "stays in budget",
-      bool(_v) and _v[0] == "c3b5" and _v[1] == "0" and _v[2] == "1"
+      bool(_v) and _v[0] == "e2a6" and _v[1] == "0" and _v[2] == "1"
       and float(_v[3]) < 2.0 and _v[4] == "1",
       f"Kiwipete {_v[0]} at depth {_v[4]} (net {_v[1]}), promotion storm "
       f"legal {_v[2]} in {float(_v[3]):.2f} s" if _v else _why)

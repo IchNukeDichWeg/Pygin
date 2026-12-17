@@ -1,5 +1,9 @@
 """NNUE/shims/engine_qsnnue.py -- the net as qsearch's stand-pat, v68 core.
 
+SINCE v69 THIS SHIM EQUALS cengine.py: QS_NNUE is the shipped default
+(+78.05 +/- 7.7 vs v68 over a fixed 3,200 games at 50+0.5, 17.12.2026). Kept
+so the run-3 commands still resolve; it measures nothing new now.
+
 The shipped engine (cengine defaults: v15 net, SINGULAR_EXT, CONT_HIST,
 LMR_CHIST, IMPROVING), with QS_NNUE = True. One variable. Built on v67; it
 subclasses cengine, so it follows the shipped engine.
@@ -29,4 +33,4 @@ import cengine
 
 
 class Engine(cengine.Engine):
-    QS_NNUE = True            # the one variable (shipped: False)
+    QS_NNUE = True            # the one variable (shipped: True since v69)

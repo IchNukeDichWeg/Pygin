@@ -4569,7 +4569,8 @@ static inline int qs_sharpen_stand(int stand, int qs_sh_flag, int qs_sh_val)
     return stand;
 }
 
-/* QS_NNUE (10.12.2026, PENDING screen vs v67): the net as qsearch's
+/* QS_NNUE (10.12.2026; cengine arms it by default since v69, +78.05 +/- 7.7
+ * vs v68 over a fixed 3,200 games at 50+0.5): the net as qsearch's
  * stand-pat. Since FI-15 qsearch stood pat on the HCE: the net only shaped
  * negamax's pruning and the leaves were scored by a different eval. Armed,
  * qsearch's child sites record the accumulator delta (nn_push is a 16-byte

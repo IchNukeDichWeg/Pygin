@@ -9,7 +9,11 @@ transposition table, pruning, quiescence and the full static eval
 positions). Born as phase-3 step 6 of the C-core plan; the shipped engine
 since Old Engine/31.
 
-ITS DEFAULTS ARE v68 (2026-12-15, frozen as Old Engine/68): v67 plus four
+ITS DEFAULTS ARE v69 (2026-12-17, frozen as Old Engine/69): v68 plus
+QS_NNUE on by default -- the net is qsearch's stand-pat too, so the leaves
+and the pruning above them read one eval: +78.05 +/- 7.7 over v68 on a fixed
+3,200 games at 50+0.5. Bench signature 862,766 (v68: 718,610).
+v68 (2026-12-15) was: v67 plus four
 search changes on by default -- SINGULAR_EXT (singular extensions with
 multicut and negative extension), CONT_HIST (continuation history in move
 ordering), LMR_CHIST (history-driven LMR) and IMPROVING (the improving flag,
@@ -1446,7 +1450,7 @@ class Engine:
     # and Black non-pawn tables per side to move, correction (2*pawn + npw +
     # npb)/4 capped at 100 cp, applied to the pruning eval in negamax (and to
     # the qsearch stand-pat only with QS_NNUE on: the tables learn the net's
-    # gap, the default stand-pat is HCE); learned at every depth with Stockfish's rules
+    # gap; before v69 the default stand-pat was HCE); learned at every depth with Stockfish's rules
     # (not in check, quiet best move, bound agrees with the gap). Wiped once
     # per game. Independent of CORR_HIST (FI-109, pawn-only, prune_eval
     # only), which stays off. 18 of 22 surveyed engines. False = v67
@@ -1775,7 +1779,7 @@ class Engine:
     # False = v67 node-exact (bench 593,598).
     PAWN_HIST = False
 
-    # QS_NNUE (10.12.2026, PENDING screen vs v67): the net becomes qsearch's
+    # QS_NNUE (10.12.2026; ON since v69): the net becomes qsearch's
     # stand-pat too. Since FI-15 the net scored only negamax's static eval and
     # qsearch stood pat on the HCE, so leaf values came from a different eval
     # than the pruning above them. Armed, qsearch's child sites record the
@@ -1783,8 +1787,12 @@ class Engine:
     # cache then holds one scale at every depth. Costs a forward pass per
     # evaluated qsearch node, so the screen is timed. The FI-106 lazy bound
     # is not applied in qsearch yet (a later, separate toggle).
-    # False = v67 node-exact (bench 593,598).
-    QS_NNUE = False
+    # Box run 3 (17.12.2026, v68 core): screen ACCEPT H1 +67.48 +/- 8.4 at
+    # 10+0.1 (3,008 games, stopped early), then a fixed 3,200 games at
+    # 50+0.5: +78.05 +/- 7.7. The score scale holds: over 399 game
+    # positions at depth 9, on vs off regresses with slope 1.015, so the
+    # WDL model needs no refit. False = v68 node-exact (bench 718,610).
+    QS_NNUE = True               # v69 default (+78.05 +/- 7.7 vs v68)
 
     # CAPT_HIST (10.12.2026, PENDING screen vs v67; engine survey item 4.4,
     # the old FI-05 idea, never built before): capture history. A table keyed
@@ -1866,7 +1874,8 @@ class Engine:
 
     # FI-15 NNUE (Phases 1-5 BUILT-DORMANT 2026-07-18): hybrid NN eval --
     # nn_eval replaces the HCE as negamax's static eval, qsearch stand-pat
-    # stays HCE (the old MLP project's -203/-273 lesson), the FI-03 TT eval
+    # stays HCE (the old MLP project's -203/-273 lesson; since v69 QS_NNUE
+    # moves the stand-pat to the net too, see there), the FI-03 TT eval
     # cache is depth-gated per F49-B02 so the two scales never cross.
     # Architecture: KA8T king-bucketed features + T16 threat vector,
     # 6144->2x256->528->32->32->1 quantized int16/int8 (DESIGN_nnue.md

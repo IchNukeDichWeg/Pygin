@@ -8,14 +8,14 @@ frozen in **docs/DESIGN_nnue.md -> "Phase 1 spec (FROZEN)"**: KA8T features
 plus T16 threat encoding (16 int8 aggregate scalars from one attack-union
 pass), `.nnue` format v1, `.pygdata` training data format v1.
 
-## Current state (16.12.2026, v68)
+## Current state (17.12.2026, v69)
 
 | | |
 |---|---|
 | Net | `nnue_v15_4f85b4f247cd.nnue`, shipped since v65 (14.10.2026) |
 | Armed | `USE_NNUE = True` since v58 (04.08.2026) |
 | Shape | `(6144 -> 256)x2 + T16 -> 16 -> 32 -> 1`, int16/int8, QA=127, QB=64 (`train.py --hidden` takes H up to 512) |
-| Where it scores | negamax static eval; qsearch stand-pat stays on the hand-written eval |
+| Where it scores | negamax static eval and, since v69 (`QS_NNUE`), the qsearch stand-pat |
 | Lazy evaluation | `LAZY_NNUE = True` since v59 |
 | Tempo | `NNUE_TEMPO = 15` since v66 |
 | SIMD | NEON+dotprod or AVX2; a scalar build plays the hand-written eval (`NNUE_REQUIRE_SIMD`) |
@@ -24,8 +24,8 @@ pass), `.nnue` format v1, `.pygdata` training data format v1.
 Turning `USE_NNUE` off plays the hand-written eval only, which is the A/B
 control. The bench signature changes with every ship and every eval change,
 so check an NNUE-side change by running `bench` before and after it (it must
-not move), never against a number copied from a doc. For reference, v68
-benches 718,610.
+not move), never against a number copied from a doc. For reference, v69
+benches 862,766.
 
 ## What the net has been worth
 
@@ -37,6 +37,7 @@ benches 718,610.
 | v64 | `nnue_v14` | +78.82 ±8.3 | SPRT, stopped early, 3,004 games |
 | v65 | `nnue_v15` | **+61.91 ±4.3** | fixed 9,976 games, x86 50+0.5 |
 | v66 | `NNUE_TEMPO` +15 | **+25.62 ±4.2** | fixed 10,000 games, x86 50+0.5 |
+| v69 | `QS_NNUE`: the net is the qsearch stand-pat too | **+78.05 ±7.7** | fixed 3,200 games, x86 50+0.5 |
 
 A run that stopped at an SPRT bound gives a verdict, not a size: it stops on
 a favourable swing, so its Elo reads high. Only the fixed-budget rows are
@@ -48,7 +49,6 @@ Tried and not shipped:
 |---|---|
 | H=512 (wider accumulator) | REJECTED 25.11.2026, -33.92 ±8.1: worse validation loss and -12.4% NPS |
 | `NNUE_MATSCALE` (E-04, output scaled by material) | REJECTED 11.09.2026, -10.64 ±6.3 |
-| `QS_NNUE` (the net as qsearch stand-pat) | built 10.12.2026 (`89e4fa6`), screen still owed |
 
 ## x86 vs arm64 (FI-110, 31.07.2026)
 
