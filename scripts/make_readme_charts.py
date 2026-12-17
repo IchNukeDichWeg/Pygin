@@ -159,7 +159,7 @@ SVG_OPEN = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" '
             f'font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">')
 
 
-def _chart(title, unit, xs, ys, colour, fmt, y0=None, ymax=None):
+def _chart(title, unit, xs, ys, colour, fmt, y0=None, ymax=None, mark=None):
     y0 = min(ys) if y0 is None else y0
     ymax = max(ys) if ymax is None else ymax
     pad = (ymax - y0) * 0.08 or 1
@@ -197,6 +197,21 @@ def _chart(title, unit, xs, ys, colour, fmt, y0=None, ymax=None):
     s.append(f'<polyline points="{" ".join(f"{x:.1f},{y:.1f}" for x,y in pts)}" '
              f'fill="none" stroke="{colour}" stroke-width="2.5" '
              f'stroke-linejoin="round"/>')
+    # mark = (version, caption): a dashed line where that version starts and
+    # the running total of the version before it (owner ask 17.12.2026: show
+    # where the net came in and what the hand-written era had banked).
+    if mark:
+        mv, cap = mark
+        mx = px(mv)
+        s.append(f'<line x1="{mx:.1f}" y1="{MT:.1f}" x2="{mx:.1f}" y2="{py(lo):.1f}" '
+                 f'stroke="{AXIS}" stroke-dasharray="4 4"/>')
+        s.append(f'<text x="{mx+6:.1f}" y="{MT+12:.1f}" fill="{AXIS}" font-size="12" '
+                 f'font-weight="700">{cap}</text>')
+        bx, by = pts[xs.index(mv - 1)]
+        s.append(f'<circle cx="{bx:.1f}" cy="{by:.1f}" r="3.5" fill="{colour}"/>')
+        s.append(f'<text x="{bx-8:.1f}" y="{by-10:.1f}" fill="{colour}" font-size="12" '
+                 f'font-weight="700" text-anchor="end">{fmt(ys[xs.index(mv - 1)])} '
+                 f'before the net</text>')
     # end dot + value
     ex, ey = pts[-1]
     s.append(f'<circle cx="{ex:.1f}" cy="{ey:.1f}" r="4" fill="{colour}"/>')
@@ -373,7 +388,7 @@ def main():
 
     open("docs/elo_progression.svg", "w").write(_chart(
         "Cumulative A/B Elo", "vs v31 baseline", vs, cum, "#3fb950",
-        lambda y: f"+{y:.0f}", y0=0))     # ymax from the data: a fixed 380
+        lambda y: f"+{y:.0f}", y0=0, mark=(58, "NNUE from v58")))     # ymax from the data: a fixed 380
                                           # put v68's +574 above the canvas
     open("docs/speed_progression.svg", "w").write(_chart(
         "Single-thread speed", "x v31", vs_nps, mult, "#58a6ff",

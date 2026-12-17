@@ -29,7 +29,7 @@ representation, move generation and legality.
 
 <table>
 <tr>
-<td><img src="docs/elo_progression.svg?v=69" width="100%" alt="Cumulative A/B Elo across the C era, v31=0 climbing to +652 at v69"/></td>
+<td><img src="docs/elo_progression.svg?v=69b" width="100%" alt="Cumulative A/B Elo across the C era, v31=0 climbing to +305 at v57, the last version before the NNUE net, and +652 at v69"/></td>
 <td><img src="docs/speed_progression.svg?v=68" width="100%" alt="Single-thread speed as a multiple of v31, peaking at 1.48x and ending at 1.16x"/></td>
 </tr>
 </table>
