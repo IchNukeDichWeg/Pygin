@@ -23,3 +23,9 @@ ladder-v68-weiss14@1h: cengine.py opponents/anchor_weiss14.py 240 0 --tc 120+1 -
 ladder-v68-ethereal1275@1h: cengine.py opponents/anchor_ethereal1275.py 240 0 --tc 120+1 --workers HALF --seed 62
 qsnnue-screen@1.5h: NNUE/shims/engine_qsnnue.py cengine.py 5000 0 --workers HALF --tc 10+0.1 --seed 67 --sprt --sprt-min-pairs 1500
 ladder-v68-weiss20@1h: cengine.py opponents/anchor_weiss20.py 240 0 --tc 120+1 --workers HALF --seed 62
+# Added 17.12 12:20 CET after the QS_NNUE screen passed (+67.48 +/- 8.4,
+# bound-stopped). A FIXED budget that fits before the 15:45 deadline:
+# 1,600 openings = 3,200 games at 50+0.5 on openings 5000-6599, no SPRT
+# (~117 s per game at 48 workers, from run 2's confirms: ~2.2 h). Smaller
+# than the usual 10,000, so its error bar is wider (about +/- 8).
+qsnnue-confirm@2.25h: NNUE/shims/engine_qsnnue.py cengine.py 1600 5000 --workers HALF --tc 50+0.5 --seed 67
