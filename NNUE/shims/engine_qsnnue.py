@@ -1,7 +1,8 @@
-"""NNUE/shims/engine_qsnnue.py -- the net as qsearch's stand-pat, v67 core.
+"""NNUE/shims/engine_qsnnue.py -- the net as qsearch's stand-pat, v68 core.
 
-v67 exactly (cengine defaults, v15 net), with QS_NNUE = True. One variable:
-CONT_HIST and PAWN_HIST stay off.
+The shipped engine (cengine defaults: v15 net, SINGULAR_EXT, CONT_HIST,
+LMR_CHIST, IMPROVING), with QS_NNUE = True. One variable. Built on v67; it
+subclasses cengine, so it follows the shipped engine.
 
 WHAT IT DOES. Since FI-15 the net has been negamax's static eval only;
 qsearch stood pat on the hand-written eval, so the leaves were scored by a
@@ -10,7 +11,7 @@ record the lazy accumulator delta and the stand-pat comes from nn_eval. The
 FI-03 eval cache then holds one scale at every depth. The FI-106 lazy bound
 is not used in qsearch yet; that is a later, separate toggle.
 
-The tree moves a lot: bench 593,598 -> 856,170 nodes (+44%) at about the
+Measured on the v67 core: the tree moves a lot, bench 593,598 -> 856,170 nodes (+44%) at about the
 same bench NPS; startpos d10/d12 54,954 / 310,489 -> 214,512 / 517,346.
 Fixed-depth nodes are not Elo, so games decide.
 
@@ -28,4 +29,4 @@ import cengine
 
 
 class Engine(cengine.Engine):
-    QS_NNUE = True            # the one variable (v67: False)
+    QS_NNUE = True            # the one variable (shipped: False)
