@@ -9,7 +9,7 @@ calls out to another engine at runtime.<br/>
 [`python-chess`](https://pypi.org/project/chess/) is used *only* for board
 representation, move generation and legality.
 
-![Strength](https://img.shields.io/badge/placement-~3164_CCRL_Blitz-58a6ff)
+![Strength](https://img.shields.io/badge/placement-~3258_CCRL_Blitz-58a6ff)
 ![Speed](https://img.shields.io/badge/speed-6.7M_nps-58a6ff)
 ![Versions](https://img.shields.io/badge/versions-68-8b949e)
 ![C--era_gains](https://img.shields.io/badge/C--era_gains-%2B574_Elo-f0883e)
@@ -21,7 +21,7 @@ representation, move generation and legality.
 ### At a glance
 
 <table>
-<tr><td><b>~3164</b></td><td>CCRL Blitz placement of v64, &plusmn;15</td><td><b>5.98M nps</b></td><td>v68; the net costs ~28% of it</td></tr>
+<tr><td><b>~3258</b></td><td>CCRL Blitz placement of v68, &plusmn;11</td><td><b>5.98M nps</b></td><td>v68; the net costs ~28% of it</td></tr>
 <tr><td><b>~+574 Elo</b></td><td>A/B-confirmed, v31&rarr;v68</td><td><b>~19 ply</b></td><td>from startpos in 5 s</td></tr>
 <tr><td><b>+90.45 Elo</b></td><td>v67&rarr;v68, the largest C-era step</td><td><b>1.16&times;</b></td><td>v68 single-thread vs v31</td></tr>
 <tr><td><b>+93.87 Elo</b></td><td>v58&rarr;v64, measured directly</td><td><b>1 dependency</b></td><td><code>python-chess</code> only</td></tr>
@@ -60,35 +60,27 @@ in `NNUE/nets/`.
 
 ### Measured strength
 
-**~3164 ±15 on the CCRL Blitz scale**, from 960 games at 2'+1" on 2026-09-17
-with **v64** against two opponents rated on that list (v65 to v68 are not
-placed yet).
+**~3258 ±11 on the CCRL Blitz scale**, from 1,440 games at 2'+1" on
+17.12.2026 with **v68** against three opponents rated on that list (list of
+12.12.2026), 480 games each, on a 96-thread server with 48 games at a time:
 
 | Opponent | Games | Score | Result | Places us at |
 |---|---|---|---|---|
-| rated 2986 | 480 | 73.54% (274W/158D/48L) | **+177.59 ±24.3** | 3163.59 |
-| rated 3254 | 480 | 37.29% (68W/222D/190L) | **-90.29 ±18.7** | 3163.71 |
+| rated 3255 | 480 | 51.15% (125W/241D/114L) | **+7.96 ±19.1** | 3263 |
+| rated 3319 | 480 | 41.35% (91W/215D/174L) | **-60.69 ±19.3** | 3258 |
+| rated 3425 | 480 | 26.98% (31W/197D/252L) | **-172.97 ±20.5** | 3252 |
 
-With no early stop, the two placements, from opponents 268 points apart,
-agree to **0.12 Elo**. This is a **placement on that
-list's scale under our conditions, not a rating from it** (our openings, our
-machine, opponents built from source); reproduce with `scripts/rating_ladder.py`.
+With no early stop, the three placements, from opponents 170 points apart,
+fall within 11 Elo of each other; pooled by inverse variance they give 3258.
+The ±11 is the match error only; the opponents' own ratings carry ±7 to ±16
+on the list. This is a **placement on that list's scale under our
+conditions, not a rating from it** (our openings, our machine, opponents
+built from source); reproduce with `scripts/rating_ladder.py`. The top
+opponent ran a build without AVX2 on this machine, which may make it a
+little weaker than the build the list rated; that cost is not measured.
 
-**The last hand-crafted-eval release, v57, places at ~2928 ±19** on the same
-scale. It played the same two opponents on 12.12.2026, 480 games each at
-2'+1", on a 112-thread server with 56 games at a time:
-
-| Opponent | Games | Score | Result | Places v57 at |
-|---|---|---|---|---|
-| rated 2986 | 480 | 41.77% (113W/175D/192L) | **-57.71 ±23.7** | 2928.3 |
-| rated 3254 | 480 | 13.33% (12W/104D/364L) | **-325.17 ±30.2** | 2928.8 |
-
-The 3254 opponent is 325 points above v57, which makes that row the weaker
-estimate. The two rows agree within a point. The v64 run used a different
-machine and ran fewer games at a time, so the two placements should not be
-compared directly. The next release will be placed on the same kind of
-server to give the gap from v57. Head to head, v57 scored -263.42 ±19.2
-against v67 over 1,000 games at 50+0.5.
+v64 placed at ~3164 ±15 in September, on a Mac with 7 games at a time, so
+the two numbers come from different machines and are not a clean gap.
 
 The old ~2868 Elo was retracted 2026-09-05: the run's Elo cap never reached the
 engine subprocess (T-14), and everything before 2026-08-13 came from a harness
