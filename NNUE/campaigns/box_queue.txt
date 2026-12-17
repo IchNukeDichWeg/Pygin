@@ -18,7 +18,7 @@
 #   screen   timed 10+0.1, workers cores/2, SPRT [0,4] normalized, min
 #            1,500 pairs, seed 67, openings 0-4999. QS_NNUE adds a forward
 #            pass per qsearch node, so its screen is timed, not --nodes.
-bench: 718610
+bench: 862766
 ladder-v68-weiss14@1h: cengine.py opponents/anchor_weiss14.py 240 0 --tc 120+1 --workers HALF --seed 62
 ladder-v68-ethereal1275@1h: cengine.py opponents/anchor_ethereal1275.py 240 0 --tc 120+1 --workers HALF --seed 62
 qsnnue-screen@1.5h: NNUE/shims/engine_qsnnue.py cengine.py 5000 0 --workers HALF --tc 10+0.1 --seed 67 --sprt --sprt-min-pairs 1500
