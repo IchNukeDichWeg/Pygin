@@ -73,7 +73,7 @@ guesses for Pygin, informed by the other engines' numbers in each section.
 
 | Rank | Idea | Engines that do it | Expected Elo (guess) | Build | Box | Screen instrument |
 |---|---|---|---|---|---|---|
-| 1 | [Screen QS_NNUE](#41-screen-qs_nnue-the-net-at-qsearch-leaves) | 18 of 18 NNUE engines | +5 to +30, could be negative | done | 1 screen | timed 10+0.1 |
+| 1 | [Screen QS_NNUE](#41-screen-qs_nnue-the-net-at-qsearch-leaves) | 18 of 18 NNUE engines | +5 to +30, could be negative (measured +78.05 ±7.7, shipped in v69) | done | 1 screen | timed 10+0.1 |
 | 2 | [Confirm CONT_HIST](#42-confirm-cont_hist) | 20 of 22 | +3 to +10 (screen passed) | done | 1 confirm | timed 50+0.5 |
 | 3 | [Node-fraction time management](#43-node-fraction-time-management) | 20 of 22 | +5 to +12 | 2 to 4 h | 1 screen | timed |
 | 4 | [Capture history](#44-capture-history) | 20 of 22 | +5 to +15 | 4 to 8 h | 1 screen | `--nodes 1.75M` |
@@ -263,6 +263,10 @@ accumulator stack, so the most common nodes pay nothing for the net
 The result is that leaves are scored by one eval and the pruning above them by
 another. QS_NNUE is built (commit 89e4fa6), off by default, and its screen is
 pending.
+
+**Result (17.12.2026).** Screen ACCEPT H1 at +67.48 ±8.4 (10+0.1, stopped
+early), then +78.05 ±7.7 over a fixed 3,200 games at 50+0.5 against v68. On
+by default since v69. The guess above was too low.
 
 **Tried before.** Not screened.
 
