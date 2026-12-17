@@ -26,23 +26,24 @@ worth in Pygin. Where a number below is my own guess, it says so.
 
 ## 1. The short version
 
-Pygin's own placement is about 3164 ±15 on the CCRL Blitz scale, measured for
-v64 in 960 games against anchors at 2'+1" (see the README). This is a
-self-measured placement, not a CCRL listing. v65 to v67 have gained about +120
-in self-play since then, and self-play gains usually shrink against other
-engines, so the real number today is probably somewhere between 3164 and 3290.
+Pygin's own placement is about 3258 ±11 on the CCRL Blitz scale, measured for
+v68 on 17.12.2026 in 1,440 games against three anchors at 2'+1" (see the
+README). This is a self-measured, single-thread placement, not a CCRL
+listing. v64 had placed at about 3164 ±15 in September, on another machine.
 
-The search is where most of the gap is. Four engines with **no net at all**
-are rated above that. Sirius, Stash and Simbelmyne are single-CPU entries on
-the Blitz list; Weiss 2.0 is an 8-CPU entry there:
+The search is where most of the gap is. Three of these four engines with **no
+net at all** are rated above that. The ratings below are the single-CPU
+entries on the lists of 12.12.2026, the same conditions as our placement.
+An earlier version of this table mixed in multi-CPU entries (Weiss 2.0 at
+3425 on 8 CPUs, and the 4-CPU 40/15 rows for Sirius, Weiss and Stash):
 
 | Engine | Eval | CCRL Blitz | CCRL 40/15 |
 |---|---|---|---|
-| Sirius 9.0 | hand-crafted | 3529 | 3486 |
-| Weiss 2.0 | hand-crafted | 3425 | 3380 |
-| Stash 37.0 | hand-crafted | 3417 | 3436 |
-| Simbelmyne 1.10.0 | hand-crafted | 3239 | 3192 |
-| Pygin v64 (self-measured placement) | NNUE, 3.2 MB | ~3164 ±15 | n/a |
+| Sirius 9.0 | hand-crafted | 3530 | 3442 |
+| Stash 37.0 | hand-crafted | 3419 | 3372 |
+| Weiss 2.0 | hand-crafted | 3319 | 3263 |
+| Simbelmyne 1.10.0 | hand-crafted | 3237 | 3192 |
+| Pygin v68 (self-measured placement) | NNUE, 3.2 MB | ~3258 ±11 | n/a |
 
 And at the other end, two engines with nets far smaller than the current
 state of the art:
@@ -120,7 +121,7 @@ than the rated build, the matrix marks the cells that differ.
 | [Frozenight](https://github.com/MinusKelvin/frozenight) | 6.0.0 | 3361 (1) | 3336 (4) | Rust | tag `1b89891` | 768 -> 384, SCReLU, 16 out | ~0.6 | net in qsearch, tiny search |
 | [Svart](https://github.com/1337crisis/svart) | 6.0.0 | 3255 (1) | 3239 (1) | Rust | tag `f7fd183` | 768 -> 512, CReLU | 0.8 | no SE, no corrhist |
 | [Simbelmyne](https://github.com/sroelants/simbelmyne) | 1.10.0 | 3239 (1) | 3192 (1) | Rust | tag `025efdb` | none (hand-crafted) | n/a | every search PR has an Elo number |
-| **Pygin** | v64 placement | ~3164 | n/a | Python + C | `89e4fa6` | 8 kb x 768 + 16 threat scalars -> 256, 32-32-1, 1 out | 3.2 | see the matrix |
+| **Pygin** | v68 placement | ~3258 | n/a | Python + C | `89e4fa6` | 8 kb x 768 + 16 threat scalars -> 256, 16-32-1, 1 out | 3.2 | see the matrix |
 
 "kb" is king buckets. "out" is output buckets. Sizes are MB; "~" means
 inferred from the net's struct, not stated. Full commit hashes are in
@@ -128,8 +129,8 @@ inferred from the net's struct, not stated. Full commit hashes are in
 
 Weiss and Stash need a caveat. The rated Weiss 2.0 is from 2021 and has no
 correction history, no pawn history and no node-fraction time management;
-those were all added after. So Weiss 2.0 reached 3425 with a 2021 search and a
-hand-crafted eval. Stash 37.0 already had pawn and non-pawn correction history.
+those were all added after. So Weiss 2.0 reached 3319 single-thread (3425 on 8 CPUs)
+with a 2021 search and a hand-crafted eval. Stash 37.0 already had pawn and non-pawn correction history.
 
 ## 3. Feature matrix
 
