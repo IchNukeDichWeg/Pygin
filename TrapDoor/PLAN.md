@@ -89,7 +89,7 @@ plays for `nnue.c`.
 | python-chess oracle (second implementation): perft divide d3/d4 from 8 positions at move 11-12, d3 from 4 single-castling-right positions | identical |
 | 120 random games (400 with `--full`), legal-move sets and status compared every ply | 0 differences; all reach the drop, 23 survive it with a median of 137 plies on 6x6 |
 | The 14 chess.com rule cases from section 1 | all pass |
-| Planted bugs: promotion left on rank 8, knights allowed onto dropped squares, drop applied before the 12th-move legality test | each one fails the suite |
+| Eight planted bugs (listed in the `test_trapdoor.py` docstring) | each one fails the suite |
 
 Two state details decide most of the engine design:
 
