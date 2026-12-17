@@ -28,8 +28,11 @@ DATA = {
     55: (9.66, 7.46), 56: (11.44, 7.61), 57: (0.00, 7.64), 58: (19.11, 5.72),
     59: (13.84, 6.25), 60: (0.00, 6.19), 61: (15.89, 6.23), 62: (0.00, 6.23),
     63: (0.00, 6.23), 64: (5.94, 5.57), 65: (61.91, 5.97), 66: (51.94, 6.34),
-    67: (9.17, 6.35), 68: (90.45, 5.98),
+    67: (9.17, 6.35), 68: (90.45, 5.98), 69: (78.05, None),
 }
+# NPS None = not swept yet: the version joins the Elo chart and is left off the
+# speed chart until the next whole-column sweep (v69: the Mac was at load ~24
+# on 17.12.2026, so a sweep then would have measured the other work).
 
 # EVERY NPS FIGURE ABOVE IS FROM ONE MACHINE and one instrument:
 # nps_history_bench.py's trimmed mean across 10 positions, 3 runs x 4s,
@@ -365,13 +368,15 @@ def main():
         running += DATA[v][0]
         cum.append(running)
     base = DATA[vs[0]][1]
-    mult = [DATA[v][1] / base for v in vs]
+    vs_nps = [v for v in vs if DATA[v][1] is not None]
+    mult = [DATA[v][1] / base for v in vs_nps]
 
     open("docs/elo_progression.svg", "w").write(_chart(
         "Cumulative A/B Elo", "vs v31 baseline", vs, cum, "#3fb950",
-        lambda y: f"+{y:.0f}", y0=0, ymax=380))
+        lambda y: f"+{y:.0f}", y0=0))     # ymax from the data: a fixed 380
+                                          # put v68's +574 above the canvas
     open("docs/speed_progression.svg", "w").write(_chart(
-        "Single-thread speed", "x v31", vs, mult, "#58a6ff",
+        "Single-thread speed", "x v31", vs_nps, mult, "#58a6ff",
         lambda y: f"{y:.2f}x", y0=0.9, ymax=1.55))
     open("docs/mate_progression.svg", "w").write(_dual_line(
         "Mate-finding on mates2000.epd", "2,000 problems @ 0.25s each",
