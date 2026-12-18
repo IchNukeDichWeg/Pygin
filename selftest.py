@@ -1590,6 +1590,13 @@ check("CORR_FULL = 2 (damped): its own tree, not off and not mode 1",
       f"mode 2 {_cf2:,} vs mode 1 {_cf1:,} vs off {_tg_off:,} nodes"
       if None not in (_cf2, _cf1, _tg_off) else "run failed")
 
+# CHECK_EXT_BUDGET 0 (the run-4 checkext0 arm) must reach the C side.
+_ce0 = _toggle_nodes("CHECK_EXT_BUDGET", "0")
+check("CHECK_EXT_BUDGET = 0 (no check extension): the tree moves (3 positions, d10)",
+      None not in (_ce0, _tg_off) and _ce0 != _tg_off,
+      f"budget 0 {_ce0:,} vs default {_tg_off:,} nodes"
+      if None not in (_ce0, _tg_off) else "run failed")
+
 # TT_WAYS is an int (1 = v69 direct-mapped, 2 = pairs): 2 must move the tree.
 _tw2 = _toggle_nodes("TT_WAYS", "2")
 check("TT_WAYS = 2 (2-way buckets): the tree moves (3 positions, d10)",
