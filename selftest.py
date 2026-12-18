@@ -1455,9 +1455,10 @@ for _attr in ("CONT_HIST", "PAWN_HIST", "CAPT_HIST"):
 # leaves a sibling's state in the slot and shows up as a mismatch. The node
 # count must move when armed (the stand-pat really changed) and the
 # qsearch-eval counter must stay 0 when off. Fresh process per mode.
-def _qs_nnue_run(on):
+def _qs_nnue_run(on, extra=""):
     code = ("import sys, ctypes; sys.path.insert(0, '.'); import chess, cengine\n"
             f"cengine.Engine.QS_NNUE = {on}\n"
+            + extra +
             "e = cengine.Engine(); lib = e._lib\n"
             "P = ctypes.POINTER(ctypes.c_uint64)\n"
             "lib.nnue_verify_stats.argtypes = [P, P]\n"
@@ -1490,6 +1491,16 @@ else:
           f"on: {_qon[2]:,} qsearch evals, {_qon[3]} slot mismatches, "
           f"{_qon[4]:,} pushes, {_qon[5]} push mismatches, {_qon[1]:,} nodes;"
           f" off: {_qoff[1]:,} nodes" if _qon and _qoff else "run failed")
+    # QS_LAZY_NNUE skips nn_eval at some qsearch nodes; their children still
+    # push deltas onto a slot that was never computed, so the lazy
+    # accumulator chain must stay exact, and the tree must move.
+    _qlz = _qs_nnue_run(True, "cengine.Engine.QS_LAZY_NNUE = True\n")
+    check("QS_LAZY_NNUE on: qsearch accumulators still exact, tree moves",
+          bool(_qlz and _qon) and _qlz[2] > 0 and _qlz[3] == 0
+          and _qlz[5] == 0 and _qlz[1] != _qon[1],
+          f"{_qlz[2]:,} qsearch evals, {_qlz[3]} slot mismatches, "
+          f"{_qlz[5]} push mismatches, {_qlz[1]:,} nodes vs {_qon[1]:,} "
+          "without the lazy bound" if _qlz and _qon else "run failed")
 
 # --- 5i4. Search toggles from the engine survey engage when armed -------- #
 # The shipped default is covered by the ladder pins. Flipped from that default
@@ -1520,7 +1531,7 @@ def _toggle_nodes(attr, val=None):
 _tg_off = _toggle_nodes(None)
 for _attr in ("RFP_BLEND", "FH_BLEND", "NMP_CUT", "HINDSIGHT",
               "HIST_KEEP_ALL", "SINGULAR_EXT", "CORR_FULL",     # 2nd and 3rd search start warm
-              "IMPROVING", "PRIOR_CM", "CONT_HIST"):
+              "IMPROVING", "PRIOR_CM", "CONT_HIST", "QS_LAZY_NNUE"):
     _tg_on = _toggle_nodes(_attr)
     check(f"{_attr} flipped from its default: the tree moves (3 positions, d10)",
           _tg_off is not None and _tg_on is not None and _tg_on != _tg_off,

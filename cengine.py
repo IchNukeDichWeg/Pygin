@@ -1795,6 +1795,18 @@ class Engine:
     # WDL model needs no refit. False = v68 node-exact (bench 718,610).
     QS_NNUE = True               # v69 default (+78.05 +/- 7.7 vs v68)
 
+    # QS_LAZY_NNUE (18.12.2026, PENDING screen vs v69): FI-106's lazy bound
+    # at the qsearch stand-pat. v69 made every evaluated qsearch node pay a
+    # forward pass; when the free incremental eval (material + PST + tempo)
+    # is already QS_LAZY_MARGIN past beta or below alpha, the net is skipped
+    # and that value stands pat. Never cached in the FI-03 eval slot (it only
+    # answers this window), and a lazy node writes no qsearch TT entry
+    # except a capture cutoff (a true lower bound). Needs QS_NNUE. The negamax bound measured
+    # +13.84 +/- 6.4 (v59). NPS-moving, so the screen is TIMED.
+    # False = v69 node-exact (bench 862,766).
+    QS_LAZY_NNUE = False
+    QS_LAZY_MARGIN = 200
+
     # CAPT_HIST (10.12.2026; NULL on box run 1: -1.53 +/- 4.3 over 10,000
     # games at 1.75M nodes vs v67; engine survey item 4.4,
     # the old FI-05 idea, never built before): capture history. A table keyed
@@ -2117,8 +2129,8 @@ class Engine:
 
         lib = ctypes.CDLL(os.path.join(_DIR, self.CSEARCH_SO))
         # BUG-04: must match the NEWEST abi whose exports this file calls
-        # (abi 63 = set_se_params; 62 = set_prior_cm; 61 = set_lmr_chist; 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
-        if lib.csearch_abi() < 63:
+        # (abi 64 = set_qs_lazy_nnue; 63 = set_se_params; 62 = set_prior_cm; 61 = set_lmr_chist; 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
+        if lib.csearch_abi() < 64:
             raise RuntimeError("csearch.so too old -- rebuild via ./setup.sh")
         # FI-27: csearch.so links its OWN eval_c.c -- a shortcut rebuild that
         # touched eval_c without relinking csearch would silently drift the
@@ -2180,6 +2192,7 @@ class Engine:
             self.CONT_HIST,
             self.PAWN_HIST,
             self.QS_NNUE,
+            self.QS_LAZY_NNUE, self.QS_LAZY_MARGIN,
             self.CAPT_HIST,
             self.RFP_BLEND,
             self.FH_BLEND,
@@ -2313,6 +2326,8 @@ class Engine:
         lib.set_cont_hist(1 if self.CONT_HIST else 0)               # CONT_HIST
         lib.set_pawn_hist(1 if self.PAWN_HIST else 0)               # PAWN_HIST
         lib.set_qs_nnue(1 if self.QS_NNUE else 0)                   # QS_NNUE
+        lib.set_qs_lazy_nnue(1 if self.QS_LAZY_NNUE else 0,
+                             int(self.QS_LAZY_MARGIN))              # QS_LAZY_NNUE
         lib.set_capt_hist(1 if self.CAPT_HIST else 0)               # CAPT_HIST
         lib.set_rfp_blend(1 if self.RFP_BLEND else 0)               # RFP_BLEND
         lib.set_fh_blend(1 if self.FH_BLEND else 0)                 # FH_BLEND

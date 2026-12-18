@@ -4614,6 +4614,37 @@ static int qs_static(const Board* b, int ply)
     return v;
 }
 
+/* QS_LAZY (18.12.2026, PENDING screen vs v69): FI-106's lazy bound at the
+ * qsearch stand-pat. v69 put the net there, so every evaluated qsearch node
+ * now pays a forward pass; in negamax the same bound measured +13.84 +/- 6.4
+ * (v59). When the free incremental eval (material + PST + tempo) is already
+ * past beta or below alpha by the margin, the net is skipped and that value
+ * stands pat. A lazy value only answers THIS window, so it is never written
+ * to the FI-03 eval cache (raw_stand = TT_EVAL_NONE) and CORR_FULL does not
+ * correct it. Only acts with QS_NNUE on (an HCE stand-pat is already cheap).
+ * Margin 200 = the negamax default. 0 = off = v69 node-exact. */
+static int g_qs_lazy_nnue = 0;
+static int g_qs_lazy_margin = 200;
+void set_qs_lazy_nnue(int on, int margin)
+{
+    g_qs_lazy_nnue = on ? 1 : 0;
+    g_qs_lazy_margin = margin;
+}
+static inline int qs_stand_eval(const Board* b, int ply, int alpha, int beta,
+                                int* lazy)
+{
+    *lazy = 0;
+    if (g_qs_lazy_nnue && qs_nn_on()) {
+        int cheap = cheap_eval_stm(b);
+        if (cheap - g_qs_lazy_margin >= beta
+                || cheap + g_qs_lazy_margin <= alpha) {
+            *lazy = 1;
+            return cheap;
+        }
+    }
+    return qs_static(b, ply);
+}
+
 /* FI-66: the PT-indexed piece array in apply_move requires pawns..kings
  * contiguous and in PT order. Fail the BUILD, not a match, if that moves. */
 _Static_assert(offsetof(Board, kings) == offsetof(Board, pawns) + 5 * sizeof(uint64_t),
@@ -4703,6 +4734,8 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
                                   * beat the PRE-narrow alpha as EXACT */
 
     int color = b->turn, best, stand = 0, raw_stand = 0;
+    int qlz = 0;               /* QS_LAZY: stand is the cheap bound, so no
+                                * TT entry of this node may carry it */
     uint32_t moves[256];
     uint32_t bm = 0;           /* FI-67: hoisted -- the TT-first stage sets it */
     uint32_t qs_ttf = 0;       /* FI-67: validated TT move (0 = none/illegal) */
@@ -4726,9 +4759,10 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
          * no legal move at all is still a 0 draw, never an eval.
          * VALUE-IDENTICAL to the v35 path at every node => node-identical. */
         stand = (tt_eval != TT_EVAL_NONE) ? tt_eval    /* FI-03: exact cache */
-                                          : qs_static(b, ply);   /* QS_NNUE */
-        raw_stand = stand;               /* FI-30: the FI-03 store stays RAW */
-        if (g_corr_full && qs_nn_on()            /* CORR_FULL: the tables */
+                    : qs_stand_eval(b, ply, alpha, beta, &qlz);  /* QS_NNUE */
+        raw_stand = qlz ? TT_EVAL_NONE   /* QS_LAZY: never cached */
+                        : stand;         /* FI-30: the FI-03 store stays RAW */
+        if (g_corr_full && qs_nn_on() && !qlz    /* CORR_FULL: the tables */
                 && stand > -MATE_THRESH && stand < MATE_THRESH)  /* learn the
                                                   * NET's gap; an HCE stand-pat
                                                   * is on another scale */
@@ -4737,7 +4771,9 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
         if (stand >= beta) {                         /* fail-soft stand-pat */
             if (has_legal_quiet(b) || gen_noisy(b, moves) > 0) {
                 PC_RESYNC(b);
-                if (use_qtt && !CS_UNWINDING())      /* P-44: cache the cutoff */
+                if (use_qtt && !CS_UNWINDING() && !qlz)   /* P-44: cache the
+                                                  * cutoff (QS_LAZY: not a
+                                                  * cheap bound) */
                     qs_tt_store(qslot, key, stand, ply, 0, TT_LOWER, raw_stand, 0);
                 return stand;
             }
@@ -4824,9 +4860,10 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
             return g_sm_contempt ? draw_score(b) : 0;  /* FB-48: stalemate */
         }
         stand = (tt_eval != TT_EVAL_NONE) ? tt_eval    /* FI-03: exact cache */
-                                          : qs_static(b, ply);   /* QS_NNUE */
-        raw_stand = stand;               /* FI-30: the FI-03 store stays RAW */
-        if (g_corr_full && qs_nn_on()            /* CORR_FULL: the tables */
+                    : qs_stand_eval(b, ply, alpha, beta, &qlz);  /* QS_NNUE */
+        raw_stand = qlz ? TT_EVAL_NONE   /* QS_LAZY: never cached */
+                        : stand;         /* FI-30: the FI-03 store stays RAW */
+        if (g_corr_full && qs_nn_on() && !qlz    /* CORR_FULL: the tables */
                 && stand > -MATE_THRESH && stand < MATE_THRESH)  /* learn the
                                                   * NET's gap; an HCE stand-pat
                                                   * is on another scale */
@@ -4834,7 +4871,8 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
         stand = qs_sharpen_stand(stand, qs_sh_flag, qs_sh_val);   /* FB-40 */
         if (stand >= beta) {                         /* fail-soft stand-pat */
             PC_RESYNC(b);
-            if (use_qtt && !CS_UNWINDING())          /* P-44: cache the cutoff */
+            if (use_qtt && !CS_UNWINDING() && !qlz)  /* P-44: cache the cutoff
+                                                  * (QS_LAZY: not a cheap bound) */
                 qs_tt_store(qslot, key, stand, ply, 0, TT_LOWER, raw_stand, 0);
             return stand;
         }
@@ -4918,8 +4956,11 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
         if (v > alpha) alpha = v;
         if (alpha >= beta) break;
     }
-    /* P-44: store the resolved node (bm==0 when stand-pat stayed best). */
-    if (use_qtt && !CS_UNWINDING()) {
+    /* P-44: store the resolved node (bm==0 when stand-pat stayed best).
+     * QS_LAZY: below beta the value or bound leans on the cheap stand-pat
+     * (an upper bound that the net's stand could exceed), so only a capture
+     * cutoff, a true lower bound, is stored. */
+    if (use_qtt && !CS_UNWINDING() && !(qlz && best < beta)) {
         int flag = (best <= alpha_orig) ? TT_UPPER
                  : (best >= beta)       ? TT_LOWER : TT_EXACT;
         PC_RESYNC(b);
@@ -6351,7 +6392,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 63; }  /* 63 = set_se_params;
+int csearch_abi(void) { return 64; }  /* 64 = set_qs_lazy_nnue;
+                                       * 63 = set_se_params;
                                        * 62 = set_prior_cm;
                                        * 61 = set_lmr_chist;
                                        * 60 = set_corr_full;
