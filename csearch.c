@@ -2908,6 +2908,21 @@ void set_killer_clear(int v) { g_killer_clear = v ? 1 : 0; }
 static int g_malus_shrink = 0;
 void set_malus_shrink(int v) { g_malus_shrink = v ? 1 : 0; }
 
+/* TT_EVAL_EARLY (18.12.2026, PENDING timed screen vs v69; survey second
+ * pass, Hobbes +12.17, JustBot +4.66 / +5.30): a negamax node that missed
+ * the TT writes its static eval into the slot as soon as it is computed,
+ * as an eval-only entry (bound TT_NOBOUND, depth -1, no move), instead of
+ * only at the node's final store. Every early exit in between (reverse
+ * futility, null move, probcut, razoring) used to leave no entry, so the
+ * next visit paid for the net again. Readers treat TT_NOBOUND as a miss for
+ * every bound and depth test; only the FI-03 eval cache reads it. It takes
+ * a slot only if that slot is empty, from an older search, dead (FI-115)
+ * or depth <= 0, never a searched entry of this search. A lazy (FI-106)
+ * value is never written. 0 = v69 node-exact. */
+#define TT_NOBOUND 3
+static int g_tt_eval_early = 0;
+void set_tt_eval_early(int v) { g_tt_eval_early = v ? 1 : 0; }
+
 /* gravity update toward +-HIST_MAX (same shape as the Python history tables) */
 static inline void hist_update(int color, int fromto, int bonus, uint64_t thr)
 {
@@ -4858,7 +4873,8 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
             if (v >= MATE_THRESH) v -= ply;
             else if (v <= -MATE_THRESH) v += ply;
             int fl = TT_FLAG(e);
-            qs_sh_flag = fl; qs_sh_val = v;          /* FI-30(a) */
+            qs_sh_flag = fl == TT_NOBOUND ? -1 : fl; /* FI-30(a); TT_EVAL_EARLY */
+            qs_sh_val = v;
             if (!(g_pv_exact && is_pv)              /* PV-02: PV nodes walk on */
                     && !tt_r50_stale(hmc, v)
                     && !tt_mate_r50_stale(hmc, TT_VALUE(e))) {     /* FI-53: stale decisive
@@ -5221,6 +5237,9 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             tt_sh_flag = TT_FLAG(e);             /* FI-25: any-depth bound */
             tt_sh_val = TT_VALUE(e);
             tt_depth = TT_DEPTH(e);              /* FI-55 */
+            if (tt_sh_flag == TT_NOBOUND) {      /* TT_EVAL_EARLY: eval only */
+                tt_sh_flag = -1; tt_depth = -1;
+            }
             if (TT_ISPV(e)) ttpv = 1;            /* FI-104: sticky marker */
             /* PV-02: at PV nodes skip the whole cutoff/narrowing block (the
              * EXACT return AND the bound-narrowing both truncate the
@@ -5344,6 +5363,18 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
      * outlives the node that took the shortcut. TT_EVAL_NONE just costs the
      * next visitor a recompute, which it can take lazily again. */
     int store_eval = (want_eval && !lazy_used) ? static_eval : TT_EVAL_NONE;
+    if (g_tt_eval_early && store_eval != TT_EVAL_NONE && tt_eval == TT_EVAL_NONE
+            && tt_sh_flag < 0 && tte && !excluded && !CS_UNWINDING()) {
+        if (g_tt_ways == 2) tte = tt_slot(key);
+        TTEntry cur = tt_snapshot(tte);
+        uint64_t ck = cur.key_x ^ cur.d1 ^ cur.d2;
+        if (ck != key
+                && ((!cur.key_x && !cur.d1 && !cur.d2)
+                    || TT_GEN(cur) != (int)(uint16_t)g_gen
+                    || (g_tt_deadtag && TT_PC(cur) && TT_PC(cur) > g_root_pc)
+                    || TT_DEPTH(cur) <= 0))
+            tt_store_raw(tte, key, 0, 0, -1, TT_NOBOUND, store_eval, ttpv);
+    }
 
     /* HINDSIGHT: the parent reduced the move into this node by R. Judge that
      * reduction now that both static evals exist (see set_hindsight). */
@@ -6591,7 +6622,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 71; }  /* 71 = set_malus_shrink;
+int csearch_abi(void) { return 72; }  /* 72 = set_tt_eval_early;
+                                       * 71 = set_malus_shrink;
                                        * 70 = set_killer_clear;
                                        * 69 = set_tt_cut_bonus;
                                        * 68 = set_threat_hist;
