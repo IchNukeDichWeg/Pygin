@@ -33,9 +33,16 @@ Measured at 1.75M nodes on the AWS box (2x c5a.24xlarge, run 2), full
 |---|---|---|---|---|---|---|
 | `SINGEXT_MARGIN` | 2 | 1 | SINGULAR_EXT | +3.65 +/- 4.0 | +1.382 | `NNUE/campaigns/box_2026-12-14/sprt_engine_semargin1_vs_engine_singext_n1750000.json` |
 | `SINGEXT_MIN_DEPTH` | 7 | 6 | SINGULAR_EXT | +3.61 +/- 4.1 | +1.310 | `NNUE/campaigns/box_2026-12-14/sprt_engine_semind6_vs_engine_singext_n1750000.json` |
+| `CONT_HIST_46` | False | True | v69 | +2.75 +/- 4.0 | +0.872 | `NNUE/campaigns/mac_2026-12-18/sprt_engine_cont46_vs_cengine_n1750000.json` |
 
 SINGEXT_MARGIN 1 estimated about 11,300 more games to accept at the cap and
 SINGEXT_MIN_DEPTH 6 about 9,600, so neither got an extension.
+
+CONT_HIST_46 ran on the development Mac instead (same 1.75M-node instrument,
+17 workers) in two tranches, 8,923 and 1,076 games, 9,999 in all. Its
+estimate at the cap was over 13,000 more games, so it got no extension.
+The two SINGEXT entries are already queued together as `bundle2` in
+`box_queue_run4.txt`.
 
 Every entry measured at 10+0.1, 48 workers, 2x EPYC 7443, against the v63 tree,
 full 10,000-game budget, no bound crossed.

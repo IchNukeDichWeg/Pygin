@@ -120,7 +120,7 @@ main. The sections in 4 still describe the ideas as of the first pass.
 | 4.17 Prior-countermove bonus | PRIOR_CM | REJECTED | −5.42 ±4.6, H0 at 8,785 games |
 | 4.9 Bucketed TT | TT_WAYS | built, screen pending | |
 | N4 Refresh cache | NNUE_FINNY | built, timed screen pending | |
-| Continuation plies 4 and 6 | CONT_HIST_46 | built, `--nodes` screen pending | |
+| Continuation plies 4 and 6 | CONT_HIST_46 | NULL (null bundle) | +2.75 ±4.0, 9,999 games at 1.75M nodes on the Mac, LLR +0.872 |
 | Lazy bound at the qsearch stand-pat | QS_LAZY_NNUE | built, timed screen pending | |
 | 4.13 Threat-indexed main history | THREAT_HIST | screen ACCEPT, timed confirm queued | +24.57 ±7.5, 3,003 games at 1.75M nodes on the Mac, stopped at the pair floor |
 | 4.17 TT-move history bonus on a TT cutoff | TT_CUT_BONUS | built, `--nodes` screen pending | |
@@ -152,7 +152,7 @@ toggles on v69, each with a shim in `NNUE/shims/` and a line in
 | `QS_LAZY_NNUE` | the lazy bound at the qsearch stand-pat | timed 10+0.1 |
 | `NNUE_FINNY` | accumulator refresh cache (N4), node-identical | timed 10+0.1 |
 | `TT_WAYS` | 2-way buckets (4.9), 24 MiB on both arms | timed 10+0.1 |
-| `CONT_HIST_46` | continuation rows for plies 4 and 6 | `--nodes 1.75M` |
+| `CONT_HIST_46` | continuation rows for plies 4 and 6 | `--nodes 1.75M`: NULL +2.75 ±4.0 (9,999 games), in the null bundle |
 | `THREAT_HIST` | threat-indexed main history (4.13) | `--nodes 1.75M`: screen ACCEPT +24.57 ±7.5 (3,003 games, stopped early), timed confirm owed |
 | bundle 2 | `SINGEXT_MARGIN` 1 + `SINGEXT_MIN_DEPTH` 6 | `--nodes 1.75M` |
 | `TT_CUT_BONUS` | history bonus for a quiet TT move on a TT cutoff | `--nodes 1.75M` |

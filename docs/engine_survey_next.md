@@ -18,8 +18,9 @@ every survey item that was measured on main.
   numbers checked (all matched), CCRL CPU counts, net sizes, and 11 more
   appendix engines with source.
 - Main has shipped five survey items (QS_NNUE in v69; SINGULAR_EXT,
-  CONT_HIST, LMR_CHIST and IMPROVING in v68). Nine more read NULL or
-  REJECTED. Twelve arms are built and queued for box run 4.
+  CONT_HIST, LMR_CHIST and IMPROVING in v68). Ten more read NULL or
+  REJECTED. Twelve arms are built; CONT_HIST_46 screened NULL on the Mac and
+  the other eleven are queued for box run 4.
 
 ## 1. Built, screen pending (box time only)
 
@@ -31,7 +32,9 @@ bundle 2, TT_CUT_BONUS, KILLER_CLEAR, MALUS_SHRINK, and (added later on
 18.12) TT_EVAL_EARLY, FUT_BEST and CHECK_EXT_BUDGET 0. Run 4 is the next box
 job; nothing in this file needs to be added to it. THREAT_HIST already
 screened on the Mac (ACCEPT, +24.57 ±7.5, stopped early), so its run-4 line
-is the timed 50+0.5 confirm.
+is the timed 50+0.5 confirm. CONT_HIST_46 ran its full screen on the Mac
+(NULL, +2.75 ±4.0 over 9,999 games) and went to the null bundle, so run 4
+has no line for it.
 
 ## 2. Not built yet, ranked
 

@@ -1907,7 +1907,8 @@ static __thread uint32_t g_counter[4096];
  * costs no stores. 1.18 MB __thread per search thread. */
 static int g_cont_hist = 0;
 void set_cont_hist(int v) { g_cont_hist = v; }
-/* CONT_HIST_46 (18.12.2026, PENDING --nodes screen vs v69; engine survey
+/* CONT_HIST_46 (18.12.2026, NULL vs v69: +2.75 +/- 4.0 at 1.75M nodes over
+ * 9,999 games, LLR +0.872; docs/null_bundle.md list 2; engine survey
  * matrix row 13): two more continuation rows, our own moves 4 and 6 plies back
  * (g_ctx[ply-3], g_ctx[ply-5]; same colour as the candidate, like the 2-ply
  * row). They join the quiet ORDERING sum and take the same bonus/malus as

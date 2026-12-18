@@ -1774,8 +1774,9 @@ class Engine:
     # Confirm alone 12.12.2026: +3.79 +/- 4.2 (NULL). With LMR_CHIST on top,
     # CONFIRMED 15.12.2026 at +6.95 +/- 4.1 (see LMR_CHIST): the pair ships.
     CONT_HIST = True             # v68 default (combined run +90.45 +/- 4.2)
-    # CONT_HIST_46 (18.12.2026, PENDING --nodes screen vs v69; engine survey
-    # matrix row 13): two more continuation rows, our own moves 4 and 6 plies back.
+    # CONT_HIST_46 (18.12.2026, NULL vs v69: +2.75 +/- 4.0 at 1.75M nodes,
+    # 9,999 games on the Mac, LLR +0.872, no bound; docs/null_bundle.md list
+    # 2; engine survey matrix row 13): two more continuation rows, our own moves 4 and 6 plies back.
     # They join the quiet ordering sum and take the same bonus and malus as
     # rows 1 and 2; LMR_CHIST still reads rows 1 and 2 only. Same table, no
     # new memory. Needs CONT_HIST. False = v69 node-exact.

@@ -1,0 +1,81 @@
+{
+ "decision": null,
+ "llr": 0.8717638717530619,
+ "next_offset": 5000,
+ "pairs": 4999,
+ "penta": [
+  124,
+  1195,
+  2309,
+  1220,
+  151
+ ],
+ "runs": [
+  {
+   "adjudicate": true,
+   "book1": null,
+   "book2": null,
+   "chess960": false,
+   "core1_md5": "290b2f147b8978fe89d655652ee286fd",
+   "core2_md5": "290b2f147b8978fe89d655652ee286fd",
+   "decision": null,
+   "engine1": "engine_cont46",
+   "engine2": "cengine",
+   "fen_file": "UHO_4060_v4.epd",
+   "instrument_key": "k335ae629",
+   "llr": 1.2216095399314861,
+   "mode": "nodes 1750000/move (NPS-calibrated)",
+   "offset": 0,
+   "positions": 5000,
+   "positions_played": 4462,
+   "run_id": "0005ae55e948",
+   "seed": 69,
+   "sf_elo": 3000,
+   "sf_our_clock": false,
+   "sf_version": null,
+   "smp": 1,
+   "sprt": {
+    "alpha": 0.05,
+    "beta": 0.05,
+    "elo0": 0.0,
+    "elo1": 4.0,
+    "model": "normalized"
+   },
+   "started": "2026-12-18T12:17:09+01:00",
+   "workers": null
+  },
+  {
+   "adjudicate": true,
+   "book1": null,
+   "book2": null,
+   "chess960": false,
+   "core1_md5": "f56f25d6891d609da8c6318fa3aed870",
+   "core2_md5": "f56f25d6891d609da8c6318fa3aed870",
+   "decision": null,
+   "engine1": "engine_cont46",
+   "engine2": "cengine",
+   "fen_file": "UHO_4060_v4.epd",
+   "instrument_key": "k335ae629",
+   "llr": 0.8717638717530619,
+   "mode": "nodes 1750000/move (NPS-calibrated)",
+   "offset": 4462,
+   "positions": 538,
+   "positions_played": 538,
+   "run_id": "cfe7ebaf1df0",
+   "seed": 69,
+   "sf_elo": 3000,
+   "sf_our_clock": false,
+   "sf_version": null,
+   "smp": 1,
+   "sprt": {
+    "alpha": 0.05,
+    "beta": 0.05,
+    "elo0": 0.0,
+    "elo1": 4.0,
+    "model": "normalized"
+   },
+   "started": "2026-12-18T23:05:17+01:00",
+   "workers": null
+  }
+ ]
+}
