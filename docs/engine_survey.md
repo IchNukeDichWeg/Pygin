@@ -127,6 +127,9 @@ main. The sections in 4 still describe the ideas as of the first pass.
 | 4.17 Clear killers on node entry | KILLER_CLEAR | built, `--nodes` screen pending | |
 | 4.17 Quiet malus that shrinks with move index | MALUS_SHRINK | built, `--nodes` screen pending | |
 | 4.6 Singular margin and depth | bundle 2 (SINGEXT_MARGIN 1 + SINGEXT_MIN_DEPTH 6) | built, `--nodes` screen pending | |
+| 4.17 Static eval into the TT on first compute | TT_EVAL_EARLY | built, timed screen pending | |
+| 4.17 Futility raises the fail-soft best | FUT_BEST | built, `--nodes` screen pending | |
+| Check extension off | CHECK_EXT_BUDGET 0 | built, `--nodes` screen pending | |
 
 The items that other engines rate highest (singular extensions,
 continuation history, improving, the net at qsearch) also paid in Pygin. Many
@@ -140,7 +143,7 @@ idea itself (4.5 and [engine_survey_corr.md](engine_survey_corr.md)).
 Ranks 11 to 17 are in [section 4](#4-ranked-search-backlog). The net ideas are
 ranked on their own in [section 5](#5-net-ideas).
 
-**Built 18.12.2026.** Nine more arms exist as default-off
+**Built 18.12.2026.** Twelve more arms exist as default-off
 toggles on v69, each with a shim in `NNUE/shims/` and a line in
 `NNUE/campaigns/box_queue_run4.txt`:
 
@@ -155,6 +158,9 @@ toggles on v69, each with a shim in `NNUE/shims/` and a line in
 | `TT_CUT_BONUS` | history bonus for a quiet TT move on a TT cutoff | `--nodes 1.75M` |
 | `KILLER_CLEAR` | clear the grandchildren's killers on node entry | `--nodes 1.75M` |
 | `MALUS_SHRINK` | quiet malus that shrinks with move index | `--nodes 1.75M` |
+| `TT_EVAL_EARLY` | static eval into the TT as soon as it is computed (4.17) | timed 10+0.1 |
+| `FUT_BEST` | futility pruning raises the fail-soft best (4.17) | `--nodes 1.75M` |
+| `CHECK_EXT_BUDGET` 0 | no check extension | `--nodes 1.75M` |
 
 ## 2. The engines
 

@@ -18,6 +18,8 @@
 #            0-4999. For search-decision changes (CONT_HIST_46,
 #            THREAT_HIST, bundle2, TT_CUT_BONUS, KILLER_CLEAR,
 #            MALUS_SHRINK).
+#   Added later on 18.12: CHECK_EXT_BUDGET 0 and FUT_BEST on nodes,
+#   TT_EVAL_EARLY timed (it saves net calls and changes decisions).
 #   TT_WAYS runs both arms at 24 MiB (TT_BITS 20) so the table is under
 #   pressure; its confirm, if any, runs at the shipped size.
 # A screen ACCEPT is a verdict, not a number: each one gets the fixed
@@ -37,3 +39,6 @@ bundle2-screen: NNUE/shims/engine_bundle2.py cengine.py 5000 0 --workers 0 --nod
 ttcutbonus-screen: NNUE/shims/engine_ttcutbonus.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
 killerclear-screen: NNUE/shims/engine_killerclear.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
 malusshrink-screen: NNUE/shims/engine_malusshrink.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
+checkext0-screen: NNUE/shims/engine_checkext0.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
+ttevalearly-screen@1.5h: NNUE/shims/engine_ttevalearly.py cengine.py 5000 0 --workers HALF --tc 10+0.1 --seed 69 --sprt --sprt-min-pairs 1500
+futbest-screen: NNUE/shims/engine_futbest.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
