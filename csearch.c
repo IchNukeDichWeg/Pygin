@@ -2898,6 +2898,16 @@ void set_tt_cut_bonus(int v) { g_tt_cut_bonus = v ? 1 : 0; }
 static int g_killer_clear = 0;
 void set_killer_clear(int v) { g_killer_clear = v ? 1 : 0; }
 
+/* MALUS_SHRINK (18.12.2026, PENDING --nodes screen vs v69; engine survey
+ * small items): at a quiet cutoff the quiets tried before the cutter get a
+ * malus that shrinks with their place in the order, bonus * 8 / (8 + q):
+ * full for the first, half at the 9th, a quarter at the 25th. Moves the
+ * ordering put first were the confident guesses, so their failure says
+ * more than a late move's. Main history and the continuation rows alike;
+ * the cutter's bonus is unchanged. 0 = v69 node-exact (flat malus). */
+static int g_malus_shrink = 0;
+void set_malus_shrink(int v) { g_malus_shrink = v ? 1 : 0; }
+
 /* gravity update toward +-HIST_MAX (same shape as the Python history tables) */
 static inline void hist_update(int color, int fromto, int bonus, uint64_t thr)
 {
@@ -5856,12 +5866,16 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                 int bonus = depth * depth;
                 hist_update(color, fromto, bonus, thr);
                 for (int q = 0; q < nq - 1; q++)
-                    hist_update(color, quiets[q], -bonus, thr);
+                    hist_update(color, quiets[q],
+                                g_malus_shrink ? -(bonus * 8 / (8 + q))
+                                               : -bonus, thr);   /* MALUS_SHRINK */
                 if (ch1w || ch2w || phr || ch4w) {   /* CONT_HIST / PAWN_HIST:
                                                       * same rule; the cutter
                                                       * is quiets[nq-1] */
                     for (int q = 0; q < nq; q++) {
-                        int bb = q == nq - 1 ? bonus : -bonus;
+                        int bb = q == nq - 1 ? bonus
+                               : g_malus_shrink ? -(bonus * 8 / (8 + q))
+                               : -bonus;                         /* MALUS_SHRINK */
                         if (ch1w) cont_update(&ch1w[quiets_ck[q]], bb);
                         if (ch2w) cont_update(&ch2w[quiets_ck[q]], bb);
                         if (phr)  cont_update(&phr[quiets_ck[q]], bb);
@@ -6577,7 +6591,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 70; }  /* 70 = set_killer_clear;
+int csearch_abi(void) { return 71; }  /* 71 = set_malus_shrink;
+                                       * 70 = set_killer_clear;
                                        * 69 = set_tt_cut_bonus;
                                        * 68 = set_threat_hist;
                                        * 67 = set_cont_46;
