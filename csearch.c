@@ -2929,9 +2929,10 @@ void set_tt_eval_early(int v) { g_tt_eval_early = v ? 1 : 0; }
  * (static eval + margin, below alpha) instead of staying at the best
  * searched score, as Stockfish does. The pruned moves are judged to score
  * at most that much, so the returned upper bound stops understating them.
- * In the staged path the stager drops the futile quiets itself (XFUT2) and
- * counts them; the raise lands once that count is non-zero, so a node that
- * pruned nothing keeps its searched best. Mate-range values are left alone. 0 = v69 node-exact. */
+ * All three prune sites raise: the XFUT pre-make `continue`, the post-make
+ * `continue`, and the stager's own XFUT2 drops, which it counts; that raise
+ * lands once the count is non-zero, so a node that pruned nothing keeps its
+ * searched best. Mate-range values are left alone. 0 = v69 node-exact. */
 static int g_fut_best = 0;
 void set_fut_best(int v) { g_fut_best = v ? 1 : 0; }
 
@@ -5781,6 +5782,11 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             if (!ci_state) { check_info(b, &ci); ci_state = 1; }
             if (ci.ok && !(ci.dc & (1ULL << (m & 63)))
                     && !(ci.chk[mover] & (1ULL << ((m >> 6) & 63)))) {
+                if (g_fut_best) {                        /* FUT_BEST */
+                    int fv = prune_eval + g_fut_margin
+                           + ((g_improving && !improving) ? g_rfp_margin / 2 : 0);
+                    if (fv > best && fv < MATE_THRESH) best = fv;
+                }
                 continue;          /* XFUT: provably no check => futility-pruned unmade */
             }
         }
