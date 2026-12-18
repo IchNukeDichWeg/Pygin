@@ -23,7 +23,9 @@ Nine arms are built, each with a shim in `NNUE/shims/` and a line in
 The survey's section 1 lists them in its "Built 18.12.2026" table:
 QS_LAZY_NNUE, NNUE_FINNY, TT_WAYS, CONT_HIST_46, THREAT_HIST, singular
 bundle 2, TT_CUT_BONUS, KILLER_CLEAR and MALUS_SHRINK. Run 4 is the next box
-job; nothing in this file needs to be added to it.
+job; nothing in this file needs to be added to it. THREAT_HIST already
+screened on the Mac (ACCEPT, +24.57 ±7.5, stopped early), so its run-4 line
+is the timed 50+0.5 confirm.
 
 ## 2. Not built yet, ranked by the second-pass evidence
 

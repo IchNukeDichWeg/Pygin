@@ -117,7 +117,7 @@ main. The sections in 4 still describe the ideas as of the first pass.
 | N4 Refresh cache | NNUE_FINNY | built, timed screen pending | |
 | Continuation plies 4 and 6 | CONT_HIST_46 | built, `--nodes` screen pending | |
 | Lazy bound at the qsearch stand-pat | QS_LAZY_NNUE | built, timed screen pending | |
-| 4.13 Threat-indexed main history | THREAT_HIST | built, `--nodes` screen pending | |
+| 4.13 Threat-indexed main history | THREAT_HIST | screen ACCEPT, timed confirm queued | +24.57 ±7.5, 3,003 games at 1.75M nodes on the Mac, stopped at the pair floor |
 | 4.17 TT-move history bonus on a TT cutoff | TT_CUT_BONUS | built, `--nodes` screen pending | |
 | 4.17 Clear killers on node entry | KILLER_CLEAR | built, `--nodes` screen pending | |
 | 4.17 Quiet malus that shrinks with move index | MALUS_SHRINK | built, `--nodes` screen pending | |
