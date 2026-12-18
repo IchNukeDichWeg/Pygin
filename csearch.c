@@ -2889,6 +2889,15 @@ static inline uint32_t pick_next(uint32_t* mv, int* sc, int i, int n)
 static int g_tt_cut_bonus = 0;
 void set_tt_cut_bonus(int v) { g_tt_cut_bonus = v ? 1 : 0; }
 
+/* KILLER_CLEAR (18.12.2026, PENDING --nodes screen vs v69; engine survey
+ * small items): every negamax node clears the killers of ply+2, its
+ * grandchildren (same side to move), on entry, as Stockfish did for years.
+ * Killers are ply-indexed, so without this a node inherits the killers a
+ * DIFFERENT subtree left at that ply; cleared, the grandchildren start
+ * from this subtree's own cutoffs. 0 = v69 node-exact. */
+static int g_killer_clear = 0;
+void set_killer_clear(int v) { g_killer_clear = v ? 1 : 0; }
+
 /* gravity update toward +-HIST_MAX (same shape as the Python history tables) */
 static inline void hist_update(int color, int fromto, int bonus, uint64_t thr)
 {
@@ -5125,6 +5134,8 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
      * sized [CS_MAXPLY] and g_path [CS_MAXPLY+8]; stop strictly below. */
     if (ply >= CS_MAXPLY)
         return in_chk ? 0 : (g_use_nnue ? nn_eval(b, ply) : eval_full_stm(b));
+    if (g_killer_clear)                  /* KILLER_CLEAR: ply+2 < CS_MAXPLY+8 */
+        g_killers[ply + 2][0] = g_killers[ply + 2][1] = 0;
 
     /* --- step 6: game-state draws (v30 order: before the TT probe) --- */
     if (!(b->pawns | b->rooks | b->queens) && insufficient_material(b))
@@ -6566,7 +6577,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 69; }  /* 69 = set_tt_cut_bonus;
+int csearch_abi(void) { return 70; }  /* 70 = set_killer_clear;
+                                       * 69 = set_tt_cut_bonus;
                                        * 68 = set_threat_hist;
                                        * 67 = set_cont_46;
                                        * 66 = set_tt_ways;
