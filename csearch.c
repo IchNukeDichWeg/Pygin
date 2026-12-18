@@ -2880,6 +2880,15 @@ static inline uint32_t pick_next(uint32_t* mv, int* sc, int i, int n)
     return mv[i];
 }
 
+/* TT_CUT_BONUS (18.12.2026, PENDING --nodes screen vs v69; engine survey
+ * small items): a TT cutoff that fails high on a quiet TT move credits that
+ * move's main history with the usual depth^2 bonus, as Stockfish does. The
+ * history otherwise only learns from cutoffs found by searching, so a move
+ * that keeps cutting through the TT never gains rank as a quiet elsewhere.
+ * 0 = v69 node-exact. */
+static int g_tt_cut_bonus = 0;
+void set_tt_cut_bonus(int v) { g_tt_cut_bonus = v ? 1 : 0; }
+
 /* gravity update toward +-HIST_MAX (same shape as the Python history tables) */
 static inline void hist_update(int color, int fromto, int bonus, uint64_t thr)
 {
@@ -5219,7 +5228,23 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                     if (TT_FLAG(e) == TT_EXACT) return v;
                     if (TT_FLAG(e) == TT_LOWER && v > alpha) alpha = v;
                     else if (TT_FLAG(e) == TT_UPPER && v < beta) beta = v;
-                    if (alpha >= beta) return v;
+                    if (alpha >= beta) {
+                        if (g_tt_cut_bonus && TT_FLAG(e) == TT_LOWER
+                                && tt_move
+                                && !excluded) {          /* TT_CUT_BONUS */
+                            int f = tt_move & 63, t = (tt_move >> 6) & 63;
+                            uint64_t occa = b->occ[0] | b->occ[1];
+                            int pawnmv = (b->pawns >> f) & 1;
+                            int quiet = !((tt_move >> 12) & 7)
+                                     && !((occa >> t) & 1)
+                                     && !(pawnmv && ((f ^ t) & 7));  /* ep */
+                            if (quiet && ((b->occ[b->turn] >> f) & 1))
+                                hist_update(b->turn, (f << 6) | t,
+                                            depth * depth,
+                                            g_threat_hist ? opp_threats(b) : 0);
+                        }
+                        return v;
+                    }
                 }
             } else if (g_tt_mate_cut
                        && !(g_pv_exact && (beta - alpha) > 1)) {
@@ -6541,7 +6566,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 68; }  /* 68 = set_threat_hist;
+int csearch_abi(void) { return 69; }  /* 69 = set_tt_cut_bonus;
+                                       * 68 = set_threat_hist;
                                        * 67 = set_cont_46;
                                        * 66 = set_tt_ways;
                                        * 65 = set_nn_finny + nn_finny_stats;
