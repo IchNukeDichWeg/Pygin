@@ -134,7 +134,7 @@ with Pygin's net and pruning rather than a small effect.
 Ranks 11 to 17 are in [section 4](#4-ranked-search-backlog). The net ideas are
 ranked on their own in [section 5](#5-net-ideas).
 
-**Built 18.12.2026, not yet measured.** Nine more arms exist as default-off
+**Built 18.12.2026.** Nine more arms exist as default-off
 toggles on v69, each with a shim in `NNUE/shims/` and a line in
 `NNUE/campaigns/box_queue_run4.txt`:
 
@@ -144,7 +144,7 @@ toggles on v69, each with a shim in `NNUE/shims/` and a line in
 | `NNUE_FINNY` | accumulator refresh cache (N4), node-identical | timed 10+0.1 |
 | `TT_WAYS` | 2-way buckets (4.9), 24 MiB on both arms | timed 10+0.1 |
 | `CONT_HIST_46` | continuation rows for plies 4 and 6 | `--nodes 1.75M` |
-| `THREAT_HIST` | threat-indexed main history (4.13) | `--nodes 1.75M` |
+| `THREAT_HIST` | threat-indexed main history (4.13) | `--nodes 1.75M`: screen ACCEPT +24.57 ±7.5 (3,003 games, stopped early), timed confirm owed |
 | bundle 2 | `SINGEXT_MARGIN` 1 + `SINGEXT_MIN_DEPTH` 6 | `--nodes 1.75M` |
 | `TT_CUT_BONUS` | history bonus for a quiet TT move on a TT cutoff | `--nodes 1.75M` |
 | `KILLER_CLEAR` | clear the grandchildren's killers on node entry | `--nodes 1.75M` |

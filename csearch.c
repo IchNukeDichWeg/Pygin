@@ -2738,8 +2738,8 @@ void cs_qsm_stats(long* seen, long* flip) { *seen = g_qsm_seen; *flip = g_qsm_fl
 void cs_qsm_reset(void) { g_qsm_seen = g_qsm_flip = 0; }
 #endif
 
-/* THREAT_HIST (18.12.2026, PENDING --nodes screen vs v69; engine survey
- * 4.13): the main (butterfly) history split by threats. A quiet move's value
+/* THREAT_HIST (18.12.2026, screen ACCEPT +24.57 +/- 7.5 at 1.75M nodes,
+ * timed confirm owed; engine survey 4.13): the main (butterfly) history split by threats. A quiet move's value
  * depends on whether its from square is attacked (moving away from a
  * threat) and whether its to square is attacked (stepping into one), so
  * the table gets four planes, [from attacked][to attacked], chosen by the

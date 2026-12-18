@@ -1780,10 +1780,14 @@ class Engine:
     # rows 1 and 2; LMR_CHIST still reads rows 1 and 2 only. Same table, no
     # new memory. Needs CONT_HIST. False = v69 node-exact.
     CONT_HIST_46 = False
-    # THREAT_HIST (18.12.2026, PENDING --nodes screen vs v69; engine survey
-    # 4.13): the main history split into four planes by whether the move's
-    # from and to squares are attacked by the side not to move. One attack
-    # union per negamax node. False = v69 node-exact.
+    # THREAT_HIST (18.12.2026; engine survey 4.13): the main history split
+    # into four planes by whether the move's from and to squares are
+    # attacked by the side not to move. One attack union per negamax node.
+    # SCREEN ACCEPT 18.12.2026 on the Mac at 1.75M nodes: +24.57 +/- 7.5
+    # over 3,003 games, LLR +3.814, stopped at the 1,500-pair minimum (so
+    # the size is biased up; calibration fell back to equal nodes, so its
+    # ~1.7% NPS cost was not charged). Timed 50+0.5 confirm OWED before it
+    # ships. False = v69 node-exact.
     THREAT_HIST = False
     # TT_CUT_BONUS (18.12.2026, PENDING --nodes screen vs v69; survey small
     # items): a TT cutoff that fails high on a quiet TT move gives that move
