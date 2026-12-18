@@ -1389,7 +1389,8 @@ class Engine:
     # better ones. That closes the history-refinement vein at 0-for-4
     # (Q-01, FI-04, FI-23, FI-12). Dormant, do-not-retry.
     HIST_KEEP = False
-    # HIST_KEEP_ALL (10.12.2026, PENDING screen; engine survey 4.7): keep
+    # HIST_KEEP_ALL (10.12.2026; engine survey 4.7; NULL on box run 1:
+    # -2.64 +/- 4.3 over 10,000 games at 1.75M nodes vs CONT_HIST): keep
     # every move-ordering table across game moves -- main, continuation,
     # capture and pawn history and countermoves -- unhalved; killers are
     # still wiped. Overrides HIST_KEEP. Screened with CONT_HIST on (against
@@ -1794,7 +1795,8 @@ class Engine:
     # WDL model needs no refit. False = v68 node-exact (bench 718,610).
     QS_NNUE = True               # v69 default (+78.05 +/- 7.7 vs v68)
 
-    # CAPT_HIST (10.12.2026, PENDING screen vs v67; engine survey item 4.4,
+    # CAPT_HIST (10.12.2026; NULL on box run 1: -1.53 +/- 4.3 over 10,000
+    # games at 1.75M nodes vs v67; engine survey item 4.4,
     # the old FI-05 idea, never built before): capture history. A table keyed
     # by colour, mover, target square and victim learns which captures cut;
     # captures order on victim class plus that score (a full-strength entry
@@ -1805,7 +1807,8 @@ class Engine:
     # ablation ~19. 16 KiB per thread. False = v67 node-exact (bench 593,598).
     CAPT_HIST = False
 
-    # RFP_BLEND (10.12.2026, PENDING screen vs v67; engine survey item 4.15):
+    # RFP_BLEND (10.12.2026; NULL on box run 1: -2.50 +/- 4.2 over 10,000
+    # games at 1.75M nodes vs v67; engine survey item 4.15):
     # reverse futility returns (eval + beta) / 2 instead of the eval. How far
     # past beta a static eval sits is its least reliable part, and the
     # fail-soft value goes to the parent and the TT. Simbelmyne and Obsidian
@@ -1821,7 +1824,8 @@ class Engine:
     # >= beta. False = v67 node-exact (bench 593,598).
     FH_BLEND = False
 
-    # NMP_CUT (10.12.2026, PENDING screen vs v67; engine survey item 4.11):
+    # NMP_CUT (10.12.2026; REJECTED on box run 1: -4.99 +/- 4.5, ACCEPT H0
+    # at 8,912 games, 1.75M nodes vs v67; engine survey item 4.11):
     # null move only at expected cut nodes, with Stockfish's cut/all labels
     # (first child of a cut node is an all node, a reduced scout expects a
     # cut, an unreduced scout or a re-search flips the label). v67's labels
@@ -1830,7 +1834,8 @@ class Engine:
     # False = v67 node-exact (bench 593,598).
     NMP_CUT = False
 
-    # HINDSIGHT (10.12.2026, PENDING screen vs v67; engine survey item 4.12):
+    # HINDSIGHT (10.12.2026; NULL on box run 1: +1.29 +/- 4.3 over 10,000
+    # games at 1.75M nodes vs v67; engine survey item 4.12):
     # hindsight depth adjustment. When the move into a node was searched with
     # a reduced scout, the node compares its static eval with its parent's:
     # a reduction of 3+ plies whose move did not help the opponent (eval sum
@@ -1979,7 +1984,9 @@ class Engine:
     PV_MAX_LEN = 128
 
     SOFT_STOP_UNSTABLE_FRAC = 0.80
-    # NODE_TM (10.12.2026, PENDING screen vs v67; engine survey item 4.3):
+    # NODE_TM (10.12.2026; NULL on box run 1, timed 10+0.1 vs v67, 10,000
+    # games each: -0.17 +/- 4.6 at scale 1.0, +3.58 +/- 4.6 at 1.35;
+    # engine survey item 4.3):
     # node-fraction time management. After each completed iteration from
     # NODE_TM_MIN_DEPTH on, the soft stop fraction (after the stability
     # rule) is multiplied by (NODE_TM_BASE - f) * NODE_TM_SCALE, where f is
