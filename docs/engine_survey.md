@@ -87,6 +87,22 @@ guesses for Pygin, informed by the other engines' numbers in each section.
 Ranks 11 to 17 are in [section 4](#4-ranked-search-backlog). The net ideas are
 ranked on their own in [section 5](#5-net-ideas).
 
+**Built 18.12.2026, not yet measured.** Nine more arms exist as default-off
+toggles on v69, each with a shim in `NNUE/shims/` and a line in
+`NNUE/campaigns/box_queue_run4.txt`:
+
+| Toggle | Idea | Instrument |
+|---|---|---|
+| `QS_LAZY_NNUE` | the lazy bound at the qsearch stand-pat | timed 10+0.1 |
+| `NNUE_FINNY` | accumulator refresh cache (N4), node-identical | timed 10+0.1 |
+| `TT_WAYS` | 2-way buckets (4.9), 24 MiB on both arms | timed 10+0.1 |
+| `CONT_HIST_46` | continuation rows for plies 4 and 6 | `--nodes 1.75M` |
+| `THREAT_HIST` | threat-indexed main history (4.13) | `--nodes 1.75M` |
+| bundle 2 | `SINGEXT_MARGIN` 1 + `SINGEXT_MIN_DEPTH` 6 | `--nodes 1.75M` |
+| `TT_CUT_BONUS` | history bonus for a quiet TT move on a TT cutoff | `--nodes 1.75M` |
+| `KILLER_CLEAR` | clear the grandchildren's killers on node entry | `--nodes 1.75M` |
+| `MALUS_SHRINK` | quiet malus that shrinks with move index | `--nodes 1.75M` |
+
 ## 2. The engines
 
 22 engines read in depth. Ratings are the CCRL Blitz list dated 05.12.2026 and

@@ -1,0 +1,34 @@
+# Rented-box job queue for run 4, read by scripts/box_queue.py before EVERY
+# job (pass --queue NNUE/campaigns/box_queue_run4.txt), so a line pushed to
+# main while the box runs is picked up at the next job.
+# Format: `name: <match.py arguments>`. HALF becomes cores/2 on the box.
+# `name@9h: ...` = the job needs 9 h; it waits while less is left before the
+# deadline, and a shorter job behind it runs instead. Order is priority. A
+# name already in ~/box_results/done.txt is skipped, so never reuse a name.
+#
+# Base: v69 (cengine.py, bench 862,766). Every arm is one default-off toggle
+# built 18.12.2026; the shim docstrings carry the WHY and the tree numbers.
+#
+# Instruments (stated here, before the run):
+#   timed    10+0.1, workers cores/2, SPRT [0,4] normalized, min 1,500
+#            pairs, seed 69, openings 0-4999. For changes that move NPS
+#            (QS_LAZY_NNUE, NNUE_FINNY, TT_WAYS). NNUE_FINNY is
+#            node-identical, so only a clock can see it.
+#   nodes    --nodes 1750000, workers 0, same SPRT, seed 69, openings
+#            0-4999. For search-decision changes (CONT_HIST_46,
+#            THREAT_HIST, bundle2, TT_CUT_BONUS, KILLER_CLEAR,
+#            MALUS_SHRINK).
+#   TT_WAYS runs both arms at 24 MiB (TT_BITS 20) so the table is under
+#   pressure; its confirm, if any, runs at the shipped size.
+# A screen ACCEPT is a verdict, not a number: each one gets the fixed
+# 50+0.5 confirm on openings 5000+ before it ships.
+bench: 862766
+qslazy-screen@1.5h: NNUE/shims/engine_qslazy.py cengine.py 5000 0 --workers HALF --tc 10+0.1 --seed 69 --sprt --sprt-min-pairs 1500
+finny-screen@1.5h: NNUE/shims/engine_finny.py cengine.py 5000 0 --workers HALF --tc 10+0.1 --seed 69 --sprt --sprt-min-pairs 1500
+ttways-screen@1.5h: NNUE/shims/engine_ttways.py NNUE/shims/engine_ttways_base.py 5000 0 --workers HALF --tc 10+0.1 --seed 69 --sprt --sprt-min-pairs 1500
+cont46-screen: NNUE/shims/engine_cont46.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
+threathist-screen: NNUE/shims/engine_threathist.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
+bundle2-screen: NNUE/shims/engine_bundle2.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
+ttcutbonus-screen: NNUE/shims/engine_ttcutbonus.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
+killerclear-screen: NNUE/shims/engine_killerclear.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
+malusshrink-screen: NNUE/shims/engine_malusshrink.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
