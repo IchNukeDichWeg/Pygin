@@ -8,7 +8,7 @@ two more rows join the ordering sum, our own moves 4 and 6 plies back, and
 take the same bonus and malus at a quiet cutoff. LMR_CHIST still reads rows
 1 and 2 only. Same table, no new memory.
 
-WHY. Engine survey 4.6: Stockfish reads plies 1, 2, 3, 4 and 6.
+WHY. Engine survey, matrix row 13: Stockfish reads plies 1, 2, 3, 4 and 6.
 
 It changes move ORDER, not node cost, so the screen is fixed-node:
 

@@ -8,7 +8,7 @@ not to move at the node: moving out of a threat and stepping into one are
 scored apart. One attack union per negamax node. Same lifecycle as the old
 table, which goes unused while armed.
 
-WHY. Engine survey 4.7: Ethereal, Berserk and Stockfish index history by
+WHY. Engine survey 4.13: Ethereal, Berserk and Stockfish index history by
 threats.
 
 It changes move order and costs one attack union per node. Order is the

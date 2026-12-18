@@ -1908,7 +1908,7 @@ static __thread uint32_t g_counter[4096];
 static int g_cont_hist = 0;
 void set_cont_hist(int v) { g_cont_hist = v; }
 /* CONT_HIST_46 (18.12.2026, PENDING --nodes screen vs v69; engine survey
- * 4.6): two more continuation rows, our own moves 4 and 6 plies back
+ * matrix row 13): two more continuation rows, our own moves 4 and 6 plies back
  * (g_ctx[ply-3], g_ctx[ply-5]; same colour as the candidate, like the 2-ply
  * row). They join the quiet ORDERING sum and take the same bonus/malus as
  * rows 1 and 2; LMR_CHIST keeps reading rows 1 and 2 only. Same table, so
@@ -2739,7 +2739,7 @@ void cs_qsm_reset(void) { g_qsm_seen = g_qsm_flip = 0; }
 #endif
 
 /* THREAT_HIST (18.12.2026, PENDING --nodes screen vs v69; engine survey
- * 4.7): the main (butterfly) history split by threats. A quiet move's value
+ * 4.13): the main (butterfly) history split by threats. A quiet move's value
  * depends on whether its from square is attacked (moving away from a
  * threat) and whether its to square is attacked (stepping into one), so
  * the table gets four planes, [from attacked][to attacked], chosen by the
