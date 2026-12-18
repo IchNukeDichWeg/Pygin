@@ -6392,7 +6392,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 64; }  /* 64 = set_qs_lazy_nnue;
+int csearch_abi(void) { return 65; }  /* 65 = set_nn_finny + nn_finny_stats;
+                                       * 64 = set_qs_lazy_nnue;
                                        * 63 = set_se_params;
                                        * 62 = set_prior_cm;
                                        * 61 = set_lmr_chist;

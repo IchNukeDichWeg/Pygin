@@ -264,6 +264,75 @@ static void nn_acc_refresh_persp(const Board* b, NNAccum* a, int persp)
         }
 }
 
+/* FINNY (18.12.2026, PENDING timed screen vs v69; engine survey N4): an
+ * accumulator refresh cache. A king move that changes a perspective's view
+ * (bucket or mirror) used to rebuild that perspective from the bias plus
+ * every piece (~1 us). Each thread keeps one cached accumulator per
+ * [perspective][bucket][mirror] together with the piece sets it was built
+ * from; a refresh diffs the board against the entry, applies only the
+ * pieces that changed since that view was last used, and copies the entry
+ * out. Integer sums in a different order, so the accumulator is bit-exact:
+ * node-identical, a pure speed change (Ethereal +8.60 STC, Seer +10.67 /
+ * +5.79). Removals are applied before additions, so no intermediate holds
+ * more features than the loader's 33-feature overflow bound covers.
+ * Entries carry the net generation; nnue_load bumps it, which empties every
+ * thread's table lazily. Off = the scratch rebuild = v69 byte-exact, and
+ * the Old Engine snapshots that compile this file never call the setter.
+ * Cost: 2 x 8 x 2 entries of NN_H_MAX int16 + 12 bitboards per thread. */
+static int g_nn_finny = 0;
+void set_nn_finny(int v) { g_nn_finny = v ? 1 : 0; }
+static uint32_t g_nn_net_gen = 1;       /* bumped by nnue_load; 0 = empty */
+typedef struct {
+    int16_t  v[NN_H_MAX];
+    uint64_t bb[2][6];                  /* [colour][pt-1] the entry holds */
+    uint32_t gen;
+} NNFinny;
+static __thread NNFinny g_nn_finny_tab[2][8][2];   /* [persp][bucket][mirror] */
+static uint64_t g_nnf_refresh = 0, g_nnf_delta = 0;   /* stats: verify mode
+                                                        * only, never on the
+                                                        * play path (shared
+                                                        * lines under SMP) */
+void nn_finny_stats(uint64_t* refreshes, uint64_t* deltas)
+{
+    *refreshes = g_nnf_refresh; *deltas = g_nnf_delta;
+}
+static void nn_acc_refresh_finny(const Board* b, NNAccum* a, int persp)
+{
+    int mirror, bucket;
+    nn_view(b, persp, &mirror, &bucket);
+    a->mirror[persp] = (uint8_t)mirror;
+    a->bucket[persp] = (uint8_t)bucket;
+    NNFinny* e = &g_nn_finny_tab[persp][bucket][mirror];
+    const int h = g_net.h;
+    if (e->gen != g_nn_net_gen) {       /* first use, or a new net */
+        memcpy(e->v, g_net.b1, (size_t)h * sizeof(int16_t));
+        memset(e->bb, 0, sizeof e->bb);
+        e->gen = g_nn_net_gen;
+    }
+    const uint64_t* bbs[7] = {0, &b->pawns, &b->knights, &b->bishops,
+                              &b->rooks, &b->queens, &b->kings};
+    int16_t* acc = e->v;
+    int nd = 0;
+    for (int pass = 0; pass < 2; pass++)          /* 0: removals, 1: adds */
+        for (int c = 0; c < 2; c++)
+            for (int pt = 1; pt <= 6; pt++) {
+                uint64_t cur = *bbs[pt] & b->occ[c], old = e->bb[c][pt - 1];
+                uint64_t t = pass ? (cur & ~old) : (old & ~cur);
+                int plane = nn_plane(persp, c, pt);
+                for (; t; t &= t - 1) {
+                    const int16_t* col = nn_col(bucket, plane,
+                                                nn_osq(persp, mirror,
+                                                       __builtin_ctzll(t)));
+                    if (pass) for (int i = 0; i < h; i++) acc[i] += col[i];
+                    else      for (int i = 0; i < h; i++) acc[i] -= col[i];
+                    nd++;
+                }
+                if (pass) e->bb[c][pt - 1] = cur;
+            }
+    memcpy(a->v[persp], acc, (size_t)h * sizeof(int16_t));
+    if (g_nnue_verify) { g_nnf_refresh++; g_nnf_delta += (uint64_t)nd; }
+}
+
 static void nn_refresh(const Board* b, int ply)
 {
 #ifdef NN_LAZY_ACC
@@ -353,7 +422,8 @@ static void nn_push_apply(int ply, const Board* parent, const Board* child,
             int cmir, cbkt;
             nn_view(child, persp, &cmir, &cbkt);
             if (cmir != pa->mirror[persp] || cbkt != pa->bucket[persp]) {
-                nn_acc_refresh_persp(child, ca, persp);
+                if (g_nn_finny) nn_acc_refresh_finny(child, ca, persp);
+                else nn_acc_refresh_persp(child, ca, persp);    /* FINNY off */
                 continue;
             }
         }
@@ -985,6 +1055,7 @@ int nnue_load(const char* path)
     free(g_net.w3); free(g_net.b3); free(g_net.w4);
     n.loaded = 1;
     g_net = n;
+    g_nn_net_gen++;                     /* FINNY: every cached view is stale */
     return 0;
 }
 

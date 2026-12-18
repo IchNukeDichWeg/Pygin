@@ -1502,6 +1502,45 @@ else:
           f"{_qlz[5]} push mismatches, {_qlz[1]:,} nodes vs {_qon[1]:,} "
           "without the lazy bound" if _qlz and _qon else "run failed")
 
+# --- 5i3b. NNUE_FINNY: the refresh cache is bit-exact and used ---------- #
+# The cache only changes HOW a refreshed accumulator is summed, so the tree
+# must be node-identical to the scratch rebuild, nn_push's verify (a full
+# refresh compared with every incremental slot) must stay clean, and the
+# cache must actually serve refreshes. An endgame (king walks change the
+# bucket often) plus Kiwipete, depth 9, verify on, fresh process per mode.
+def _finny_run(on):
+    code = ("import sys, ctypes; sys.path.insert(0, '.'); import chess, cengine\n"
+            f"cengine.Engine.NNUE_FINNY = {on}\n"
+            "e = cengine.Engine(); lib = e._lib; lib.set_nnue_verify(1)\n"
+            "P = ctypes.POINTER(ctypes.c_uint64)\n"
+            "lib.nn_finny_stats.argtypes = [P, P]\n"
+            "lib.nnue_verify_stats.argtypes = [P, P]\n"
+            "n = 0\n"
+            "for f in ('8/5k2/3p4/1p1Pp2p/pP2Pp1P/P4P1K/8/8 b - - 0 50',\n"
+            "          'r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1'):\n"
+            "    lib.cs_tt_reset(); e.get_best_move(chess.Board(f), 9); n += e.nodes\n"
+            "a, b, c, d = (ctypes.c_uint64(0) for _ in range(4))\n"
+            "lib.nn_finny_stats(ctypes.byref(a), ctypes.byref(b))\n"
+            "lib.nnue_verify_stats(ctypes.byref(c), ctypes.byref(d))\n"
+            "print('FNY', int(e.USE_NNUE), n, a.value, c.value, d.value)\n")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                       text=True, timeout=300)
+    for ln in r.stdout.splitlines():
+        if ln.startswith("FNY "):
+            return [int(x) for x in ln.split()[1:]]
+    return None
+
+_fon, _foff = _finny_run(True), _finny_run(False)
+if _fon and _foff and not _fon[0]:
+    print("  skip  NNUE_FINNY: net not armed on this build (no SIMD)")
+else:
+    check("NNUE_FINNY: node-identical to the scratch refresh, accumulators exact, cache used",
+          bool(_fon and _foff) and _fon[1] == _foff[1] and _fon[2] > 0
+          and _foff[2] == 0 and _fon[3] > 0 and _fon[4] == 0 and _foff[4] == 0,
+          f"on {_fon[1]:,} nodes ({_fon[2]:,} cached refreshes, {_fon[4]} of "
+          f"{_fon[3]:,} pushes bad) vs off {_foff[1]:,} nodes"
+          if _fon and _foff else "run failed")
+
 # --- 5i4. Search toggles from the engine survey engage when armed -------- #
 # The shipped default is covered by the ladder pins. Flipped from that default
 # (on for a dormant toggle, off for a v68/v69 default), each toggle must move the
