@@ -2923,6 +2923,18 @@ void set_malus_shrink(int v) { g_malus_shrink = v ? 1 : 0; }
 static int g_tt_eval_early = 0;
 void set_tt_eval_early(int v) { g_tt_eval_early = v ? 1 : 0; }
 
+/* FUT_BEST (18.12.2026, PENDING --nodes screen vs v69; survey second pass,
+ * JustBot +7.85 / +2.18): when frontier futility prunes quiet moves at a
+ * depth-1 node, the node's fail-soft best is raised to the futility value
+ * (static eval + margin, below alpha) instead of staying at the best
+ * searched score, as Stockfish does. The pruned moves are judged to score
+ * at most that much, so the returned upper bound stops understating them.
+ * In the staged path the stager drops the futile quiets itself (XFUT2) and
+ * counts them; the raise lands once that count is non-zero, so a node that
+ * pruned nothing keeps its searched best. Mate-range values are left alone. 0 = v69 node-exact. */
+static int g_fut_best = 0;
+void set_fut_best(int v) { g_fut_best = v ? 1 : 0; }
+
 /* gravity update toward +-HIST_MAX (same shape as the Python history tables) */
 static inline void hist_update(int color, int fromto, int bonus, uint64_t thr)
 {
@@ -3009,6 +3021,7 @@ typedef struct {
     const Board* b;
     int ply;
     int fut;                            /* XFUT2: drop provably non-checking quiets */
+    int futdrop;                        /* FUT_BEST: quiets XFUT2 actually dropped */
     uint32_t counter_key, tt_key;
     int stage;                          /* 0 tt, 1 caps, 2 k0, 3 k1, 4 cnt,
                                          * 5 quiets, 6 badcaps, 7 done */
@@ -3045,7 +3058,7 @@ static void stager_init(Stager* st, const Board* b, int ply,
     st->stage = 0;
     st->k0 = g_killers[ply][0]; st->k1 = g_killers[ply][1];
     st->hist = g_history[b->turn];
-    st->ncap = st->icap = st->nbad = st->ibad = st->nqt = st->iqt = 0; st->fut = 0;
+    st->ncap = st->icap = st->nbad = st->ibad = st->nqt = st->iqt = 0; st->fut = 0; st->futdrop = 0;
     st->qlimit = st->sat = st->skipped = st->partial = st->qk = st->qpromo = 0;
 }
 
@@ -3142,8 +3155,10 @@ static uint32_t stager_next(Stager* st)
                     if (ci.ok && !((m >> 12) & 7)
                             && ((m >> MV_SHIFT_MOVER) & 7) != PT_KING
                             && !(ci.dc & (1ULL << (m & 63)))
-                            && !(ci.chk[(m >> MV_SHIFT_MOVER) & 7] & (1ULL << ((m >> 6) & 63))))
+                            && !(ci.chk[(m >> MV_SHIFT_MOVER) & 7] & (1ULL << ((m >> 6) & 63)))) {
+                        st->futdrop++;               /* FUT_BEST */
                         continue;                    /* XFUT2 */
+                    }
                     if (key == st->tt_key || key == st->k0
                             || key == st->k1 || key == st->counter_key)
                         continue;                    /* already emitted */
@@ -5728,6 +5743,15 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                    + ((g_improving && !improving) ? g_rfp_margin / 2 : 0) <= alpha);
             st.qlimit = (lmp_lim < 999 && best > -MATE_THRESH) ? lmp_lim - nq : 0;
             m = stager_next(&st);
+            /* FUT_BEST: raise only once the stager has really dropped a
+             * futile quiet, as the unstaged path raises at its `continue`.
+             * prune_eval, alpha and the margin are fixed at a depth-1
+             * non-PV node, so the value is the same whenever it lands. */
+            if (g_fut_best && st.futdrop && best > -MATE_THRESH) {
+                int fv = prune_eval + g_fut_margin
+                       + ((g_improving && !improving) ? g_rfp_margin / 2 : 0);
+                if (fv > best && fv < MATE_THRESH) best = fv;
+            }
             if (!m) break;
             i += st.skipped; st.skipped = 0;
         } else {
@@ -5793,8 +5817,14 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         if (g_prune && quiet && !is_pv && !in_chk && !gives_check && depth == 1
                 && best > -MATE_THRESH
                 && prune_eval + g_fut_margin
-                   + ((g_improving && !improving) ? g_rfp_margin / 2 : 0) <= alpha)
+                   + ((g_improving && !improving) ? g_rfp_margin / 2 : 0) <= alpha) {
+            if (g_fut_best) {                            /* FUT_BEST */
+                int fv = prune_eval + g_fut_margin
+                       + ((g_improving && !improving) ? g_rfp_margin / 2 : 0);
+                if (fv > best && fv < MATE_THRESH) best = fv;
+            }
             continue;    /* frontier futility (P-04: declining node cuts more) */
+        }
 
         if (quiet) {
             if (g_cont_hist || g_pawn_hist)
@@ -6622,7 +6652,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 72; }  /* 72 = set_tt_eval_early;
+int csearch_abi(void) { return 73; }  /* 73 = set_fut_best;
+                                       * 72 = set_tt_eval_early;
                                        * 71 = set_malus_shrink;
                                        * 70 = set_killer_clear;
                                        * 69 = set_tt_cut_bonus;
