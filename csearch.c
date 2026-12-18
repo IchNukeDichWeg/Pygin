@@ -2282,8 +2282,10 @@ void set_tt_grow(int v) { g_tt_grow = v ? 1 : 0; tt_window_reset(); }
  * median, 3/3 pairs positive. Node-identical (a prefetch is a hint; raw
  * key is fine, the EP-01 fixup diverges only on rare phantom-ep nodes).
  * Timed Elo measured as part of the FI-26a batch A/B. */
-#define TT_PREFETCH(k) do { if (g_tt) { const char* _p = (const char*)&g_tt[(k) & TT_MASK]; \
-    __builtin_prefetch(_p, 0, 3); __builtin_prefetch(_p + 23, 0, 3); } } while (0)
+#define TT_PREFETCH(k) do { if (g_tt) { const char* _p = (const char*)&g_tt[(k) & TT_MASK \
+        & (g_tt_ways == 2 ? ~(uint64_t)1 : ~(uint64_t)0)];   /* TT_WAYS: pair base */ \
+    __builtin_prefetch(_p, 0, 3); __builtin_prefetch(_p + 23, 0, 3); \
+    if (g_tt_ways == 2) __builtin_prefetch(_p + 47, 0, 3); } } while (0)
 /* FI-113 (2026-08-27): prefetch BOTH cache lines, keep-in-cache hint.
  * 24-byte entries mean 2 of every 8 straddle a 64-byte line, and the old
  * single prefetch with hint 0 (non-temporal) covered only the first line
@@ -2432,6 +2434,7 @@ static TTEntry* tt_calloc(size_t n)
 }
 
 static TTEntry* g_tt = NULL;
+static int g_tt_ways = 1;   /* TT_WAYS: 1 = direct-mapped (v69), 2 = pairs */
 static int g_use_tt = 1;
 static int g_gen = 0;       /* step 6: bumped per root search; old-gen entries
                              * are freely replaceable (TT now PERSISTS across
@@ -2592,6 +2595,45 @@ static inline int tt_load(const TTEntry* t, uint64_t key, TTEntry* out)
     if ((e.key_x ^ e.d1 ^ e.d2) != key) return 0;
     *out = e;
     return 1;
+}
+
+/* TT_WAYS (18.12.2026, PENDING screen vs v69; engine survey 4.9): a 2-way
+ * bucketed table. The table has always been direct-mapped: one 24-byte
+ * slot per index, so two hot positions that share an index evict each other
+ * even while the table has room. With 2 ways, a key maps to an aligned PAIR
+ * of slots; a probe returns the slot holding the key, and on a miss it
+ * returns the pair's weaker slot as the store target: a dead FI-115 entry
+ * (more men than the root, can never recur) first, then an entry from an
+ * older search, then the shallower one. Every caller keeps its own per-slot
+ * replacement rule on the slot it is handed, so only the choice of slot is
+ * new. Same memory, same entry format. 17 of 22 surveyed engines bucket
+ * (Simbelmyne's smaller entries +16.38). The gain only shows when the table
+ * is under pressure, so the screen runs a SMALL table on both sides (24 MiB
+ * at 10+0.1, like the FI-115 screen) and the confirm at the shipped size.
+ * TT_PREFETCH takes the pair base and adds a third line (a 48-byte pair can
+ * span three). Stores re-pick their slot (tt_slot again) when the subtree
+ * may have refilled the pair since the probe. The victim score mirrors the
+ * callers' replacement rule (depth + the FI-48 exact bonus), and a slot
+ * never written goes first.
+ * 1 = v69 node-exact (the pair base is never computed). */
+void set_tt_ways(int w) { g_tt_ways = (w == 2) ? 2 : 1; }
+static inline int tt_exact_bonus(TTEntry cur);     /* defined with FI-48 */
+static inline int tt_worth(TTEntry e)
+{
+    if (!e.key_x && !e.d1 && !e.d2) return -8192;      /* never written */
+    int w = TT_DEPTH(e) + tt_exact_bonus(e);           /* the callers' rule */
+    if (TT_GEN(e) == (int)(uint16_t)g_gen) w += 1024;   /* this search */
+    if (g_tt_deadtag && TT_PC(e) && TT_PC(e) > g_root_pc) w -= 4096;
+    return w;
+}
+static inline TTEntry* tt_slot(uint64_t key)
+{
+    if (g_tt_ways != 2) return &g_tt[key & TT_MASK];
+    TTEntry* b0 = &g_tt[key & TT_MASK & ~(uint64_t)1];
+    TTEntry e0 = tt_snapshot(b0), e1 = tt_snapshot(b0 + 1);
+    if ((e0.key_x ^ e0.d1 ^ e0.d2) == key) return b0;
+    if ((e1.key_x ^ e1.d1 ^ e1.d2) == key) return b0 + 1;
+    return tt_worth(e1) < tt_worth(e0) ? b0 + 1 : b0;   /* miss: the victim */
 }
 
 /* EP-01: FIDE-exact ep in the position hash -- CONFIRMED into v40
@@ -4491,6 +4533,8 @@ void set_lmr_badcap(int v) { g_lmr_badcap = v ? 1 : 0; }
 static void tt_store_terminal(TTEntry* t, uint64_t key, int val, int ply)
 {
     if (!g_term_store || !g_use_tt || t == NULL || CS_UNWINDING()) return;
+    if (g_tt_ways == 2) t = tt_slot(key);   /* TT_WAYS: re-pick after the
+                                             * subtree reshuffled the pair */
     int sv = val;
     if (sv >= MATE_THRESH) sv += ply;                /* node -> ply-relative */
     else if (sv <= -MATE_THRESH) sv -= ply;
@@ -4523,6 +4567,8 @@ static inline void qs_tt_store(TTEntry* t, uint64_t key, int val, int ply,
     /* FI-71: the slot pointer is computed once at the probe and threaded
      * in -- every call site is inside `if (use_qtt ...)`, and g_tt cannot
      * change mid-search, so it is never NULL here. Byte-identical output. */
+    if (g_tt_ways == 2) t = tt_slot(key);   /* TT_WAYS: the subtree may have
+                                             * filled the pair since the probe */
     TTEntry cur = tt_snapshot(t);   /* FB-12 */
     uint64_t ck = cur.key_x ^ cur.d1 ^ cur.d2;
     int replace = (ck == key)
@@ -4696,7 +4742,7 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
     int qs_sh_flag = -1, qs_sh_val = 0;  /* FI-30(a): hit's flag+value */
     if (use_qtt) {
         if (!key) key = board_key(b);
-        qslot = &g_tt[key & TT_MASK];    /* FI-71 */
+        qslot = tt_slot(key);            /* FI-71; TT_WAYS */
         TTEntry e;
         if (tt_load(qslot, key, &e)) {
             tt_eval = TT_EVAL(e);
@@ -4745,7 +4791,7 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
         n = gen_legal(b, moves);                     /* full evasions */
         if (n == 0) {                                /* checkmate */
             if (use_qtt)                             /* FI-54: permanent fact */
-                tt_store_terminal(&g_tt[key & TT_MASK], key,
+                tt_store_terminal(tt_slot(key), key,
                                   -CS_INF + ply, ply);
             return -CS_INF + ply;
         }
@@ -5057,7 +5103,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                                       * perturb the cutoff gate below) */
     TTEntry* tte = NULL;
     if (g_use_tt && g_tt) {         /* FB-13b: g_tt may be NULL (failed alloc) */
-        tte = &g_tt[key & TT_MASK];
+        tte = tt_slot(key);                          /* TT_WAYS */
         TTEntry e;
         if (tt_load(tte, key, &e)) {
             tt_move = TT_MOVE(e);
@@ -5302,6 +5348,9 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                     PC_RESYNC(b);
                     if (g_use_tt && tte && ns < MATE_THRESH
                         && !CS_UNWINDING()) {
+                        if (g_tt_ways == 2) tte = tt_slot(key);  /* TT_WAYS:
+                                             * the null and verify searches
+                                             * may have refilled the pair */
                         if (!g_cb2) {
                             tt_store_raw(tte, key, ns, 0, depth, TT_LOWER,
                                          store_eval, 0);      /* FI-106 */
@@ -5757,6 +5806,8 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
      * reaching here, but a garbage store would poison EVERY later search
      * through the shared, persistent table). */
     if (g_use_tt && tte && !CS_UNWINDING()) {   /* FB-13b: tte NULL when TT-less */
+        if (g_tt_ways == 2) tte = tt_slot(key); /* TT_WAYS: re-pick after the
+                                                  * subtree reshuffled the pair */
         TTEntry cur = tt_snapshot(tte);   /* FB-12 */
         uint64_t cur_key = cur.key_x ^ cur.d1 ^ cur.d2;
         /* FI-48: flag hoisted above the replace test (the shield needs it). */
@@ -5938,7 +5989,7 @@ static uint32_t root_search(const Board* rb, int depth, int alpha, int beta,
      * -> seed the ordering from the persistent TT's stored best move. */
     if (g_root_order && !g_is_helper && !prev_key && g_use_tt && g_tt) {
         TTEntry e;
-        if (tt_load(&g_tt[key & TT_MASK], key, &e))
+        if (tt_load(tt_slot(key), key, &e))
             prev_key = TT_MOVE(e);
     }
     order_moves(&b, moves, n, 0, 0, prev_key, NULL, NULL, NULL, NULL);
@@ -6065,7 +6116,7 @@ static uint32_t root_search(const Board* rb, int depth, int alpha, int beta,
         int flag = (best <= alpha_orig) ? TT_UPPER
                  : (best >= beta)       ? TT_LOWER : TT_EXACT;
         PC_RESYNC(rb);
-        tt_store_raw(&g_tt[key & TT_MASK], key, best,
+        tt_store_raw(tt_slot(key), key, best,
                      best_move & 0x7FFF, depth, flag, TT_EVAL_NONE, 1);
     }
     *out_score = best;
@@ -6349,7 +6400,7 @@ uint32_t cs_tt_probe_move(uint64_t pawns, uint64_t knights, uint64_t bishops,
                          occ_w, occ_b, turn, ep, castling);
     uint64_t key = board_key(&b);
     TTEntry e;
-    return tt_load(&g_tt[key & TT_MASK], key, &e) ? (TT_MOVE(e) & 0x7FFF) : 0;
+    return tt_load(tt_slot(key), key, &e) ? (TT_MOVE(e) & 0x7FFF) : 0;
 }
 
 /* Exported: fixed-depth alpha-beta (compat wrapper kept for the NPS/verify
@@ -6392,7 +6443,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 65; }  /* 65 = set_nn_finny + nn_finny_stats;
+int csearch_abi(void) { return 66; }  /* 66 = set_tt_ways;
+                                       * 65 = set_nn_finny + nn_finny_stats;
                                        * 64 = set_qs_lazy_nnue;
                                        * 63 = set_se_params;
                                        * 62 = set_prior_cm;

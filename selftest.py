@@ -1587,6 +1587,40 @@ check("CORR_FULL = 2 (damped): its own tree, not off and not mode 1",
       f"mode 2 {_cf2:,} vs mode 1 {_cf1:,} vs off {_tg_off:,} nodes"
       if None not in (_cf2, _cf1, _tg_off) else "run failed")
 
+# TT_WAYS is an int (1 = v69 direct-mapped, 2 = pairs): 2 must move the tree.
+_tw2 = _toggle_nodes("TT_WAYS", "2")
+check("TT_WAYS = 2 (2-way buckets): the tree moves (3 positions, d10)",
+      None not in (_tw2, _tg_off) and _tw2 != _tg_off,
+      f"2-way {_tw2:,} vs direct-mapped {_tg_off:,} nodes"
+      if None not in (_tw2, _tg_off) else "run failed")
+# Under pressure (a 1.5 MiB table) the 2-way search must run and stay
+# within 25% of direct-mapped over 16 UHO positions at depth 11 (measured
+# 3,428,618 vs 3,263,598). Single positions swing 2x either way with the
+# table policy, so fewer positions would read noise. This guards against a
+# broken pair (out of range, crash, a probe that finds nothing) only; a
+# subtle policy bug is left to the games.
+def _tw_small(w):
+    code = ("import sys, gzip; sys.path.insert(0, '.'); import chess, cengine\n"
+            f"cengine.Engine.TT_WAYS = {w}; cengine.Engine.TT_BITS = 16\n"
+            "e = cengine.Engine(); n = 0\n"
+            "fens = [l.split(' c')[0].strip() for l in gzip.open("
+            "'data/UHO_Lichess_4852_v1.epd.gz', 'rt')][:400:25]\n"
+            "for f in fens:\n"
+            "    e._lib.cs_tt_reset(); e.get_best_move(chess.Board(f), 11); n += e.nodes\n"
+            "print('TWS', n)\n")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                       text=True, timeout=600)
+    for ln in r.stdout.splitlines():
+        if ln.startswith("TWS "):
+            return int(ln.split()[1])
+    return None
+_tws1, _tws2 = _tw_small(1), _tw_small(2)
+check("TT_WAYS = 2 at a 1.5 MiB table: runs, its own tree, within 25% of direct-mapped (16 positions, d11)",
+      None not in (_tws1, _tws2) and _tws1 != _tws2
+      and abs(_tws2 - _tws1) <= _tws1 // 4,
+      f"2-way {_tws2:,} vs direct-mapped {_tws1:,} nodes"
+      if None not in (_tws1, _tws2) else "run failed")
+
 # SE_DOUBLE only acts on top of SINGULAR_EXT: on-both must differ from SE
 # alone, or the toggle is dead.
 def _toggle_nodes2(attrs):
