@@ -1809,6 +1809,9 @@ class Engine:
     # soon as it is computed, so early exits (RFP, null move, probcut) no
     # longer make the next visit pay for the net again. Takes only an
     # empty, old, dead or depth<=0 slot. Moves NPS, so timed. False = v69.
+    # Oracle 18.12.2026 (throwaway counting build, bench at d11): net calls
+    # 403,589 -> 324,631 (-19.6%), per node 0.468 -> 0.407; nodes
+    # 862,766 -> 797,149.
     TT_EVAL_EARLY = False
     # FUT_BEST (18.12.2026, PENDING --nodes screen vs v69): when frontier
     # futility prunes quiets at depth 1, the node's fail-soft best rises to
