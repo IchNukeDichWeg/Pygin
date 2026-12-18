@@ -14,21 +14,16 @@ every survey item that was measured on main.
   in the source for all 22 engines.
 - Main has shipped five survey items (QS_NNUE in v69; SINGULAR_EXT,
   CONT_HIST, LMR_CHIST and IMPROVING in v68). Nine more read NULL or
-  REJECTED. Five are built and waiting for a screen.
+  REJECTED. Nine arms are built and queued for box run 4.
 
 ## 1. Built, screen pending (box time only)
 
-Shims exist in `NNUE/shims/`. Check `NNUE/campaigns/box_queue*.txt` first:
-another session may have queued them already. The instrument for each is in
-its toggle comment in `cengine.py`.
-
-| Toggle | Survey item | Shim |
-|---|---|---|
-| TT_WAYS | 4.9 bucketed TT | `engine_ttways.py` vs `engine_ttways_base.py` |
-| NNUE_FINNY | N4 refresh cache | `engine_finny.py` |
-| CONT_HIST_46 | 4.2, plies 4 and 6 | `engine_cont46.py` |
-| QS_LAZY_NNUE | lazy bound at the qsearch stand-pat | `engine_qslazy.py` |
-| THREAT_HIST | 4.13 threat-indexed main history | `engine_threathist.py` |
+Nine arms are built, each with a shim in `NNUE/shims/` and a line in
+`NNUE/campaigns/box_queue_run4.txt`, which holds the instrument for each.
+The survey's section 1 lists them in its "Built 18.12.2026" table:
+QS_LAZY_NNUE, NNUE_FINNY, TT_WAYS, CONT_HIST_46, THREAT_HIST, singular
+bundle 2, TT_CUT_BONUS, KILLER_CLEAR and MALUS_SHRINK. Run 4 is the next box
+job; nothing in this file needs to be added to it.
 
 ## 2. Not built yet, ranked by the second-pass evidence
 
