@@ -25,6 +25,11 @@ worth in Pygin. Where a number below is my own guess, it says so.
 7. [Method and limits](#7-method-and-limits)
 8. [Appendix: open-source engines rated 3000+ on CCRL](#8-appendix-open-source-engines-rated-3000-on-ccrl)
 
+Companion files: [engine_survey_corr.md](engine_survey_corr.md) (why
+correction history lost) and [engine_survey_ports.md](engine_survey_ports.md)
+(port specs for four small items). The start file for the next session is
+[engine_survey_next.md](engine_survey_next.md).
+
 ## 1. The short version
 
 Pygin's own placement is about 3258 ±11 on the CCRL Blitz scale, measured for
@@ -106,7 +111,7 @@ main. The sections in 4 still describe the ideas as of the first pass.
 | 4.10 Improving flag | IMPROVING | SHIPPED v68 | screen ACCEPT H1, confirm inside the v68 bundle |
 | 4.3 Node-fraction time | NODE_TM | NULL | −0.17 ±4.6 (scale 1.0), +3.58 ±4.6 (1.35), 10+0.1 |
 | 4.4 Capture history | CAPT_HIST | NULL | −1.53 ±4.3, 10,000 games at 1.75M nodes |
-| 4.5 Correction history | CORR_FULL | REJECTED twice | −99.90 ±8.2 (undamped), −66.63 ±8.1 (damped) |
+| 4.5 Correction history | CORR_FULL | REJECTED twice | −99.90 ±8.2 (undamped), −66.63 ±8.1 (damped); likely causes in [engine_survey_corr.md](engine_survey_corr.md) |
 | 4.6 Double extension | SE_DOUBLE | NULL | +1.63 ±3.9 over 10,000 games |
 | 4.11 NMP at cut nodes | NMP_CUT | REJECTED | −4.99 ±4.5, H0 at 8,912 games |
 | 4.12 Hindsight | HINDSIGHT | NULL | +1.29 ±4.3 |
@@ -128,8 +133,9 @@ continuation history, improving, the net at qsearch) also paid in Pygin. Many
 of the second-tier items read NULL against v67, the core before v68. Several
 of those engines measured their gains on a search that already had the
 first-tier items, so a retest on the v69 core is not the same experiment.
-Correction history lost by large margins twice. That suggests an interaction
-with Pygin's net and pruning rather than a small effect.
+Correction history lost by large margins twice. The third pass traced that to
+three places where Pygin's code differs from every engine read, not to the
+idea itself (4.5 and [engine_survey_corr.md](engine_survey_corr.md)).
 
 Ranks 11 to 17 are in [section 4](#4-ranked-search-backlog). The net ideas are
 ranked on their own in [section 5](#5-net-ideas).
@@ -208,11 +214,19 @@ entries was not checked.
 |---|---|---|---|---|---|---|---|---|---|
 | [Triumviratus](https://github.com/Tors3/Triumviratus) | 8.0 | 3786 | 3647 | C++ | `36615aa` | started from a small hobby engine; by its own README the rated 8.0 search and net inference were built on Stockfish 19 code, rewritten in 8.1 | 6 material experts x 32 kb + threats + pawn pairs -> 1024, 32-32-1, 32 stacks | ~204 | nearly every search constant SPSA-tuned, Elo noted per constant |
 | [Gaia](https://github.com/jromang/gaiachess) | 4.4.3 | 3778 | 3640 | Rust | `a0dcf94` | rewrite of the author's old engine; its time-management constants match Stockfish 18 | 32 kb x 2 + threats + pawn pairs -> 1024, 32-64-32-1 gated, 32 out | ~113 | factorised LMR, child-eval move ordering; no SPRT history (release drops) |
-| [Coda](https://github.com/adamtwiss/coda) | 0.9.4 | 3768 | 3638 | Rust | `266fd7a` | rewrite of the author's earlier engine; idea sources and seeded constants listed in its own audit | 16 kb + threats + pawn pairs -> 1024, 32-32-1, 8 out | ~95.4 | 2,883 commits, most with an Elo line, including many H0 results |
+| [Coda](https://github.com/adamtwiss/coda) | 0.9.4 | 3768 | 3638 | Rust | `266fd7a` | rewrite of the author's earlier engine; idea sources and seeded constants listed in its own audit | 16 kb + threats -> 1024 pairwise, 16 (dual activation)-32-1, 8 out; pawn pairs added after 0.9.4 | 93.7 (rated), 95.4 (HEAD) | 2,883 commits, most with an Elo line, including many H0 results |
 | [Cinder](https://github.com/brunocodutra/cinder) | 0.6.1 | 3761 | 3636 | Rust | `6c794f8` | original | 32 kb + threats + pawn pairs -> 1024, 32-64-1 gated, 8 out | ~89.3 | almost every margin is a tuned formula over yes/no node facts |
 | [pawnocchio](https://github.com/JonathanHallstrom/pawnocchio) | 2.0 (40/15: 2.0.1) | 3757 | 3641 | Zig | `bd86090` | original; credits Stormphrax as its main inspiration | 16 kb + threats + pawn pairs -> 768, 16 (dual activation)-32-1, 8 out | 68.4 | no killers, no countermoves |
-| [Hobbes](https://github.com/kelseyde/hobbes-chess-engine) | 4.0 | 3756 | 3636 | Rust | `e413e29` | original; rewrite of the author's earlier engine | 16 kb + threats + pawn pairs -> 1024, 16-32-1, 8 out | ~91.2 | factorised LMR, net history file with an Elo per net |
-| [JustBot](https://github.com/HasanFakih21/JustBot) | 0.6.0 | 3749 | 3601 | Rust | `81e75bc` | original, first commit 02.05.2026 | 16 kb x 768 -> 1024, 16-32-1, 8 out | ~25.3 | no threat or pawn-pair inputs, no multicut, no killers; 3749 within seven months |
+| [Hobbes](https://github.com/kelseyde/hobbes-chess-engine) | 4.0 | 3756 | 3636 | Rust | `e413e29` | original; rewrite of the author's earlier engine | 16 kb + threats + pawn pairs -> 1024, 16-32-1, 8 out | 91.2 | factorised LMR, net history file with an Elo per net |
+| [JustBot](https://github.com/HasanFakih21/JustBot) | 0.6.0 | 3749 | 3601 | Rust | `81e75bc` | original, first commit 02.05.2026 | 16 kb x 768 -> 1024, 16-32-1, 8 out | 25.3 | no threat or pawn-pair inputs, no multicut, no killers; 3749 within seven months |
+
+All seven Blitz ratings are 1-CPU entries. On 40/15 six of the seven are
+4-CPU entries and JustBot's is 1-CPU, so that column does not compare like
+with like; on 1-CPU 40/15 entries the order is Triumviratus 3631, Gaia 3621,
+Coda 3613, pawnocchio 3612, Hobbes 3610, Cinder 3607, JustBot 3595. Ratings
+are from the lists of 05.12 and 08.12; by the 12.12 and 14.12 lists they had
+moved by at most 6 points. Triumviratus 8.1, which drops the Stockfish code,
+now has its own 1-CPU Blitz entry at 3786 ±9 over 4,913 games.
 
 All seven read commits are newer than the rated builds. Cinder's is four months
 newer, and the 3b matrix stars its cells that changed since 0.6.1.
@@ -387,12 +401,12 @@ pass (`89e4fa6`); the status table in section 1 lists what has shipped since.
 | 42 | Upcoming repetition (cuckoo) | y | y | y | y\* | y | y | y | y |
 | 43 | King buckets | 32 x 6 experts\* | 32 x 2 | 16 | 32\* | 16 | 16 | 16 | 8 |
 | 44 | Threat inputs | y | y | y | y | y | y | n | **16 scalars** |
-| 45 | Pawn-pair inputs | y | y | y | y | y | y | n | n |
+| 45 | Pawn-pair inputs | y | y | y\* | y | y | y | n | n |
 | 46 | Accumulator width | 1024 | 1024 | 1024 | 1024 | 768 | 1024 | 1024 | **256** |
-| 47 | Layers after accumulator | 32-32-1 | 32-64-32-1 | 32-32-1 (?) | 32-64-1\* | 16-32-1 | 16-32-1 | 16-32-1 | 32-32-1 |
+| 47 | Layers after accumulator | 32-32-1 | 32-64-32-1 | 16-32-1 | 32-64-1\* | 16-32-1 | 16-32-1 | 16-32-1 | 32-32-1 |
 | 48 | Output buckets | 32 | 32 | 8 | 8 | 8 | 8 | 8 | **1** |
 | 49 | FT activation | pairwise | pairwise | pairwise | pairwise | pairwise | pairwise | pairwise | CReLU |
-| 50 | Net size (MB) | ~204\* | ~113 | ~95.4 | ~89.3 | 68.4 | ~91.2 | ~25.3 | 3.2 |
+| 50 | Net size (MB) | ~204\* | ~113 | 95.4\* | ~89.3 | 68.4 | 91.2 | 25.3 | 3.2 |
 | 51 | Training data | Lc0 + SF data | mixed | Lc0 + self-play | Lc0 | self-play | self-play | self-play | - |
 | 52 | Trainer | nnue-pytorch | bullet | bullet | bullet | bullet | bullet | bullet | - |
 
@@ -465,7 +479,7 @@ majority. The lazy-bound shortcut (FI-106) is not applied in qsearch yet.
 
 **Second pass (18.12.2026).** All seven added engines run the net at every
 qsearch node, and none has an on/off number. A related result: Hobbes gained
-+12.17 (PR #241) and JustBot +4.66 (PR #128) by writing the
++12.17 (PR #241) and JustBot +4.66, +5.30 ±2.97 at LTC (PR #128), by writing the
 static eval to the TT as soon as it is computed, so the net is not paid for
 twice. In Pygin, negamax ignores depth-0 TT evals while QS_NNUE is off, because
 they hold the hand-crafted eval
@@ -700,6 +714,31 @@ rules, was rejected
 twice on main (−99.90 and −66.63, see the status table in section 1), so the
 coverage gap does not explain Pygin's result.
 
+**Third pass (18.12.2026): why Pygin's version lost.** A line-by-line
+comparison with nine engines found three places where Pygin's code differs from
+all of them, each large enough to cost tens of Elo. Details, line numbers and
+five retry variants are in [engine_survey_corr.md](engine_survey_corr.md).
+
+- Negamax replaces the eval with the TT search value first and then adds the
+  correction on top ([csearch.c#L5381-L5405](https://github.com/IchNukeDichWeg/Pygin/blob/c2636ef88ef2b26c83a1284e821aba569b8e3946/csearch.c#L5381-L5405)), so a
+  TT-sharpened node prunes on a search result plus a learned bias. All nine
+  references correct first and let the TT value replace the corrected eval.
+  Pygin's own qsearch has the right order.
+- The damped mode learns from `best - raw eval`
+  ([csearch.c#L5992](https://github.com/IchNukeDichWeg/Pygin/blob/c2636ef88ef2b26c83a1284e821aba569b8e3946/csearch.c#L5992)); every reference learns from
+  `best - corrected eval`. With the gravity update the raw target makes an
+  entry settle near 100 cp times how one-signed the gaps are, whatever their
+  size.
+- The undamped mode learns at up to half a step per update, about 8x faster
+  than Stash, with entries allowed to reach ±512 cp. That fits the measured
+  47% of corrections at the cap.
+
+Both screens also ran on v67, where the qsearch stand-pat was still the
+hand-crafted eval, so the tables partly learned the gap between the two evals.
+None of this was run; how often each case fires is inferred. The minimal
+consensus port (correct first, learn the residual, Obsidian's update) is the
+retry to screen first, after a counting build sizes the first point.
+
 **Cost.** 1 to 2 days. Incremental pawn and non-pawn keys come first (FI-31),
 built node-exact and measured for NPS with `bench/nps13.py`. Then the tables.
 
@@ -911,7 +950,7 @@ gained +6.30 ±5.06 over 5,365 games
 ([tt.h#L45](https://github.com/Tors3/Triumviratus/blob/36615aa8e976fdf6d152fc1b508e49dbbd28840c/source/tt.h#L45)).
 That is the closest case to Pygin's 1 x 24-byte entry. Cinder's buckets of 3
 read +3.08 (`2ee89e7`, 8 MB hash). JustBot's clustered TT read +10.38 (PR #33,
-early).
+early; the PR also changed the replacement rule).
 
 **Cost.** About a day: new entry layout, cluster probe, replacement rule, and
 the FI-115 policy carried over.
@@ -936,7 +975,8 @@ probing a cluster costs a few cycles.
 
 **Pygin now.** RFP `80*(depth - improving)`, depth ≤ 6
 ([csearch.c#L4833](https://github.com/IchNukeDichWeg/Pygin/blob/89e4fa65e595f7fc2f3257c0c3daac892a40a4a0/csearch.c#L4833)),
-with improving fixed at 0. LMP is a table of 6/10/14 for depths 1 to 3
+with improving fixed at 0 at the first pass (IMPROVING is on since v68, see
+the status table in section 1). LMP is a table of 6/10/14 for depths 1 to 3
 ([csearch.c#L5040](https://github.com/IchNukeDichWeg/Pygin/blob/89e4fa65e595f7fc2f3257c0c3daac892a40a4a0/csearch.c#L5040)).
 Futility at depth 1 only, margin 150. SEE pruning covers bad captures only
 ([csearch.c#L5091](https://github.com/IchNukeDichWeg/Pygin/blob/89e4fa65e595f7fc2f3257c0c3daac892a40a4a0/csearch.c#L5091));
@@ -945,8 +985,8 @@ the quiet version (SEE_PRUNE) was deleted.
 **Tried before.** P-04 (improving) was a dead null at v34 (+0.38). Its
 re-test under the net was blocked in the 31.08.2026 campaign by two confirmed
 defects in the improving code (shim `engine_p2_improving`, commit `0a128b1`),
-so fix those first. Many margin sweeps were null in the Python and early C
-eras.
+so fix those first. (Both were fixed later: IMPROVING shipped in v68.) Many
+margin sweeps were null in the Python and early C eras.
 
 **Why a retry could differ.** Most of those measurements predate the net. A
 net's static eval is closer to the search result, so a margin that was unsafe
@@ -961,9 +1001,9 @@ ablation: RFP ~88, improving ~31, LMP ~23, futility ~1, SEE pruning ~5. Guess
 
 **Second pass (18.12.2026).** JustBot's improving terms in RFP, LMP and
 NMP read +18.50, +20.29 and +15.71 while the engine was weak (PRs #38 to #40).
-Cinder: treating in-check nodes as not improving +5.72 (`0fef9e2`). Triumviratus
+Cinder: treating in-check nodes as not improving +5.72 (`0fef9e2`, at 1+0.01). Triumviratus
 scales LMP by a continuous improvement slope instead of a yes/no flag: +4.59
-±2.79.
+±2.79 (SPRT [-1, 2], an 8.1 change, not in the rated 8.0).
 
 **Cost.** 2 to 4 hours each.
 
@@ -989,7 +1029,7 @@ no new plumbing. NULL_DIV 5 and 7 have been screened before.
 **Elo.** Guess +2 to +6.
 
 **Second pass (18.12.2026).** Mixed on the cut-node gate. Cinder's
-cut-node-only NMP read +4.98 (`fdd96fb`) and JustBot is cut-node only. Coda
+cut-node-only NMP read +4.98 (`fdd96fb`, at 1+0.01) and JustBot is cut-node only. Coda
 went the other way: allowing null move at all non-PV nodes gained +1.1 ±0.9
 (`04f2510`), and Hobbes has no cut-node gate. The eval term in R has better
 support: Hobbes +13.05 (PR #201).
@@ -1139,11 +1179,21 @@ before it ships.
 | Prior-countermove bonus on fail-low | Halogen, Reckless, Hobbes, JustBot, Coda | Halogen +6.36 / +2.65 (`6a45c42`); JustBot +3.94 (PR #145); Coda +1.2 (`b8c1d7a`) | not done | +1 to +4 |
 | Quiet malus that shrinks with move index | Reckless, JustBot | Reckless +4.67 / +5.18 (`5e669a6`); JustBot +3.42 / +2.45 (PR #203); Cinder's version +0.22 ±1.37 (`c56398d`) | flat malus to all tried quiets | +0 to +3 |
 | TT score replaces eval when the bound allows | Sirius ~8, Weiss | ablation | done (`prune_eval = tt_sh_val`) | already in |
-| Write the static eval to the TT as soon as it is computed | Hobbes, JustBot | Hobbes +12.17 (PR #241), +4.67 (PR #232); JustBot +4.66 (PR #128) | eval stored only when the node finishes ([csearch.c#L5286](https://github.com/IchNukeDichWeg/Pygin/blob/89e4fa65e595f7fc2f3257c0c3daac892a40a4a0/csearch.c#L5286)) | +1 to +4, more with QS_NNUE |
+| Write the static eval to the TT as soon as it is computed | Hobbes, JustBot | Hobbes +12.17 ±5.46 (PR #241); JustBot +4.66 STC, +5.30 LTC (PR #128). Hobbes PR #232 (+4.67) was the plain eval store Pygin already has | eval stored only when the node finishes ([csearch.c#L5286](https://github.com/IchNukeDichWeg/Pygin/blob/89e4fa65e595f7fc2f3257c0c3daac892a40a4a0/csearch.c#L5286)) | +1 to +4, more with QS_NNUE |
 | Update the previous move's history from the eval swing | Hobbes, JustBot, Gaia, pawnocchio | JustBot +8.44 at 40+0.4 (PR #196); Hobbes +1.63 (PR #141) | not done | +1 to +4 |
-| Skip LMP and futility for moves that give a direct check; LMR term for them | JustBot | futility guard +7.55 (PR #59), LMP guard +2.18 (PR #60), LMR term +7.33 / +5.51 (PR #155) | futility already exempts possible checks; LMP does not ([csearch.c#L5065-L5080](https://github.com/IchNukeDichWeg/Pygin/blob/89e4fa65e595f7fc2f3257c0c3daac892a40a4a0/csearch.c#L5065-L5080)) | +1 to +4 |
+| Skip LMP and futility for moves that give a direct check; LMR term for them | JustBot | futility guard +7.55 (PR #59), LMP guard +2.18 (PR #60); PR #155 (+7.33 / +5.51) bundles the check term with two other LMR terms | futility already exempts every check; LMR never reduces a checking move and the check extension adds a ply; LMP does not exempt checks ([csearch.c#L5065-L5080](https://github.com/IchNukeDichWeg/Pygin/blob/89e4fa65e595f7fc2f3257c0c3daac892a40a4a0/csearch.c#L5065-L5080)) | +1 to +4 |
 | Raise the best score to the futility value when futility prunes | JustBot | +7.85 / +2.18 (PR #202) | pruned move leaves `best` unchanged | +1 to +2 |
 | Extra time when the opponent does not play the expected reply | Triumviratus, Coda | Triumviratus +6.23 ±6.75 at 40+0.4, neutral at 16+0.16 | not done | +0 to +4, timed only |
+| Remove the check extension | JustBot, Cinder | JustBot +9.96 ±4.46 (PR #99); Cinder +5.60 ±3.25 at 1+0.01 (`b5868fc`) | on, budget 5 per line; P-01 measured +6.81 ±6.8 in the hand-crafted era | screen with `CHECK_EXT_BUDGET = 0`, no build |
+| Re-search one ply deeper or shallower after a reduced fail-high | JustBot | +7.29 STC, +3.67 LTC (PR #194) | re-search at the full depth | +1 to +3 |
+| Use the singular search score in multicut | Hobbes | +5.36 STC, +4.62 LTC (PR #454) | returns `sbeta` | +1 to +3 |
+| Store a TT entry when ProbCut cuts | JustBot | +4.32 ±2.69 (PR #169) | ProbCut returns with no store | +0 to +2 |
+| Reuse the outer eval in the singular exclusion search | JustBot | +4.53 ±2.76 (PR #103, bundled) | the excluded node misses the TT and runs the net again | +0 to +2, timed |
+
+Port specs for the early eval write, the eval-swing history, the direct-check
+LMP guard and the futility best score are in
+[engine_survey_ports.md](engine_survey_ports.md), with more measured items
+from the last 200 Hobbes and JustBot commits.
 
 ## 5. Net ideas
 
@@ -1276,7 +1326,7 @@ per bucket.
 output, with output buckets.
 
 **Who.** Starzix (1536, rated 3728), Clover (1280, 3726), Koivisto (512,
-3682), Frozenight, Svart.
+3682), Frozenight, Svart. Those three ratings are 8-CPU Blitz entries.
 
 **Why consider it.** The tail is a fixed cost per eval. A single layer at
 H=384 or 512 with SCReLU and 8 output buckets would cost roughly what today's
@@ -1284,7 +1334,8 @@ net costs (not measured), and it is the recipe that took Frozenight to 3361.
 
 **Elo.** The second pass found the opposite move measured. JustBot went from
 a single layer to 16-32-1 and gained +5.90 at 8+0.08 and +14.79 ±5.30 at
-40+0.4 (PR #177). Hobbes made the same move. Pygin already has a tail, so
+40+0.4 (PR #177). Hobbes made the same move: +42.56 ±11.55 at fixed nodes and
++9.03 ±4.72 at 8+0.08 (net hobbes-39). Pygin already has a tail, so
 this idea is moved to [section 6](#6-things-not-worth-a-slot).
 
 ### N7. Threat inputs
@@ -1476,6 +1527,15 @@ were checked against GitHub, the CCRL engine pages and author homepages:
   Hyperia, ChandraChess, Thom and Crafty publish source without a licence
   grant. 9 are closed (Ynode, Cheng, Isa, Slate, Lavi, Orion, Caligula,
   Tornado, Ares). The other 58 stay unknown.
+- A third check of the 58 (searching GitHub by name, without "chess" in the
+  query) found 11 more with source for the CCRL version: clrsrc,
+  SSSimpler, CeylonDemon, Nullstar, Aestra and EXchess (GPL), Dragon of MORS
+  (AGPL-3.0), Dog (MIT), ShakeyBot and Colossus (no licence), and Expositor
+  (public once, the repository is now gone). DanaSah, Critter, Strelka,
+  Andscacs and Mythos have source only for older versions or as third-party
+  copies. Toga IV (Toga II plus a third-party NNUE eval) and Bouquet (IvanHoe
+  line) are derivatives with no confirmed source. About 30 names were not
+  searched; 42 stay unknown.
 - The 13 "(?)" rows: Allie, Elixir, Tucano, Uralochka, Stash, Nemorino and
   Protector are GPL-3.0, akimbo is MIT, PasKnight is MPL-2.0, Gull and Roc
   are public domain by their project metadata, and Integral and Booot have no
