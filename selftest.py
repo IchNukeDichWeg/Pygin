@@ -1440,7 +1440,8 @@ def _cont_verify(attr):
     err = pp.stderr.read()
     return bm, nodes, err
 
-for _attr in ("CONT_HIST", "PAWN_HIST", "CAPT_HIST", "CONT_HIST_46"):
+for _attr in ("CONT_HIST", "PAWN_HIST", "CAPT_HIST", "CONT_HIST_46",
+              "THREAT_HIST"):
     _cbm, _cnodes, _cerr = _cont_verify(_attr)
     check(f"{_attr} on: staged stream == order_moves at d10 (VERIFY mode)",
           _cbm is not None and _cnodes and "MISMATCH" not in _cerr,
@@ -1571,7 +1572,7 @@ _tg_off = _toggle_nodes(None)
 for _attr in ("RFP_BLEND", "FH_BLEND", "NMP_CUT", "HINDSIGHT",
               "HIST_KEEP_ALL", "SINGULAR_EXT", "CORR_FULL",     # 2nd and 3rd search start warm
               "IMPROVING", "PRIOR_CM", "CONT_HIST", "QS_LAZY_NNUE",
-              "CONT_HIST_46"):
+              "CONT_HIST_46", "THREAT_HIST"):
     _tg_on = _toggle_nodes(_attr)
     check(f"{_attr} flipped from its default: the tree moves (3 positions, d10)",
           _tg_off is not None and _tg_on is not None and _tg_on != _tg_off,
