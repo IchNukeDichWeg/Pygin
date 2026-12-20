@@ -2959,6 +2959,15 @@ void set_research_adj(int v) { g_research_adj = v ? 1 : 0; }
 static int g_multicut_score = 0;
 void set_multicut_score(int v) { g_multicut_score = v ? 1 : 0; }
 
+/* PROBCUT_STORE (20.12.2026, PENDING --nodes screen vs v69; engine survey
+ * 4.17, JustBot PR 169: +4.32): a ProbCut cut stores what it proved, a
+ * LOWER bound at the verified depth (depth - red + 1) with the capture as
+ * TT move. v69 returned without a store, so a later visit had neither the
+ * move nor the eval. Same replacement rule as negamax's final store.
+ * 0 = v69 node-exact. */
+static int g_probcut_store = 0;
+void set_probcut_store(int v) { g_probcut_store = v ? 1 : 0; }
+
 /* gravity update toward +-HIST_MAX (same shape as the Python history tables) */
 static inline void hist_update(int color, int fromto, int bonus, uint64_t thr)
 {
@@ -5613,6 +5622,24 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                              ply + 1, pcp, gc, 0, chk, srb,
                              g_nmp_cut ? !cutnode : 0);   /* NMP_CUT: SF label */
                 if (CS_UNWINDING()) return 0;
+                if (v >= pbeta && g_probcut_store && g_use_tt && tte) {
+                    /* PROBCUT_STORE: v is a bound at the verified depth */
+                    int pd = depth - g_probcut_red + 1;
+                    if (g_tt_ways == 2) tte = tt_slot(key);   /* TT_WAYS */
+                    TTEntry cur = tt_snapshot(tte);
+                    uint64_t ck = cur.key_x ^ cur.d1 ^ cur.d2;
+                    if (ck == key
+                            ? (TT_DEPTH(cur) <= pd
+                               && !tt_exact_shield(cur, pd, TT_LOWER))
+                            : (TT_GEN(cur) != (int)(uint16_t)g_gen
+                               || TT_DEPTH(cur) + tt_exact_bonus(cur) <= pd)) {
+                        PC_RESYNC(b);
+                        tt_store_raw(tte, key,
+                                     v >= MATE_THRESH ? v + ply : v,
+                                     m & 0x7FFF, pd, TT_LOWER, store_eval,
+                                     ttpv);
+                    }
+                }
                 if (v >= pbeta)
                     return (g_probcut_mate && v >= MATE_THRESH) ? v
                            : v - (pbeta - beta);   /* still >= beta; do not
@@ -6689,7 +6716,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 75; }  /* 75 = set_multicut_score;
+int csearch_abi(void) { return 76; }  /* 76 = set_probcut_store;
+                                       * 75 = set_multicut_score;
                                        * 74 = set_research_adj;
                                        * 73 = set_fut_best;
                                        * 72 = set_tt_eval_early;
