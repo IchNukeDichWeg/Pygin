@@ -1573,7 +1573,8 @@ for _attr in ("RFP_BLEND", "FH_BLEND", "NMP_CUT", "HINDSIGHT",
               "HIST_KEEP_ALL", "SINGULAR_EXT", "CORR_FULL",     # 2nd and 3rd search start warm
               "IMPROVING", "PRIOR_CM", "CONT_HIST", "QS_LAZY_NNUE",
               "CONT_HIST_46", "THREAT_HIST", "TT_CUT_BONUS",
-              "KILLER_CLEAR", "MALUS_SHRINK", "TT_EVAL_EARLY", "FUT_BEST"):
+              "KILLER_CLEAR", "MALUS_SHRINK", "TT_EVAL_EARLY", "FUT_BEST",
+              "RESEARCH_ADJ"):
     _tg_on = _toggle_nodes(_attr)
     check(f"{_attr} flipped from its default: the tree moves (3 positions, d10)",
           _tg_off is not None and _tg_on is not None and _tg_on != _tg_off,

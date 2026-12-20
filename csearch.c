@@ -2937,6 +2937,19 @@ void set_tt_eval_early(int v) { g_tt_eval_early = v ? 1 : 0; }
 static int g_fut_best = 0;
 void set_fut_best(int v) { g_fut_best = v ? 1 : 0; }
 
+/* RESEARCH_ADJ (20.12.2026, PENDING --nodes screen vs v69; engine survey
+ * 4.17, JustBot PR 194: +7.29 at 8+0.08, +3.67 at 40+0.4): when a reduced
+ * scout beats alpha, its score sets the depth of the re-search. Far above
+ * the best score so far (more than 50 cp): one ply deeper. Barely above it
+ * (less than 8 cp): one ply shallower, and no zero-window re-search at all
+ * when that is the depth the scout already had. The PV re-search uses the
+ * same depth. The extra ply needs room under CS_MAXPLY, the rule the
+ * singular extension uses. Not at the root. 0 = v69 node-exact. */
+#define RESEARCH_DEEPER  50
+#define RESEARCH_SHALLOW 8
+static int g_research_adj = 0;
+void set_research_adj(int v) { g_research_adj = v ? 1 : 0; }
+
 /* gravity update toward +-HIST_MAX (same shape as the Python history tables) */
 static inline void hist_update(int color, int fromto, int bonus, uint64_t thr)
 {
@@ -5905,7 +5918,13 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             if (g_hindsight) g_hs_red[ply + 1] = R;  /* HINDSIGHT */
             v = -negamax(&c, nd - R, -alpha - 1, -alpha, ply + 1, cp, gives_check, child_hmc, child_chk, child_srb, cn_scout);
             if (g_hindsight) g_hs_red[ply + 1] = 0;
-            if (R && v > alpha)                      /* reduced scout beat alpha */
+            int rd = nd - R;                         /* the scout's depth */
+            if (g_research_adj && R && v > alpha) {  /* RESEARCH_ADJ */
+                if (v > best + RESEARCH_DEEPER) {
+                    if (ply + depth + 16 < CS_MAXPLY) nd++;
+                } else if (v < best + RESEARCH_SHALLOW) nd--;
+            }
+            if (R && v > alpha && nd > rd)           /* reduced scout beat alpha */
                 v = -negamax(&c, nd, -alpha - 1, -alpha, ply + 1, cp, gives_check, child_hmc, child_chk, child_srb, cn_full);
             if (v > alpha && v < beta)               /* full-window PV re-search */
                 v = -negamax(&c, nd, -beta, -alpha, ply + 1, cp, gives_check, child_hmc, child_chk, child_srb, 0);
@@ -6659,7 +6678,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 73; }  /* 73 = set_fut_best;
+int csearch_abi(void) { return 74; }  /* 74 = set_research_adj;
+                                       * 73 = set_fut_best;
                                        * 72 = set_tt_eval_early;
                                        * 71 = set_malus_shrink;
                                        * 70 = set_killer_clear;
