@@ -127,7 +127,7 @@ main. The sections in 4 still describe the ideas as of the first pass.
 | 4.17 Clear killers on node entry | KILLER_CLEAR | built, `--nodes` screen pending | |
 | 4.17 Quiet malus that shrinks with move index | MALUS_SHRINK | built, `--nodes` screen pending | |
 | 4.6 Singular margin and depth | bundle 2 (SINGEXT_MARGIN 1 + SINGEXT_MIN_DEPTH 6) | built, `--nodes` screen pending | |
-| 4.17 Static eval into the TT on first compute | TT_EVAL_EARLY | built, timed screen pending | |
+| 4.17 Static eval into the TT on first compute | TT_EVAL_EARLY | timed screen ACCEPT +14.68 ±6.6 (stopped early), confirm queued | |
 | 4.17 Futility raises the fail-soft best | FUT_BEST | built, `--nodes` screen pending | |
 | Check extension off | CHECK_EXT_BUDGET 0 | built, `--nodes` screen pending | |
 | 4.17 Re-search depth from the scout's score | RESEARCH_ADJ | built, `--nodes` screen pending | |
