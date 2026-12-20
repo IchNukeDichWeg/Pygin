@@ -952,7 +952,10 @@ class Engine:
     # the shipped table size on the release instrument, 10,000 games at a
     # FIXED budget so the number carries no stopping bias.
     TT_DEADTAG = True
-    # TT_WAYS (18.12.2026, PENDING screen vs v69; engine survey 4.9): 2 =
+    # TT_WAYS (18.12.2026, NULL 20.12.2026: -0.87 +/- 4.3 over 10,000 games
+    # at 10+0.1, both arms at TT_BITS 20, EPYC 7R32, LLR -1.12; engine
+    # survey 4.9). Not a bundle candidate: the point estimate is negative
+    # even with the table under pressure. 2 =
     # the table becomes 2-way: a key maps to an aligned pair of slots, the
     # probe checks both, and a miss stores over the weaker one (dead FI-115
     # entry, then older search, then shallower). Same memory and entry
