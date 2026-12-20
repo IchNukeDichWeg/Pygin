@@ -25,7 +25,7 @@ every survey item that was measured on main.
 ## 1. Built, screen pending (box time only)
 
 Twelve arms are built, each with a shim in `NNUE/shims/` and a line in
-`NNUE/campaigns/box_queue_run4.txt`, which holds the instrument for each.
+`NNUE/campaigns/box_queue_run4.txt` (box A) or `box_queue_run4_b.txt` (box B).
 The survey's section 1 lists them in its "Built 18.12.2026" table:
 QS_LAZY_NNUE, NNUE_FINNY, TT_WAYS, CONT_HIST_46, THREAT_HIST, singular
 bundle 2, TT_CUT_BONUS, KILLER_CLEAR, MALUS_SHRINK, and (added later on

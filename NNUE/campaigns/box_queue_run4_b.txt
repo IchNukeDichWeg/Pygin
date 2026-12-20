@@ -1,0 +1,11 @@
+# Run 4, box B. Same rules, base (v69) and instruments as box A's file
+# box_queue_run4.txt, read with --queue NNUE/campaigns/box_queue_run4_b.txt.
+# The four timed screens run back to back first, then fixed-node screens.
+bench: 862766
+ttevalearly-screen@1.5h: NNUE/shims/engine_ttevalearly.py cengine.py 5000 0 --workers HALF --tc 10+0.1 --seed 69 --sprt --sprt-min-pairs 1500
+qslazy-screen@1.5h: NNUE/shims/engine_qslazy.py cengine.py 5000 0 --workers HALF --tc 10+0.1 --seed 69 --sprt --sprt-min-pairs 1500
+finny-screen@1.5h: NNUE/shims/engine_finny.py cengine.py 5000 0 --workers HALF --tc 10+0.1 --seed 69 --sprt --sprt-min-pairs 1500
+ttways-screen@1.5h: NNUE/shims/engine_ttways.py NNUE/shims/engine_ttways_base.py 5000 0 --workers HALF --tc 10+0.1 --seed 69 --sprt --sprt-min-pairs 1500
+futbest-screen: NNUE/shims/engine_futbest.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
+malusshrink-screen: NNUE/shims/engine_malusshrink.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
+killerclear-screen: NNUE/shims/engine_killerclear.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
