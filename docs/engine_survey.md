@@ -119,7 +119,7 @@ main. The sections in 4 still describe the ideas as of the first pass.
 | Pawn history | PAWN_HIST | NULL | −1.81 ±4.3 |
 | 4.17 Prior-countermove bonus | PRIOR_CM | REJECTED | −5.42 ±4.6, H0 at 8,785 games |
 | 4.9 Bucketed TT | TT_WAYS | built, screen pending | |
-| N4 Refresh cache | NNUE_FINNY | built, timed screen pending | |
+| N4 Refresh cache | NNUE_FINNY | NULL (null bundle) | +1.11 ±4.3, 10,000 games at 10+0.1, LLR −0.08 |
 | Continuation plies 4 and 6 | CONT_HIST_46 | NULL (null bundle) | +2.75 ±4.0, 9,999 games at 1.75M nodes on the Mac, LLR +0.872 |
 | Lazy bound at the qsearch stand-pat | QS_LAZY_NNUE | timed screen ACCEPT +7.47 ±4.5 (stopped early), shared confirm queued | |
 | 4.13 Threat-indexed main history | THREAT_HIST | screen ACCEPT, timed confirm queued | +24.57 ±7.5, 3,003 games at 1.75M nodes on the Mac, stopped at the pair floor |

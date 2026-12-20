@@ -2039,7 +2039,8 @@ class Engine:
     # 15 moves bench 672,025 -> 593,598.
     NNUE_TEMPO = 15
     LAZY_NNUE_MARGIN = 200
-    # NNUE_FINNY (18.12.2026, PENDING timed screen vs v69; engine survey N4):
+    # NNUE_FINNY (18.12.2026, NULL 20.12.2026: +1.11 +/- 4.3 over 10,000
+    # games at 10+0.1 vs v69 on EPYC 7R32, LLR -0.08; engine survey N4):
     # accumulator refresh cache. A king move that changes a perspective's
     # bucket or mirror rebuilt it from scratch (~1 us); armed, each thread
     # keeps one cached accumulator per [perspective][bucket][mirror] and only
