@@ -122,7 +122,7 @@ main. The sections in 4 still describe the ideas as of the first pass.
 | N4 Refresh cache | NNUE_FINNY | NULL (null bundle) | +1.11 ±4.3, 10,000 games at 10+0.1, LLR −0.08 |
 | Continuation plies 4 and 6 | CONT_HIST_46 | NULL (null bundle) | +2.75 ±4.0, 9,999 games at 1.75M nodes on the Mac, LLR +0.872 |
 | Lazy bound at the qsearch stand-pat | QS_LAZY_NNUE | timed screen ACCEPT +7.47 ±4.5 (stopped early), shared confirm queued | |
-| 4.13 Threat-indexed main history | THREAT_HIST | screen ACCEPT, timed confirm queued | +24.57 ±7.5, 3,003 games at 1.75M nodes on the Mac, stopped at the pair floor |
+| 4.13 Threat-indexed main history | THREAT_HIST | CONFIRMED, ships after run 4 | confirm +22.48 ±3.9, 10,000 games at 50+0.5 (screen +24.57 ±7.5 at 1.75M nodes, stopped early) |
 | 4.17 TT-move history bonus on a TT cutoff | TT_CUT_BONUS | built, `--nodes` screen pending | |
 | 4.17 Clear killers on node entry | KILLER_CLEAR | built, `--nodes` screen pending | |
 | 4.17 Quiet malus that shrinks with move index | MALUS_SHRINK | built, `--nodes` screen pending | |
@@ -157,7 +157,7 @@ toggles on v69, each with a shim in `NNUE/shims/` and a line in
 | `NNUE_FINNY` | accumulator refresh cache (N4), node-identical | timed 10+0.1 |
 | `TT_WAYS` | 2-way buckets (4.9), 24 MiB on both arms | timed 10+0.1 |
 | `CONT_HIST_46` | continuation rows for plies 4 and 6 | `--nodes 1.75M`: NULL +2.75 ±4.0 (9,999 games), in the null bundle |
-| `THREAT_HIST` | threat-indexed main history (4.13) | `--nodes 1.75M`: screen ACCEPT +24.57 ±7.5 (3,003 games, stopped early), timed confirm owed |
+| `THREAT_HIST` | threat-indexed main history (4.13) | `--nodes 1.75M`: screen ACCEPT +24.57 ±7.5 (3,003 games, stopped early), CONFIRMED +22.48 ±3.9 at 50+0.5 |
 | bundle 2 | `SINGEXT_MARGIN` 1 + `SINGEXT_MIN_DEPTH` 6 | `--nodes 1.75M` |
 | `TT_CUT_BONUS` | history bonus for a quiet TT move on a TT cutoff | `--nodes 1.75M` |
 | `KILLER_CLEAR` | clear the grandchildren's killers on node entry | `--nodes 1.75M` |

@@ -1790,8 +1790,11 @@ class Engine:
     # SCREEN ACCEPT 18.12.2026 on the Mac at 1.75M nodes: +24.57 +/- 7.5
     # over 3,003 games, LLR +3.814, stopped at the 1,500-pair minimum (so
     # the size is biased up; calibration fell back to equal nodes, so its
-    # ~1.7% NPS cost was not charged). Timed 50+0.5 confirm OWED before it
-    # ships. False = v69 node-exact.
+    # ~1.7% NPS cost was not charged). CONFIRMED 21.12.2026 on the fixed
+    # budget: +22.48 +/- 3.9 over 10,000 games at 50+0.5 vs v69 (EPYC 7R32,
+    # box run 4), ptnml 70/982/2328/1472/148. Stays False until the run-4
+    # screens, all measured against v69, are done; then it ships.
+    # False = v69 node-exact.
     THREAT_HIST = False
     # TT_CUT_BONUS (18.12.2026, PENDING --nodes screen vs v69; survey small
     # items): a TT cutoff that fails high on a quiet TT move gives that move

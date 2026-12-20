@@ -32,9 +32,9 @@ bundle 2, TT_CUT_BONUS, KILLER_CLEAR, MALUS_SHRINK, and (added later on
 18.12) TT_EVAL_EARLY, FUT_BEST and CHECK_EXT_BUDGET 0, and (20.12)
 RESEARCH_ADJ, MULTICUT_SCORE, PROBCUT_STORE and EVAL_SWING_HIST. Run 4 is
 the next box
-job; nothing in this file needs to be added to it. THREAT_HIST already
-screened on the Mac (ACCEPT, +24.57 ±7.5, stopped early), so its run-4 line
-is the timed 50+0.5 confirm. CONT_HIST_46 ran its full screen on the Mac
+job; nothing in this file needs to be added to it. THREAT_HIST
+screened on the Mac (ACCEPT, +24.57 ±7.5, stopped early) and was CONFIRMED on
+box A at 50+0.5 (+22.48 ±3.9); it ships after run 4. CONT_HIST_46 ran its full screen on the Mac
 (NULL, +2.75 ±4.0 over 9,999 games) and went to the null bundle, so run 4
 has no line for it.
 
