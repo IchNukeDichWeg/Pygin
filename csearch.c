@@ -2968,6 +2968,22 @@ void set_multicut_score(int v) { g_multicut_score = v ? 1 : 0; }
 static int g_probcut_store = 0;
 void set_probcut_store(int v) { g_probcut_store = v ? 1 : 0; }
 
+/* EVAL_SWING_HIST (20.12.2026, PENDING --nodes screen vs v69; spec in
+ * docs/engine_survey_ports.md section 2, JustBot PR 196: +8.44 at 40+0.4,
+ * Hobbes +1.63): the parent's quiet move is judged by how the static eval
+ * moved. v = -(our eval + the parent's eval) is what the move gained for
+ * its side; v / 2 clamped to [-3, 9] goes into its butterfly entry. The
+ * clamp keeps JustBot's ratio of this bonus to a depth-6 cutoff bonus
+ * (36 here). Depth below 7, both evals real (not in check, not lazy), not
+ * after a null move or a capture. PRIOR_CM credits the same entry from
+ * fail-lows and was REJECTED at -5.42, so the prior is mixed. Needs
+ * IMPROVING (the eval stack). 0 = v69 node-exact. */
+#define EVH_DEPTH 7
+#define EVH_MIN   (-3)
+#define EVH_MAX   9
+static int g_eval_swing_hist = 0;
+void set_eval_swing_hist(int v) { g_eval_swing_hist = v ? 1 : 0; }
+
 /* gravity update toward +-HIST_MAX (same shape as the Python history tables) */
 static inline void hist_update(int color, int fromto, int bonus, uint64_t thr)
 {
@@ -5454,6 +5470,17 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             improving = static_eval > g_seval[ply - 2];
     }
 
+    if (g_eval_swing_hist && g_improving && ply >= 1 && depth < EVH_DEPTH
+            && want_eval && !lazy_used && !excluded
+            && !g_no_null                /* the CB-02 verify re-enters THIS node */
+            && prev12 != 0xFFFFFFFF && g_pq[ply]
+            && g_seval[ply - 1] != SEVAL_NONE) {         /* EVAL_SWING_HIST */
+        int sw = -(static_eval + g_seval[ply - 1]) / 2;
+        sw = sw < EVH_MIN ? EVH_MIN : sw > EVH_MAX ? EVH_MAX : sw;
+        hist_update(b->turn ^ 1, (int)prev12, sw,
+                    g_threat_hist ? g_thr[ply - 1] : 0);   /* parent's map */
+    }
+
     /* FI-25: sharpen the PRUNING eval with the TT's search value when its
      * bound provably improves the estimate (after the seval stack recorded
      * the raw value; the FI-03 stores below also keep static_eval raw). */
@@ -6716,7 +6743,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 76; }  /* 76 = set_probcut_store;
+int csearch_abi(void) { return 77; }  /* 77 = set_eval_swing_hist;
+                                       * 76 = set_probcut_store;
                                        * 75 = set_multicut_score;
                                        * 74 = set_research_adj;
                                        * 73 = set_fut_best;
