@@ -121,13 +121,13 @@ main. The sections in 4 still describe the ideas as of the first pass.
 | 4.9 Bucketed TT | TT_WAYS | built, screen pending | |
 | N4 Refresh cache | NNUE_FINNY | built, timed screen pending | |
 | Continuation plies 4 and 6 | CONT_HIST_46 | NULL (null bundle) | +2.75 ±4.0, 9,999 games at 1.75M nodes on the Mac, LLR +0.872 |
-| Lazy bound at the qsearch stand-pat | QS_LAZY_NNUE | built, timed screen pending | |
+| Lazy bound at the qsearch stand-pat | QS_LAZY_NNUE | timed screen ACCEPT +7.47 ±4.5 (stopped early), shared confirm queued | |
 | 4.13 Threat-indexed main history | THREAT_HIST | screen ACCEPT, timed confirm queued | +24.57 ±7.5, 3,003 games at 1.75M nodes on the Mac, stopped at the pair floor |
 | 4.17 TT-move history bonus on a TT cutoff | TT_CUT_BONUS | built, `--nodes` screen pending | |
 | 4.17 Clear killers on node entry | KILLER_CLEAR | built, `--nodes` screen pending | |
 | 4.17 Quiet malus that shrinks with move index | MALUS_SHRINK | built, `--nodes` screen pending | |
 | 4.6 Singular margin and depth | bundle 2 (SINGEXT_MARGIN 1 + SINGEXT_MIN_DEPTH 6) | built, `--nodes` screen pending | |
-| 4.17 Static eval into the TT on first compute | TT_EVAL_EARLY | timed screen ACCEPT +14.68 ±6.6 (stopped early), confirm queued | |
+| 4.17 Static eval into the TT on first compute | TT_EVAL_EARLY | timed screen ACCEPT +14.68 ±6.6 (stopped early), shared confirm queued | |
 | 4.17 Futility raises the fail-soft best | FUT_BEST | built, `--nodes` screen pending | |
 | Check extension off | CHECK_EXT_BUDGET 0 | built, `--nodes` screen pending | |
 | 4.17 Re-search depth from the scout's score | RESEARCH_ADJ | built, `--nodes` screen pending | |
