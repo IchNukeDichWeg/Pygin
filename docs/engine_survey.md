@@ -130,6 +130,10 @@ main. The sections in 4 still describe the ideas as of the first pass.
 | 4.17 Static eval into the TT on first compute | TT_EVAL_EARLY | built, timed screen pending | |
 | 4.17 Futility raises the fail-soft best | FUT_BEST | built, `--nodes` screen pending | |
 | Check extension off | CHECK_EXT_BUDGET 0 | built, `--nodes` screen pending | |
+| 4.17 Re-search depth from the scout's score | RESEARCH_ADJ | built, `--nodes` screen pending | |
+| 4.17 Singular search score in multicut | MULTICUT_SCORE | built, `--nodes` screen pending | |
+| 4.17 TT store on a ProbCut cut | PROBCUT_STORE | built, `--nodes` screen pending | |
+| 4.17 Quiet history from the eval swing | EVAL_SWING_HIST | built, `--nodes` screen pending | |
 
 The items that other engines rate highest (singular extensions,
 continuation history, improving, the net at qsearch) also paid in Pygin. Many
@@ -143,7 +147,7 @@ idea itself (4.5 and [engine_survey_corr.md](engine_survey_corr.md)).
 Ranks 11 to 17 are in [section 4](#4-ranked-search-backlog). The net ideas are
 ranked on their own in [section 5](#5-net-ideas).
 
-**Built 18.12.2026.** Twelve more arms exist as default-off
+**Built 18. and 20.12.2026.** Sixteen more arms exist as default-off
 toggles on v69, each with a shim in `NNUE/shims/` and a line in
 `NNUE/campaigns/box_queue_run4.txt`:
 
@@ -161,6 +165,10 @@ toggles on v69, each with a shim in `NNUE/shims/` and a line in
 | `TT_EVAL_EARLY` | static eval into the TT as soon as it is computed (4.17) | timed 10+0.1 |
 | `FUT_BEST` | futility pruning raises the fail-soft best (4.17) | `--nodes 1.75M` |
 | `CHECK_EXT_BUDGET` 0 | no check extension | `--nodes 1.75M` |
+| `RESEARCH_ADJ` | the scout's score sets the re-search depth (4.17) | `--nodes 1.75M` |
+| `MULTICUT_SCORE` | multicut on the singular search's score (4.17) | `--nodes 1.75M` |
+| `PROBCUT_STORE` | TT store when ProbCut cuts (4.17) | `--nodes 1.75M` |
+| `EVAL_SWING_HIST` | quiet history from the eval swing (4.17) | `--nodes 1.75M` |
 
 ## 2. The engines
 

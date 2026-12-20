@@ -19,17 +19,19 @@ every survey item that was measured on main.
   appendix engines with source.
 - Main has shipped five survey items (QS_NNUE in v69; SINGULAR_EXT,
   CONT_HIST, LMR_CHIST and IMPROVING in v68). Ten more read NULL or
-  REJECTED. Twelve arms are built; CONT_HIST_46 screened NULL on the Mac and
-  the other eleven are queued for box run 4.
+  REJECTED. Sixteen arms are built; CONT_HIST_46 screened NULL on the Mac and
+  the other fifteen are queued for box run 4.
 
 ## 1. Built, screen pending (box time only)
 
-Twelve arms are built, each with a shim in `NNUE/shims/` and a line in
+Sixteen arms are built, each with a shim in `NNUE/shims/` and a line in
 `NNUE/campaigns/box_queue_run4.txt` (box A) or `box_queue_run4_b.txt` (box B).
 The survey's section 1 lists them in its "Built 18.12.2026" table:
 QS_LAZY_NNUE, NNUE_FINNY, TT_WAYS, CONT_HIST_46, THREAT_HIST, singular
 bundle 2, TT_CUT_BONUS, KILLER_CLEAR, MALUS_SHRINK, and (added later on
-18.12) TT_EVAL_EARLY, FUT_BEST and CHECK_EXT_BUDGET 0. Run 4 is the next box
+18.12) TT_EVAL_EARLY, FUT_BEST and CHECK_EXT_BUDGET 0, and (20.12)
+RESEARCH_ADJ, MULTICUT_SCORE, PROBCUT_STORE and EVAL_SWING_HIST. Run 4 is
+the next box
 job; nothing in this file needs to be added to it. THREAT_HIST already
 screened on the Mac (ACCEPT, +24.57 ±7.5, stopped early), so its run-4 line
 is the timed 50+0.5 confirm. CONT_HIST_46 ran its full screen on the Mac
@@ -38,10 +40,10 @@ has no line for it.
 
 ## 2. Not built yet, ranked
 
-Each is one toggle and one screen, per the house rule. Ranks 2 and 6 touch
+Each is one toggle and one screen, per the house rule. Rank 5 touches
 the history tables: the PRIOR_CM comment in `cengine.py` says the history
-vein stays closed apart from the CONT_HIST + LMR_CHIST pair, so those two
-need a go-ahead first. Specs for ranks 2 and 3 are in
+vein stays closed apart from the CONT_HIST + LMR_CHIST pair, so it
+needs a go-ahead first. The spec for rank 2 is in
 [engine_survey_ports.md](engine_survey_ports.md); rank 1 is in
 [engine_survey_corr.md](engine_survey_corr.md). Build times are estimates.
 TT_EVAL_EARLY, check extension off and FUT_BEST were ranks 1, 3 and 5 on
@@ -50,16 +52,14 @@ this list; they are built now (section 1).
 | Rank | Idea | Evidence | Instrument | Build |
 |---|---|---|---|---|
 | 1 | `CORR_FULL = 3`: correction history, minimal consensus port | Pygin's two losses trace to three code differences from all nine engines read (see the corr file). Run the counting build first. | `--nodes 1.75M` | about a day with the counting build |
-| 2 | `EVAL_SWING_HIST`: previous move's quiet history from the eval swing | JustBot +8.44 at 40+0.4, Hobbes +1.63. PRIOR_CM on the same entry was −5.42; the scale is the main risk. | `--nodes 1.75M` | 2 h |
-| 3 | `LMP_CHECK`: exempt direct checks from LMP | JustBot +2.18, early engine. Pygin's futility and LMR already spare checks. | `--nodes 1.75M` | 4 to 5 h |
-| 4 | Pawn-pair net inputs (N8) | pawnocchio +30.32 at 40+0.4 on a 768-wide net; Hobbes +21.06; Alexandria, Integral, Coda and Cinder all positive | timed | 2 to 4 days + 1 training run |
-| 5 | 16 king buckets (N5) | Alexandria 16 -> 32 +10.58 LTC; JustBot to 16 +8.01 LTC; Cinder 32 +6.04 | timed | 1 day + 1 training run |
-| 6 | History pruning of quiets (4.8) | sign open: Coda lost 7 to 9 three times, JustBot and Hobbes gained | `--nodes 1.75M` | 4 h |
-| 7 | Extra time when the opponent does not play the expected reply (4.17) | Triumviratus +6.23 ±6.75 at 40+0.4, neutral at 16+0.16 | timed, long TC | 2 h |
+| 2 | `LMP_CHECK`: exempt direct checks from LMP | JustBot +2.18, early engine. Pygin's futility and LMR already spare checks. | `--nodes 1.75M` | 4 to 5 h |
+| 3 | Pawn-pair net inputs (N8) | pawnocchio +30.32 at 40+0.4 on a 768-wide net; Hobbes +21.06; Alexandria, Integral, Coda and Cinder all positive | timed | 2 to 4 days + 1 training run |
+| 4 | 16 king buckets (N5) | Alexandria 16 -> 32 +10.58 LTC; JustBot to 16 +8.01 LTC; Cinder 32 +6.04 | timed | 1 day + 1 training run |
+| 5 | History pruning of quiets (4.8) | sign open: Coda lost 7 to 9 three times, JustBot and Hobbes gained | `--nodes 1.75M` | 4 h |
+| 6 | Extra time when the opponent does not play the expected reply (4.17) | Triumviratus +6.23 ±6.75 at 40+0.4, neutral at 16+0.16 | timed, long TC | 2 h |
 
 N5 and N8 each need their own training run; one net change at a time. More
-measured candidates (re-search depth after a reduced fail-high, singular
-score in multicut, a TT store on a ProbCut cut) are in the 4.17 table.
+measured candidates are in the 4.17 table.
 
 ## 3. Positive NULLs: candidates for `docs/null_bundle.md`
 
