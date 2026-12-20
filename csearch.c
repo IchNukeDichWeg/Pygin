@@ -2950,6 +2950,15 @@ void set_fut_best(int v) { g_fut_best = v ? 1 : 0; }
 static int g_research_adj = 0;
 void set_research_adj(int v) { g_research_adj = v ? 1 : 0; }
 
+/* MULTICUT_SCORE (20.12.2026, PENDING --nodes screen vs v69; engine survey
+ * 4.17, Hobbes PR 454: +5.36 STC, +4.62 LTC): the multicut reads the
+ * exclusion search's own score. v69 cuts when the singular BOUND reaches
+ * beta and returns that bound; this cuts when the SCORE reaches beta (the
+ * search is fail-soft, so it can pass a bound below beta) and returns the
+ * midpoint of score and beta, as Hobbes does. 0 = v69 node-exact. */
+static int g_multicut_score = 0;
+void set_multicut_score(int v) { g_multicut_score = v ? 1 : 0; }
+
 /* gravity update toward +-HIST_MAX (same shape as the Python history tables) */
 static inline void hist_update(int color, int fromto, int bonus, uint64_t thr)
 {
@@ -5684,6 +5693,8 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                 if (tt_quiet && sv < sbeta - g_se_tmargin) se_ext = 3;
             }
         }
+        else if (g_multicut_score && !is_pv && sv >= beta)   /* MULTICUT_SCORE */
+            return sv >= MATE_THRESH ? beta : beta + (sv - beta) / 2;
         else if (!is_pv && sbeta >= beta) return sbeta;      /* multicut */
         else if (tt_sh_val >= beta) se_ext = -1;     /* negative extension */
     }
@@ -6678,7 +6689,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 74; }  /* 74 = set_research_adj;
+int csearch_abi(void) { return 75; }  /* 75 = set_multicut_score;
+                                       * 74 = set_research_adj;
                                        * 73 = set_fut_best;
                                        * 72 = set_tt_eval_early;
                                        * 71 = set_malus_shrink;
