@@ -79,4 +79,13 @@ with tempfile.TemporaryDirectory() as d:
     check("end to end: the LLR pools the resumed pairs (H1 at once)", st["decision"] == "H1" and st["llr"] > 2.9, (st["decision"], st["llr"]))
     st, tail = play([283, 1155, 2020, 1225, 315], f"{d}/s3.json")     # 4,998 + 2 pairs, LLR about +1.6
     check("end to end: an undecided screen at 5,000 pairs prints PROMOTE", st["decision"] is None and "CAP RULE" in tail and "PROMOTE" in tail, (st["decision"], st["llr"], tail[-200:]))
+    # 8. an engine that cannot load: with more jobs queued than the pipe holds the run must still exit
+    open(f"{d}/dead.py", "w").write("raise RuntimeError('planted: stale .so')\n")
+    open(f"{d}/big.epd", "w").write("".join(f"6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 {i}\n" for i in range(1, 3001)))
+    try:
+        r = subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), f"{d}/dead.py", f"{d}/stub_b.py", "3000", "0", "--fixed-depth", "1", "--workers", "2", "--fen-file", f"{d}/big.epd"], capture_output=True, text=True, timeout=90, cwd=d)
+        rc, said = r.returncode, "ENGINE LOAD/RUN ERROR" in r.stdout
+    except subprocess.TimeoutExpired:
+        rc, said = "still running after 90 s", None
+    check("engine load error with 6,000 games queued: says so and exits", said is True, (rc, said))
 print("== OK ==" if not bad else f"== {len(bad)} FAILED =="); sys.exit(1 if bad else 0)

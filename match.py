@@ -3165,6 +3165,10 @@ def main():
         print(f"\n[{why} -- writing summary so far]")
     except EngineError as ex:
         stopped = True
+        # TERMINATE path, as for _TimeStop and _SPRTStop above: the queue
+        # still holds the whole schedule. With 3,000 positions the process
+        # printed its summary and then never exited.
+        interrupted = True
         _clear_status()
         print(f"\nENGINE LOAD/RUN ERROR: {ex}")
     finally:
