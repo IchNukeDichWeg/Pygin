@@ -375,7 +375,8 @@ def _search_multipv(engine, board, k, budget, max_depth, white_to_move,
                     break
                 total_nodes += engine.nodes_searched
                 lines.append((engine.last_score, engine.last_pv,
-                              engine.last_depth or d))
+                              engine.last_depth or d, mv,
+                              engine.nodes_searched))
                 excl.append(mv)
                 if i == 0:
                     # Not best_first yet: this depth may still be cut, and a
@@ -403,11 +404,20 @@ def _search_multipv(engine, board, k, budget, max_depth, white_to_move,
             # (Until 2026-08-22 this read `len(lines) == min(k, len(lines))`,
             # which is true for every reachable value and so guarded
             # nothing; a timed search leaked its final part-depth to the GUI.)
+            # A stop INSIDE the last line leaves that line at a shallower depth,
+            # and the sort below could put its score on top.
+            if stop_evt.is_set() or engine._abort:
+                cut = True
             if not cut and depth_state is not None:
-                best_state = depth_state
-                best_first = depth_first
+                # line 2 can come back above line 1 (each is its own search):
+                # sort, best for the side to move first; ties keep their order
+                lines.sort(key=lambda x: x[0] if white_to_move else -x[0],
+                           reverse=True)
+                best_state = (lines[0][0], lines[0][1], lines[0][2],
+                              lines[0][4])
+                best_first = lines[0][3]
                 el = max(1, int((_t.perf_counter() - t0) * 1000))
-                for i, (score, pv, dd) in enumerate(lines, 1):
+                for i, (score, pv, dd, _m, _n) in enumerate(lines, 1):
                     out(info_line({"depth": dd, "score": score, "pv": pv,
                                    "nodes": total_nodes, "time_ms": el},
                                   white_to_move, engine, multipv=i,
@@ -536,6 +546,9 @@ def _search_skill(engine, board, level, budget, max_depth, white_to_move,
                     break
             if mv is None or mv in excl:
                 break
+            if lines and (stop_evt.is_set() or engine._abort):
+                total += engine.nodes_searched
+                break                # stopped mid-search: same reason
             total += engine.nodes_searched
             # last_score is White-POV; _skill_pick ranks for the side to
             # move, so Black's candidates were picked worst-first.
@@ -550,6 +563,8 @@ def _search_skill(engine, board, level, budget, max_depth, white_to_move,
         engine.node_limit = node_cap
     if not lines:
         return None
+    lines.sort(key=lambda x: x[1], reverse=True)   # best-first, as _skill_pick
+                                                   # needs; ties keep order
     chosen = _skill_pick(lines, level, rng)
     sc, pv, dd = states[chosen]
     engine.last_score, engine.last_pv, engine.last_depth = sc, pv, dd

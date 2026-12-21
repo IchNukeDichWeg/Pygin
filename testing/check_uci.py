@@ -77,6 +77,31 @@ def dialog():
     fm = [last[i][1] for i in sorted(last)]
     check("MultiPV 3: three different first moves", len(set(fm)) == 3, fm)
     check("MultiPV 3: bestmove is line 1's move", fm and best() == fm[0], f"{best()} vs {fm}")
+    yield "setoption name MultiPV value 4"
+    blocks = []
+    for fen in ("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+                "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3",
+                "r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10"):
+        yield f"position fen {fen}"
+        yield from go("go depth 9")
+        v = [(int(m[2]) if m[1] == "cp" else (10**6 if int(m[2]) > 0 else -10**6) - int(m[2]), m[3])
+             for m in (re.search(r" multipv \d .*score (cp|mate) (-?\d+) .* pv (\S+)", l) for l in go.out) if m]
+        blocks += [v[i:i + 4] for i in range(0, len(v), 4)]
+        check(f"MultiPV 4: bestmove is line 1's move, {fen[:12]}", best() == blocks[-1][0][1], (best(), blocks[-1]))
+    off = sum([s for s, _ in b] != sorted((s for s, _ in b), reverse=True) for b in blocks)
+    yield "setoption name MultiPV value 2"       # a stop inside depth 6's second line
+    calls, real_g = [], eng[0].get_best_move
+    def cut_short(*a, **k):
+        mv = real_g(*a, **k); calls.append(mv)
+        if len(calls) == 12: eng[0].last_score, eng[0]._abort = 9000, True
+        return mv
+    eng[0].get_best_move = cut_short
+    yield "position startpos"
+    yield from go("go depth 8")
+    del eng[0].get_best_move
+    check("MultiPV: a line cut short by a stop is not ranked", len(calls) == 12 and best() == calls[8].uci()
+          and not any(" cp 9000 " in l for l in go.out), (len(calls), best(), go.out[-2:]))
+    check("MultiPV 4: every depth lists its lines best first", len(blocks) == 27 and off == 0, f"{off} of {len(blocks)} out of order")
     yield "setoption name MultiPV value 1"
     # 5. go nodes: honoured, and not leaked into the next go
     yield "position startpos"
