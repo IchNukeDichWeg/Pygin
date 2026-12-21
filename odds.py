@@ -878,8 +878,14 @@ def write_summary(fh, p1_name, desc1, p2_name, desc2, tally,
 _W = {}                                  # per-process engines/state
 
 
-def _init_worker(cfg=None):
+def _init_pool_worker(cfg):
+    # Pool children only. Sequential mode runs _init_worker in the MAIN
+    # process, where ignoring SIGINT made Ctrl-C do nothing.
     interruptible.silence_worker()   # parent owns shutdown
+    _init_worker(cfg)
+
+
+def _init_worker(cfg=None):
     _apply_config(cfg)
     p1 = EnginePolicy(ENGINE_1_PATH, ENGINE_1_MODE, ENGINE_1_TIME_MS,
                       ENGINE_1_DEPTH, ENGINE_1_CLOCK_SECONDS,
@@ -1095,18 +1101,19 @@ def main():
             eta_state["shown"] = False
 
     total_games = NUM_GAMES
-    if N_WORKERS > 1:
-        print(f"Spawning {N_WORKERS} workers (each loads its own engine pair)...")
-        ctx = multiprocessing.get_context("spawn")
-        pool = ctx.Pool(N_WORKERS, initializer=_init_worker, initargs=(cfg,))
-        results_iter = pool.imap_unordered(_play_one, range(1, NUM_GAMES + 1))
-    else:
-        print("Loading engines (sequential mode)...")
-        _init_worker()
-        results_iter = map(_play_one, range(1, NUM_GAMES + 1))
-
     done = 0
-    try:
+    try:        # loading included: a Ctrl-C there must reach the summary too
+        if N_WORKERS > 1:
+            print(f"Spawning {N_WORKERS} workers (each loads its own engine pair)...")
+            ctx = multiprocessing.get_context("spawn")
+            pool = ctx.Pool(N_WORKERS, initializer=_init_pool_worker,
+                            initargs=(cfg,))
+            results_iter = pool.imap_unordered(_play_one,
+                                               range(1, NUM_GAMES + 1))
+        else:
+            print("Loading engines (sequential mode)...")
+            _init_worker()
+            results_iter = map(_play_one, range(1, NUM_GAMES + 1))
         for (round_no, code, tag, result, wname, bname,
              block_txt, pgn_str) in results_iter:
             done += 1

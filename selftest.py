@@ -2549,7 +2549,7 @@ except Exception as _e:
 # time forfeit goes to the wrong side". Own processes: check_core.py builds
 # its engine per section, so the ladder's forced toggles never reach it.
 print("\n--- host, referee, rules (testing/check_*.py) ---")
-for _f in ("check_core.py", "check_uci.py", "check_match.py"):
+for _f in ("check_core.py", "check_uci.py", "check_match.py", "check_odds.py"):
     try:
         r = subprocess.run([sys.executable, os.path.join("testing", _f), "."],
                            capture_output=True, text=True, timeout=300)

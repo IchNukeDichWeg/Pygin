@@ -193,6 +193,7 @@ data/UHO_Lichess_4852_v1.epd
 !/testing/check_core.py
 !/testing/check_uci.py
 !/testing/check_match.py
+!/testing/check_odds.py
 !/testing/test_wdl_nnue_model.py
 !/testing/test_avx2_kernel.py
 !/testing/fi89_cycle_verify.c
