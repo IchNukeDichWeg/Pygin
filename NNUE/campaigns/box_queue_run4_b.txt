@@ -17,8 +17,11 @@ ttcutbonus-ext@2h: NNUE/shims/engine_ttcutbonus.py cengine.py 2000 5000 --worker
 # All four confirmed changes together, the measurement the next version ships
 # on. 6.8 h measured for this job size on this box.
 run4ship-confirm@6.8h: NNUE/shims/engine_run4ship.py cengine.py 5000 5000 --workers HALF --tc 50+0.5 --seed 69
-malusshrink-screen: NNUE/shims/engine_malusshrink.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
-killerclear-screen: NNUE/shims/engine_killerclear.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
+# HOLD (21.12): @50h parks the box at its next job change so the runner can
+# be restarted with a later deadline; the hold is removed right after.
+malusshrink-screen@50h: NNUE/shims/engine_malusshrink.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
+# Moved to the next run (21.12): the boxes stop after MALUS_SHRINK.
+# killerclear-screen: NNUE/shims/engine_killerclear.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
 # Built 20.12 to fill the time to the deadline (engine survey 4.17).
-multicutscore-screen: NNUE/shims/engine_multicutscore.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
-evalswinghist-screen: NNUE/shims/engine_evalswinghist.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
+# multicutscore-screen: NNUE/shims/engine_multicutscore.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
+# evalswinghist-screen: NNUE/shims/engine_evalswinghist.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500

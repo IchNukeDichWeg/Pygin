@@ -38,4 +38,6 @@ ttcutbonus-screen: NNUE/shims/engine_ttcutbonus.py cengine.py 5000 0 --workers 0
 bundle2-screen: NNUE/shims/engine_bundle2.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
 # Built 20.12 to fill the time to the deadline (engine survey 4.17).
 researchadj-screen: NNUE/shims/engine_researchadj.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
-probcutstore-screen: NNUE/shims/engine_probcutstore.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
+# HOLD (21.12): @50h parks the box at its next job change so the runner can
+# be restarted with a later deadline; the hold is removed right after.
+probcutstore-screen@50h: NNUE/shims/engine_probcutstore.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
