@@ -2262,11 +2262,18 @@ void set_order_mode(int m) { g_order_mode = m; }
 #define ORD_COUNTER   700000
 #define ORD_BADCAP   (-900000)
 
+/* out of line: inlined, the dormant CAPT_HIST read made stager_next resolve
+ * g_capth's thread-local address on EVERY call (one per emitted move) */
+static __attribute__((noinline)) int capt_order_hist(int color, uint32_t m,
+                                                     int victim, int mover)
+{
+    return ORD_CAPTURE + victim * 1024 + *capth_slot(color, m) / 16 - mover;
+}
 /* the capture ordering score: MVV-LVA, or MVV + capture history when armed */
 static inline int capt_order(int color, uint32_t m, int victim, int mover)
 {
     if (!g_capt_hist) return ORD_CAPTURE + victim * 100 - mover;
-    return ORD_CAPTURE + victim * 1024 + *capth_slot(color, m) / 16 - mover;
+    return capt_order_hist(color, m, victim, mover);
 }
 
 /* --- Phase-3 step 2: C-array transposition table ---------------------- *
@@ -3156,8 +3163,9 @@ typedef struct {
     int stage;                          /* 0 tt, 1 caps, 2 k0, 3 k1, 4 cnt,
                                          * 5 quiets, 6 badcaps, 7 done */
     uint32_t k0, k1;                    /* killer keys snapshot */
-    const int* hist;                    /* g_history[side to move], read live
-                                         * at quiet-scoring time as before --
+    const int* hist;                    /* THREAT_HIST: g_thist[stm] (4 planes)
+                                         * else g_history[stm]; read live at
+                                         * quiet-scoring time as before --
                                          * only the TLS lookup moves to init */
     const int16_t* ch1;                 /* CONT_HIST rows (NULL = none) */
     const int16_t* ch2;
@@ -3187,7 +3195,8 @@ static void stager_init(Stager* st, const Board* b, int ply,
     st->tt_key = tt_move & 0x7FFF;
     st->stage = 0;
     st->k0 = g_killers[ply][0]; st->k1 = g_killers[ply][1];
-    st->hist = g_history[b->turn];
+    if (g_threat_hist) st->hist = g_thist[b->turn][0];
+    else { st->hist = g_history[b->turn]; st->thr = 0; }   /* plane 0 only */
     st->ncap = st->icap = st->nbad = st->ibad = st->nqt = st->iqt = 0; st->fut = 0; st->futdrop = 0;
     st->qlimit = st->sat = st->skipped = st->partial = st->qk = st->qpromo = 0;
 }
@@ -3279,6 +3288,23 @@ static uint32_t stager_next(Stager* st)
                 int n = gen_quiets(b, raw);
                 CheckInfo ci; ci.ok = 0;
                 if (st->fut) check_info(b, &ci);
+                /* locals: the qt/qsc stores below may alias every int and
+                 * uint32_t field of *st, so reading them through st reloads
+                 * ten fields per move */
+                static const int16_t zrow[CONT_N];    /* a NULL row reads 0 */
+                const uint32_t k_tt = st->tt_key, k0 = st->k0, k1 = st->k1;
+                const uint32_t k_cm = st->counter_key;
+                const int* const H = st->hist;
+                const uint64_t thr = st->thr;
+                const int16_t* const c1 = st->ch1 ? st->ch1 : zrow;
+                const int16_t* const c2 = st->ch2 ? st->ch2 : zrow;
+                const int16_t* const ph = st->ph;
+                const int16_t* const c4 = st->ch4;
+                const int16_t* const c6 = st->ch6;
+                const int rare = ph || c4;            /* PAWN_HIST / _46 */
+                const int pc0 = color * 6 - 1;
+                uint32_t promo = 0;
+                int nq = 0;
                 for (int i = 0; i < n; i++) {
                     uint32_t m = raw[i];
                     uint32_t key = m & 0x7FFF;
@@ -3289,28 +3315,24 @@ static uint32_t stager_next(Stager* st)
                         st->futdrop++;               /* FUT_BEST */
                         continue;                    /* XFUT2 */
                     }
-                    if (key == st->tt_key || key == st->k0
-                            || key == st->k1 || key == st->counter_key)
+                    if (key == k_tt || key == k0 || key == k1 || key == k_cm)
                         continue;                    /* already emitted */
                     int from = m & 63, to = (m >> 6) & 63;
-                    int s = g_threat_hist                     /* THREAT_HIST */
-                          ? *hist_ref(color, (from << 6) | to, st->thr)
-                          : st->hist[(from << 6) | to];
-                    if (st->ch1 || st->ch2 || st->ph || st->ch4) {
-                                                     /* CONT_HIST / PAWN_HIST
-                                                      * / CONT_HIST_46: same
-                                                      * sum as order_moves */
-                        int ck = cont_pc(color, m);
-                        if (st->ch1) s += st->ch1[ck];
-                        if (st->ch2) s += st->ch2[ck];
-                        if (st->ph)  s += st->ph[ck];
-                        if (st->ch4) s += st->ch4[ck];
-                        if (st->ch6) s += st->ch6[ck];
+                    /* THREAT_HIST: hist_ref's plane (thr = 0 -> plane 0) */
+                    int pl = (int)((((thr >> from) & 1) << 1) | ((thr >> to) & 1));
+                    int ck = ((pc0 + (int)((m >> MV_SHIFT_MOVER) & 7)) << 6) | to;
+                    int s = H[(pl << 12) | (from << 6) | to] + c1[ck] + c2[ck];
+                    if (rare) {                      /* same sum as order_moves */
+                        if (ph) s += ph[ck];
+                        if (c4) s += c4[ck];
+                        if (c6) s += c6[ck];
                     }
-                    st->qpromo |= (int)((m >> 12) & 7);
-                    st->qt[st->nqt] = m;
-                    st->qsc[st->nqt++] = s;
+                    promo |= m;
+                    st->qt[nq] = m;
+                    st->qsc[nq++] = s;
                 }
+                st->nqt = nq;
+                st->qpromo = (int)((promo >> 12) & 7);
                 int K = st->qlimit;
                 if (K > 0 && K <= 16 && !st->qpromo && st->nqt > K) {
                     int tc = 0;
