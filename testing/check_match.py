@@ -88,4 +88,9 @@ with tempfile.TemporaryDirectory() as d:
     except subprocess.TimeoutExpired:
         rc, said = "still running after 90 s", None
     check("engine load error with 6,000 games queued: says so and exits", said is True, (rc, said))
+    check("  ... with exit status 1", rc == 1, rc)
+    r = subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), "--nosuchflag"], capture_output=True, text=True, timeout=60, cwd=d)
+    check("an unknown option exits with status 2", r.returncode == 2 and "unknown option" in r.stdout, (r.returncode, r.stdout[-200:]))
+    r = subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), f"{d}/stub_a.py", f"{d}/stub_b.py", "1", "0", "--fixed-depth", "1", "--workers", "1", "--fen-file", f"{d}/o.epd"], capture_output=True, text=True, timeout=60, cwd=d)
+    check("a finished run exits with status 0", r.returncode == 0, (r.returncode, r.stdout[-300:]))
 print("== OK ==" if not bad else f"== {len(bad)} FAILED =="); sys.exit(1 if bad else 0)

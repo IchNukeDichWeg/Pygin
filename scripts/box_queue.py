@@ -26,8 +26,7 @@ What it does, in a loop:
      console log is <results>/<job>.log). Statuses:
        OK           finished (full count or an SPRT bound)       consumed
        FAILED(...)  non-zero exit, or an ERROR line at startup   consumed
-                    (match.py exits 0 on a missing engine or a load error;
-                    a shim fixed later needs a NEW name to run again)
+                    (a shim fixed later needs a NEW name to run again)
        KILLED(...)  killed by an outside signal (OOM, kill)      rerun later
                     (the third kill of the same job counts as FAILED)
        DEADLINE     cut at the deadline                          rerun later
@@ -226,8 +225,8 @@ def collect(results, name, t_start):
 
 def log_says(log):
     """(interrupted, error) from the job's console log. match.py prints its
-    interrupt banner even when a second ^C turns its exit code into 1, and
-    exits 0 after an engine load/run error."""
+    interrupt banner even when a second ^C turns its exit code into 1.
+    Versions before 21.12.2026 exit 0 after an engine load/run error."""
     try:
         text = open(log, errors="replace").read()
     except OSError:

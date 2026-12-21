@@ -2118,7 +2118,7 @@ def main():
             except ValueError:
                 print(f"ERROR: --tc wants BASE[+INC] in seconds, got {spec!r} "
                       f"(e.g. 10+0.1)")
-                return
+                return 2
             MODE = "clock"
             i += 2
         elif argv[i] == "--tc-seconds" and i + 1 < len(argv):
@@ -2199,7 +2199,7 @@ def main():
                 # typo ran the other model under the typo's name.
                 print(f"ERROR: --sprt-model wants normalized | logistic, "
                       f"got {argv[i + 1]!r}")
-                return
+                return 2
             i += 2
         elif argv[i] == "--sprt-resume" and i + 1 < len(argv):
             sprt_resume_path = argv[i + 1]      # FI-82: pool with prior
@@ -2231,7 +2231,7 @@ def main():
             # flag is --fixed-depth) silently tried to parse "--depth" as an
             # OFFSET. A typo must never quietly change what the run measures.
             print(f"ERROR: unknown option {argv[i]!r}. Try: python3 match.py --help")
-            return
+            return 2
         else:
             positional.append(argv[i])
             i += 1
@@ -2308,7 +2308,7 @@ def main():
     for p in (engine1, engine2):
         if not os.path.isfile(p):
             print(f"ERROR: engine file not found: {p!r}")
-            return
+            return 2
 
     if nodes_budget is not None:
         MODE = "nodes"                   # --nodes overrides the module default
@@ -2316,7 +2316,7 @@ def main():
         # A bad --mode used to survive until the mode-label dicts below and
         # die on a KeyError, after the workers had already started.
         print(f"ERROR: unknown --mode {MODE!r} (clock | time | depth | nodes)")
-        return
+        return 2
     mode_cfg = {"mode": MODE, "time_ms": TIME_PER_MOVE_MS, "depth": FIXED_DEPTH,
                 "tc_seconds": TC_SECONDS, "tc_increment": TC_INCREMENT,
                 "nodes": nodes_budget,
@@ -2349,7 +2349,7 @@ def main():
         print("ERROR: --force-nodes-1/--force-nodes-2 need --nodes N: the "
               f"forced budgets replace its calibration. This run is in "
               f"'{MODE}' mode, where they would be ignored.")
-        return
+        return 2
     if MODE == "nodes" and forced_both:
         # CROSS-BOX MODE. The calibration exists to give each engine an equal
         # TIME-equivalent budget on THIS machine, which is exactly what makes a
@@ -2373,7 +2373,7 @@ def main():
                   "hand one engine a budget derived from this box's NPS and "
                   "the other a fixed one -- neither fair here nor comparable "
                   "elsewhere.")
-            return
+            return 2
         print(f"Calibrating --nodes budgets ({CAL_ROUNDS} interleaved bench "
               "rounds per engine)...")
         cal_start = calibrate_nodes(engine1, engine2, "start")
@@ -2392,7 +2392,7 @@ def main():
     if CHESS960 and START_POS:
         print("ERROR: --chess960 and --start-pos are exclusive (a 960 run "
               "draws its openings from the 960 start positions)")
-        return
+        return 2
     if CHESS960 and not fen_file_given:
         # The 960 Fischer-random start positions ARE the opening book: each
         # is a legal, balanced game start, so no file is needed. FEN_FILE
@@ -2421,7 +2421,7 @@ def main():
     fens = pool[offset:offset + n]
     if not fens:                       # offset past the end -> nothing to play
         print(f"ERROR: offset {offset} leaves no positions (pool size {len(pool)})")
-        return
+        return 2
     total_games = len(fens) * 2
     # One description, printed at the top, written into the log header, and
     # repeated in the closing summary. The seed is part of it: the pool is
@@ -2523,6 +2523,7 @@ def main():
     start_t = time.time()
     deadline = (start_t + total_time) if total_time is not None else None
     stopped = False
+    engine_error = False       # exit status 1
     interrupted = False        # Ctrl-C / SIGTERM: skip the in_q sentinel dance
     _install_signal_handlers()
 
@@ -2575,7 +2576,7 @@ def main():
                 sprt_resume_path, offset)
         except (ValueError, OSError, json.JSONDecodeError) as ex:
             print(f"ERROR: {ex}")
-            return
+            return 2
         print(note)
     else:
         print(f"State file {sprt_resume_path!r} does not exist yet -- "
@@ -3169,6 +3170,7 @@ def main():
         # still holds the whole schedule. With 3,000 positions the process
         # printed its summary and then never exited.
         interrupted = True
+        engine_error = True
         _clear_status()
         print(f"\nENGINE LOAD/RUN ERROR: {ex}")
     finally:
@@ -3257,15 +3259,18 @@ def main():
                 pass
         print(f"\nLog written to: {log_path}")
         print(f"PGN written to: {pgn_path}")
+    return 1 if engine_error else 0
 
 
 if __name__ == "__main__":
     mp.freeze_support()
-    main()
+    _rc = main()
     # T-16: 143 for SIGTERM (128+signum, so the signal survives), 130 for
     # Ctrl-C, 0 for any run that reached a conclusion -- including an SPRT that
     # stopped at a bound. match.py exited 0 on interrupt, which is why every
     # chaining script grepped the log for wording instead of reading a status.
+    # 1 for an engine that failed to load, 2 for a bad command line.
     if _interrupted_by_signal:
         import interruptible
         _sys.exit(143 if interruptible.reason() != "interrupted" else 130)
+    _sys.exit(_rc or 0)
