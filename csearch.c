@@ -2608,7 +2608,8 @@ static inline int tt_load(const TTEntry* t, uint64_t key, TTEntry* out)
     return 1;
 }
 
-/* TT_WAYS (18.12.2026, PENDING screen vs v69; engine survey 4.9): a 2-way
+/* TT_WAYS (18.12.2026, NULL 20.12.2026: -0.87 +/- 4.3 at 10+0.1 vs v69;
+ * engine survey 4.9): a 2-way
  * bucketed table. The table has always been direct-mapped: one 24-byte
  * slot per index, so two hot positions that share an index evict each other
  * even while the table has room. With 2 ways, a key maps to an aligned PAIR
@@ -2740,7 +2741,8 @@ void cs_qsm_reset(void) { g_qsm_seen = g_qsm_flip = 0; }
 #endif
 
 /* THREAT_HIST (18.12.2026, screen ACCEPT +24.57 +/- 7.5 at 1.75M nodes,
- * timed confirm owed; engine survey 4.13): the main (butterfly) history split by threats. A quiet move's value
+ * CONFIRMED +22.48 +/- 3.9 over 10,000 games at 50+0.5 vs v69, armed by
+ * v70; engine survey 4.13): the main (butterfly) history split by threats. A quiet move's value
  * depends on whether its from square is attacked (moving away from a
  * threat) and whether its to square is attacked (stepping into one), so
  * the table gets four planes, [from attacked][to attacked], chosen by the
@@ -2881,7 +2883,8 @@ static inline uint32_t pick_next(uint32_t* mv, int* sc, int i, int n)
     return mv[i];
 }
 
-/* TT_CUT_BONUS (18.12.2026, PENDING --nodes screen vs v69; engine survey
+/* TT_CUT_BONUS (18.12.2026, screen ACCEPT +5.56 +/- 3.7 at 1.75M nodes vs
+ * v69 after one extension, timed confirm owed; engine survey
  * small items): a TT cutoff that fails high on a quiet TT move credits that
  * move's main history with the usual depth^2 bonus, as Stockfish does. The
  * history otherwise only learns from cutoffs found by searching, so a move
@@ -2909,7 +2912,8 @@ void set_killer_clear(int v) { g_killer_clear = v ? 1 : 0; }
 static int g_malus_shrink = 0;
 void set_malus_shrink(int v) { g_malus_shrink = v ? 1 : 0; }
 
-/* TT_EVAL_EARLY (18.12.2026, PENDING timed screen vs v69; survey second
+/* TT_EVAL_EARLY (18.12.2026, screen ACCEPT +14.68 +/- 6.6 at 10+0.1 vs v69,
+ * CONFIRMED in the three-change bundle +24.60 +/- 4.0, 10,000 games at 50+0.5; armed by v70; survey second
  * pass, Hobbes +12.17, JustBot +4.66 / +5.30): a negamax node that missed
  * the TT writes its static eval into the slot as soon as it is computed,
  * as an eval-only entry (bound TT_NOBOUND, depth -1, no move), instead of
@@ -2924,7 +2928,8 @@ void set_malus_shrink(int v) { g_malus_shrink = v ? 1 : 0; }
 static int g_tt_eval_early = 0;
 void set_tt_eval_early(int v) { g_tt_eval_early = v ? 1 : 0; }
 
-/* FUT_BEST (18.12.2026, PENDING --nodes screen vs v69; survey second pass,
+/* FUT_BEST (18.12.2026, NULL 21.12.2026: -1.46 +/- 4.0 at 1.75M nodes vs
+ * v69; survey second pass,
  * JustBot +7.85 / +2.18): when frontier futility prunes quiet moves at a
  * depth-1 node, the node's fail-soft best is raised to the futility value
  * (static eval + margin, below alpha) instead of staying at the best
@@ -2937,7 +2942,8 @@ void set_tt_eval_early(int v) { g_tt_eval_early = v ? 1 : 0; }
 static int g_fut_best = 0;
 void set_fut_best(int v) { g_fut_best = v ? 1 : 0; }
 
-/* RESEARCH_ADJ (20.12.2026, PENDING --nodes screen vs v69; engine survey
+/* RESEARCH_ADJ (20.12.2026, NULL 21.12.2026: +3.09 +/- 4.1 at 1.75M nodes
+ * vs v69, null bundle list 2; engine survey
  * 4.17, JustBot PR 194: +7.29 at 8+0.08, +3.67 at 40+0.4): when a reduced
  * scout beats alpha, its score sets the depth of the re-search. Far above
  * the best score so far (more than 50 cp): one ply deeper. Barely above it
@@ -3998,8 +4004,10 @@ void set_iir(int v) { g_iir = v; }
 static int g_check_ext = 1;
 void set_check_ext(int v) { g_check_ext = v; }
 #define CHECK_EXT_MAX 5
-/* P-47: the budget itself is runtime-settable. 5 (the v30/CHECK_EXT_MAX
- * recipe) reproduces v36 node-exactly. Raise-to-8 REJECTED (A/B vs v36
+/* P-47: the budget itself is runtime-settable. v70 sets 0 from cengine.py
+ * (no check extensions: screen +15.71 +/- 6.7 at 1.75M nodes vs v69, then
+ * confirmed in the three-change bundle). 5 (the v30/CHECK_EXT_MAX
+ * recipe) reproduces v36 to v69 node-exactly. Raise-to-8 REJECTED (A/B vs v36
  * 2026-07-10, 10k @ 50+0.20: -4.59 +/-6.8, pair ratio 0.96) -- deeper
  * check lines cost more than they find; extensions vein confirmed thin
  * (P-01 +6.8, P-43 +3.5 marginal, P-47 -4.6). Don't re-try at this TC. */
@@ -4843,7 +4851,8 @@ static int qs_static(const Board* b, int ply)
     return v;
 }
 
-/* QS_LAZY (18.12.2026, PENDING screen vs v69): FI-106's lazy bound at the
+/* QS_LAZY (18.12.2026, screen ACCEPT +7.47 +/- 4.5 at 10+0.1 vs v69,
+ * CONFIRMED in the three-change bundle +24.60 +/- 4.0, 10,000 games at 50+0.5; armed by v70): FI-106's lazy bound at the
  * qsearch stand-pat. v69 put the net there, so every evaluated qsearch node
  * now pays a forward pass; in negamax the same bound measured +13.84 +/- 6.4
  * (v59). When the free incremental eval (material + PST + tempo) is already

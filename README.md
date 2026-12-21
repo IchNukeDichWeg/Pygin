@@ -11,8 +11,8 @@ representation, move generation and legality.
 
 ![Strength](https://img.shields.io/badge/placement-~3258_CCRL_Blitz-58a6ff)
 ![Speed](https://img.shields.io/badge/speed-6.7M_nps-58a6ff)
-![Versions](https://img.shields.io/badge/versions-69-8b949e)
-![C--era_gains](https://img.shields.io/badge/C--era_gains-%2B652_Elo-f0883e)
+![Versions](https://img.shields.io/badge/versions-70-8b949e)
+![C--era_gains](https://img.shields.io/badge/C--era_gains-%2B695_Elo-f0883e)
 ![Source](https://img.shields.io/badge/source-MIT-green)
 &nbsp;·&nbsp; Built with **[Claude Code](https://claude.com/claude-code)**
 
@@ -22,7 +22,7 @@ representation, move generation and legality.
 
 <table>
 <tr><td><b>~3258</b></td><td>CCRL Blitz placement of v68, &plusmn;11</td><td><b>5.98M nps</b></td><td>v68; the net costs ~28% of it</td></tr>
-<tr><td><b>~+652 Elo</b></td><td>A/B-confirmed, v31&rarr;v69</td><td><b>~19 ply</b></td><td>from startpos in 5 s</td></tr>
+<tr><td><b>~+695 Elo</b></td><td>A/B-confirmed, v31&rarr;v70</td><td><b>~19 ply</b></td><td>from startpos in 5 s</td></tr>
 <tr><td><b>+90.45 Elo</b></td><td>v67&rarr;v68, the largest C-era step</td><td><b>1.16&times;</b></td><td>v68 single-thread vs v31</td></tr>
 <tr><td><b>+93.87 Elo</b></td><td>v58&rarr;v64, measured directly</td><td><b>1 dependency</b></td><td><code>python-chess</code> only</td></tr>
 </table>
@@ -108,12 +108,13 @@ hypothesis was rejected).
 
 ## Version progression
 
-Each of the 69 versions is A/B-tested against the one before it. Regenerate the list and charts with `bench/bench_progress.py` and
+Each of the 70 versions is A/B-tested against the one before it. Regenerate the list and charts with `bench/bench_progress.py` and
 `scripts/make_readme_charts.py`.
 
 <details>
 <summary><b>Every version in full</b> -- complete milestone + Elo list</summary>
 
+- **v70** -- **threat-aware history, and no check extensions.** Four changes are on by default now. The main history table is split by threats: a quiet move gets its own score for each case of its from square and its to square being attacked or not, so moving a piece out of danger and moving it into danger no longer share one number. A node that misses the hash table stores its static eval there as soon as it computes it, so a node that pruning cuts early does not pay for the net again on its next visit. Quiescence search skips the net when the cheap material-and-tables eval is already far outside the window. Check extensions are off. *(Threat history alone: +22.48 ±3.9 vs v69; the other three together: +24.60 ±4.0; all four: **+43.38 ±4.0** vs v69 over a **fixed** 10,000 games at 50+0.5. No early stop, so the ledger advances: +652 -> **~+695**. Bench 862,766 -> 683,814. The WDL model was refit on 27.6M scored positions from Pygin's games and barely moved.)*
 - **v69** -- **the net scores the leaves too.** Quiescence search used to stand pat on the hand-written eval, while the net only gave the static eval that the pruning above it reads. The leaves were scored by a different function than the nodes that pruned on them. Now the stand-pat comes from the net as well, and the eval cache holds one scale at every depth. The score scale did not move: over 399 game positions at depth 9, the new score regresses on the old one with a slope of 1.015, so the WDL model stays as it is. *(Screen: +67.48 ±8.4 at 10+0.1, stopped early. Confirm: **+78.05 ±7.7** vs v68 over a **fixed** 3,200 games at 50+0.5. No early stop, so the ledger advances: +574 -> **~+652**. Bench 718,610 -> 862,766.)*
 - **v68** -- **singular extensions and a sharper search.** Four search changes are on by default now. Singular extensions search the hash move one ply deeper when no other move comes close to it at a lowered bound. If the search without the hash move still beats beta, the node is cut (multicut). If the hash move is not singular but its stored score is at or above beta, it is searched one ply shallower. Continuation history orders quiet moves by how they did after the opponent's last move and our own move before it, and late-move reductions now read that history. The improving flag (is the side to move's static eval better than two plies ago?) changes the pruning margins and reductions again. It had been comparing the net's evals with hand-written ones, and that is fixed. *(Measured together: **+90.45 ±4.2** vs v67 over a **fixed** 10,000 games at 50+0.5. Singular extensions alone: +39.32 ±4.0; the two history changes together: +6.95 ±4.1; the improving flag was confirmed only inside the bundle. No early stop, so the ledger advances: +483 -> **~+574**. Bench 593,598 -> 718,610.)*
 - **v67** -- **score fixes and a faster search.** Four fixes from the November bug hunt are now on by default. Checkmate on the 100th half-move counts as mate, not a 50-move draw. Won tablebase pawn endings get converted instead of shuffled. ProbCut no longer invents mate distances. A cached mate that no longer fits before the 50-move draw is not trusted. Futility pruning also tests quiet moves before making them, and the quiet-move sort stops at the late-move limit. Same nodes, **+5.1 to +6.1%** search-only NPS on x86. *(**+9.17 ±4.1** vs v66 over a **fixed** 10,000 games at 50+0.5 on x86. No early stop, so the ledger advances: +474 -> **~+483**. Bench 593,598, unchanged.)*
@@ -234,9 +235,10 @@ removal are nodes-to-depth gains at flat speed.
 - **Selectivity:** null move (no double null, eval-scaled R), reverse futility,
   futility, **LMR** including root moves, LMP, SEE capture gating, and a
   cannot-win clamp.
-- **Extensions and ordering:** check (per-line budget 5), single-reply and
-  passed-pawn extensions; TT move, MVV-LVA + capture history, killers,
-  counter-moves, history with quiet malus.
+- **Extensions and ordering:** singular, single-reply and passed-pawn
+  extensions (check extensions off since v70); TT move, MVV-LVA + capture
+  history, killers, counter-moves, continuation history, and main history
+  split by threatened squares, with quiet malus.
 - **NNUE (armed):** `(6144 → 256)×2 → 16 → 32 → 1`, incremental perspective
   accumulators, int8/int16 quantized (QA 127, QB 64, output cp/400), a **lazy**
   forward pass, NEON+dotprod / AVX2 kernels. Scalar builds stay on the HCE (`NNUE_REQUIRE_SIMD`),

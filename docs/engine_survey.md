@@ -121,15 +121,15 @@ main. The sections in 4 still describe the ideas as of the first pass.
 | 4.9 Bucketed TT | TT_WAYS | NULL | −0.87 ±4.3, 10,000 games at 10+0.1 with both arms at 24 MiB, LLR −1.12 |
 | N4 Refresh cache | NNUE_FINNY | NULL (null bundle) | +1.11 ±4.3, 10,000 games at 10+0.1, LLR −0.08 |
 | Continuation plies 4 and 6 | CONT_HIST_46 | NULL (null bundle) | +2.75 ±4.0, 9,999 games at 1.75M nodes on the Mac, LLR +0.872 |
-| Lazy bound at the qsearch stand-pat | QS_LAZY_NNUE | CONFIRMED in a bundle | screen +7.47 ±4.5 (stopped early); bundle confirm +24.60 ±4.0 at 50+0.5 |
-| 4.13 Threat-indexed main history | THREAT_HIST | CONFIRMED, ships after run 4 | confirm +22.48 ±3.9, 10,000 games at 50+0.5 (screen +24.57 ±7.5 at 1.75M nodes, stopped early) |
+| Lazy bound at the qsearch stand-pat | QS_LAZY_NNUE | SHIPPED v70 | screen +7.47 ±4.5 (stopped early); bundle confirm +24.60 ±4.0 at 50+0.5; v70 +43.38 ±4.0 |
+| 4.13 Threat-indexed main history | THREAT_HIST | SHIPPED v70 | confirm +22.48 ±3.9, 10,000 games at 50+0.5 (screen +24.57 ±7.5 at 1.75M nodes, stopped early) |
 | 4.17 TT-move history bonus on a TT cutoff | TT_CUT_BONUS | screen ACCEPT after one extension, confirm owed | +5.56 ±3.7, 12,211 games at 1.75M nodes, LLR +2.947 |
 | 4.17 Clear killers on node entry | KILLER_CLEAR | built, `--nodes` screen pending | |
 | 4.17 Quiet malus that shrinks with move index | MALUS_SHRINK | built, `--nodes` screen pending | |
 | 4.6 Singular margin and depth | bundle 2 (SINGEXT_MARGIN 1 + SINGEXT_MIN_DEPTH 6) | NULL, both closed | +1.04 ±4.1, 10,000 games at 1.75M nodes, LLR −0.08 |
-| 4.17 Static eval into the TT on first compute | TT_EVAL_EARLY | CONFIRMED in a bundle | screen +14.68 ±6.6 (stopped early); bundle confirm +24.60 ±4.0 at 50+0.5 with QS_LAZY_NNUE and CHECK_EXT_BUDGET 0 |
+| 4.17 Static eval into the TT on first compute | TT_EVAL_EARLY | SHIPPED v70 | screen +14.68 ±6.6 (stopped early); bundle confirm +24.60 ±4.0 at 50+0.5 with QS_LAZY_NNUE and CHECK_EXT_BUDGET 0 |
 | 4.17 Futility raises the fail-soft best | FUT_BEST | NULL | −1.46 ±4.0, 10,000 games at 1.75M nodes, LLR −1.48 |
-| Check extension off | CHECK_EXT_BUDGET 0 | CONFIRMED in a bundle | screen +15.71 ±6.7 at 1.75M nodes (stopped early); bundle confirm +24.60 ±4.0 at 50+0.5 |
+| Check extension off | CHECK_EXT_BUDGET 0 | SHIPPED v70 | screen +15.71 ±6.7 at 1.75M nodes (stopped early); bundle confirm +24.60 ±4.0 at 50+0.5 |
 | 4.17 Re-search depth from the scout's score | RESEARCH_ADJ | NULL (null bundle) | +3.09 ±4.1, 10,000 games at 1.75M nodes, LLR +1.06 |
 | 4.17 Singular search score in multicut | MULTICUT_SCORE | built, `--nodes` screen pending | |
 | 4.17 TT store on a ProbCut cut | PROBCUT_STORE | built, `--nodes` screen pending | |

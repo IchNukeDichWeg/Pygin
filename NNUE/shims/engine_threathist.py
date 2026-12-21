@@ -1,5 +1,10 @@
 """NNUE/shims/engine_threathist.py -- threat-indexed main history.
 
+SINCE v70 THIS SHIM EQUALS cengine.py: THREAT_HIST is the shipped default
+(all four run-4 changes together +43.38 +/- 4.0 vs v69 over a fixed 10,000
+games at 50+0.5, 21.12.2026). Kept so the run-4 commands still resolve; it
+measures nothing new now.
+
 v69 exactly (cengine defaults), with THREAT_HIST = True. One variable.
 
 WHAT IT DOES. The main (butterfly) history gets four planes, chosen per

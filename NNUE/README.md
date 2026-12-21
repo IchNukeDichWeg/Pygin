@@ -8,7 +8,7 @@ frozen in **docs/DESIGN_nnue.md -> "Phase 1 spec (FROZEN)"**: KA8T features
 plus T16 threat encoding (16 int8 aggregate scalars from one attack-union
 pass), `.nnue` format v1, `.pygdata` training data format v1.
 
-## Current state (17.12.2026, v69)
+## Current state (21.12.2026, v70)
 
 | | |
 |---|---|
@@ -16,7 +16,7 @@ pass), `.nnue` format v1, `.pygdata` training data format v1.
 | Armed | `USE_NNUE = True` since v58 (04.08.2026) |
 | Shape | `(6144 -> 256)x2 + T16 -> 16 -> 32 -> 1`, int16/int8, QA=127, QB=64 (`train.py --hidden` takes H up to 512) |
 | Where it scores | negamax static eval and, since v69 (`QS_NNUE`), the qsearch stand-pat |
-| Lazy evaluation | `LAZY_NNUE = True` since v59 |
+| Lazy evaluation | `LAZY_NNUE = True` since v59; at the qsearch stand-pat too since v70 (`QS_LAZY_NNUE`) |
 | Tempo | `NNUE_TEMPO = 15` since v66 |
 | SIMD | NEON+dotprod or AVX2; a scalar build plays the hand-written eval (`NNUE_REQUIRE_SIMD`) |
 | Speed cost | the net takes ~28% of the search's NPS (v68, 5.98M nps single-thread on the Mac) |
@@ -24,8 +24,8 @@ pass), `.nnue` format v1, `.pygdata` training data format v1.
 Turning `USE_NNUE` off plays the hand-written eval only, which is the A/B
 control. The bench signature changes with every ship and every eval change,
 so check an NNUE-side change by running `bench` before and after it (it must
-not move), never against a number copied from a doc. For reference, v69
-benches 862,766.
+not move), never against a number copied from a doc. For reference, v70
+benches 683,814.
 
 ## What the net has been worth
 

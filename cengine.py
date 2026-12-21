@@ -9,7 +9,13 @@ transposition table, pruning, quiescence and the full static eval
 positions). Born as phase-3 step 6 of the C-core plan; the shipped engine
 since Old Engine/31.
 
-ITS DEFAULTS ARE v69 (2026-12-17, frozen as Old Engine/69): v68 plus
+ITS DEFAULTS ARE v70 (2026-12-21, frozen as Old Engine/70): v69 plus
+THREAT_HIST (main history split by threatened from/to squares),
+TT_EVAL_EARLY (a TT miss stores its static eval at once), QS_LAZY_NNUE
+(FI-106's lazy bound at the qsearch stand-pat) and CHECK_EXT_BUDGET 0 (no
+check extensions), measured as one bundle: +43.38 +/- 4.0 over v69 on a
+fixed 10,000 games at 50+0.5. Bench signature 683,814 (v69: 862,766).
+v69 (2026-12-17) was: v68 plus
 QS_NNUE on by default -- the net is qsearch's stand-pat too, so the leaves
 and the pruning above them read one eval: +78.05 +/- 7.7 over v68 on a fixed
 3,200 games at 50+0.5. Bench signature 862,766 (v68: 718,610).
@@ -982,11 +988,16 @@ class Engine:
     TT_KEEP_WARM = True
 
     # P-47: per-line check-extension budget (v30's MAX_CHECK_EXT recipe).
-    # 5 = v36 node-exact. Raise-to-8 REJECTED 2026-07-10: -4.59 +/-6.8 @10k
+    # 0 = v70 default: no check extensions. SCREEN ACCEPT 21.12.2026 at
+    # 1.75M nodes vs v69: +15.71 +/- 6.7 over 3,718 games, stopped early; then
+    # CONFIRMED with TT_EVAL_EARLY and QS_LAZY_NNUE as one bundle, +24.60
+    # +/- 4.0 over a fixed 10,000 games at 50+0.5 (EPYC 7R32). With
+    # SINGULAR_EXT on, the check extension mostly double-counted. 5 = v69
+    # and v36 node-exact. Raise-to-8 REJECTED 2026-07-10: -4.59 +/-6.8 @10k
     # vs v36 (49.34%, pair ratio 0.96, norm -9.09) -- deeper check lines
     # cost more than they find at this TC; extensions vein confirmed thin
     # (P-01 +6.8, P-43 +3.5 marginal, P-47 -4.6). Do not re-try at this TC.
-    CHECK_EXT_BUDGET = 5
+    CHECK_EXT_BUDGET = 0         # v70 default (v69: 5)
 
     # PV-02 (CONFIRMED into v37, 2026-07-10): skip TT cutoffs/narrowing at
     # PV nodes so the triangular PV (PV-01, always on) is complete
@@ -1792,10 +1803,9 @@ class Engine:
     # the size is biased up; calibration fell back to equal nodes, so its
     # ~1.7% NPS cost was not charged). CONFIRMED 21.12.2026 on the fixed
     # budget: +22.48 +/- 3.9 over 10,000 games at 50+0.5 vs v69 (EPYC 7R32,
-    # box run 4), ptnml 70/982/2328/1472/148. Stays False until the run-4
-    # screens, all measured against v69, are done; then it ships.
-    # False = v69 node-exact.
-    THREAT_HIST = False
+    # box run 4), ptnml 70/982/2328/1472/148. Ships in v70.
+    # False, with the other v70 changes back at their v69 values = v69.
+    THREAT_HIST = True           # v70 default (+22.48 +/- 3.9 vs v69)
     # TT_CUT_BONUS (18.12.2026; survey small items). Screen ACCEPT 21.12.2026
     # at 1.75M nodes vs v69 after its one extension: +5.56 +/- 3.7 over
     # 12,211 games, LLR +2.947. Timed 50+0.5 confirm OWED (next box run): a TT cutoff that fails high on a quiet TT move gives that move
@@ -1812,15 +1822,19 @@ class Engine:
     # bonus * 8 / (8 + q) as malus by their place q in the order, not a flat
     # one. Main history and continuation rows. False = v69 node-exact.
     MALUS_SHRINK = False
-    # TT_EVAL_EARLY (18.12.2026, PENDING timed screen vs v69): a negamax node
+    # TT_EVAL_EARLY (18.12.2026; SCREEN ACCEPT 20.12.2026 at 10+0.1 vs v69:
+    # +14.68 +/- 6.6 over 4,311 games, stopped early; CONFIRMED in the
+    # three-change bundle, +24.60 +/- 4.0 over a fixed 10,000 games at
+    # 50+0.5; ships in v70): a negamax node
     # that missed the TT writes its static eval as an eval-only entry as
     # soon as it is computed, so early exits (RFP, null move, probcut) no
     # longer make the next visit pay for the net again. Takes only an
-    # empty, old, dead or depth<=0 slot. Moves NPS, so timed. False = v69.
+    # empty, old, dead or depth<=0 slot. Moves NPS, so timed. False, with the
+    # other v70 changes back at their v69 values = v69.
     # Oracle 18.12.2026 (throwaway counting build, bench at d11): net calls
     # 403,589 -> 324,631 (-19.6%), per node 0.468 -> 0.407; nodes
     # 862,766 -> 797,149.
-    TT_EVAL_EARLY = False
+    TT_EVAL_EARLY = True         # v70 default
     # FUT_BEST (18.12.2026, NULL 21.12.2026: -1.46 +/- 4.0 over 10,000 games
     # at 1.75M nodes vs v69, LLR -1.48, negative so not a bundle
     # candidate): when frontier
@@ -1877,7 +1891,10 @@ class Engine:
     # WDL model needs no refit. False = v68 node-exact (bench 718,610).
     QS_NNUE = True               # v69 default (+78.05 +/- 7.7 vs v68)
 
-    # QS_LAZY_NNUE (18.12.2026, PENDING screen vs v69): FI-106's lazy bound
+    # QS_LAZY_NNUE (18.12.2026; SCREEN ACCEPT 20.12.2026 at 10+0.1 vs v69:
+    # +7.47 +/- 4.5 over 9,071 games, stopped early; CONFIRMED in the
+    # three-change bundle, +24.60 +/- 4.0 over a fixed 10,000 games at
+    # 50+0.5; ships in v70): FI-106's lazy bound
     # at the qsearch stand-pat. v69 made every evaluated qsearch node pay a
     # forward pass; when the free incremental eval (material + PST + tempo)
     # is already QS_LAZY_MARGIN past beta or below alpha, the net is skipped
@@ -1885,8 +1902,9 @@ class Engine:
     # answers this window), and a lazy node writes no qsearch TT entry
     # except a capture cutoff (a true lower bound). Needs QS_NNUE. The negamax bound measured
     # +13.84 +/- 6.4 (v59). NPS-moving, so the screen is TIMED.
-    # False = v69 node-exact (bench 862,766).
-    QS_LAZY_NNUE = False
+    # False, with the other v70 changes back at their v69 values = v69
+    # node-exact (bench 862,766).
+    QS_LAZY_NNUE = True          # v70 default
     QS_LAZY_MARGIN = 200
 
     # CAPT_HIST (10.12.2026; NULL on box run 1: -1.53 +/- 4.3 over 10,000

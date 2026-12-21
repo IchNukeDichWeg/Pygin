@@ -1,5 +1,10 @@
 """NNUE/shims/engine_ttevalearly.py -- static eval into the TT on first compute.
 
+SINCE v70 THIS SHIM EQUALS cengine.py: TT_EVAL_EARLY is the shipped default
+(all four run-4 changes together +43.38 +/- 4.0 vs v69 over a fixed 10,000
+games at 50+0.5, 21.12.2026). Kept so the run-4 commands still resolve; it
+measures nothing new now.
+
 v69 exactly (cengine defaults), with TT_EVAL_EARLY = True. One variable.
 
 WHAT IT DOES. A negamax node that missed the TT writes its static eval as an

@@ -264,7 +264,8 @@ static void nn_acc_refresh_persp(const Board* b, NNAccum* a, int persp)
         }
 }
 
-/* FINNY (18.12.2026, PENDING timed screen vs v69; engine survey N4): an
+/* FINNY (18.12.2026, NULL 20.12.2026: +1.11 +/- 4.3 at 10+0.1 vs v69, null
+ * bundle list 2; engine survey N4): an
  * accumulator refresh cache. A king move that changes a perspective's view
  * (bucket or mirror) used to rebuild that perspective from the bias plus
  * every piece (~1 us). Each thread keeps one cached accumulator per

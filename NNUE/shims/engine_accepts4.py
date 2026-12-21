@@ -1,5 +1,10 @@
 """NNUE/shims/engine_accepts4.py -- run 4's accepted screens as ONE arm.
 
+SINCE v70 THIS SHIM EQUALS cengine.py: its three changes are the shipped default
+(all four run-4 changes together +43.38 +/- 4.0 vs v69 over a fixed 10,000
+games at 50+0.5, 21.12.2026). Kept so the run-4 commands still resolve; it
+measures nothing new now.
+
 v69 exactly (cengine defaults), with every run-4 screen that accepted armed
 together, per the rule in docs/null_bundle.md ("several screens accept at
 once"): one 50+0.5 confirm for the batch instead of one per member.
