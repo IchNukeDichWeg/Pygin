@@ -209,12 +209,25 @@ Each of the 70 versions is A/B-tested against the one before it. Regenerate the 
 | **v25→v28** | 49.1k → 69.0k | node-identical speed batches |
 | **v30→v31** | 69.0k → **2.34M (~34×)** | whole per-node loop moves to C |
 | **v34→v36** | 2.13M → 3.19M | noisy-only qsearch gen + staged ordering |
-| **v43→v44** | 3.23M → 3.67M | TT prefetch: +13.31 Elo, ~2.7 Elo per 1% NPS |
-| **v53** | -- | Texel eval retune: +37.52 Elo, biggest single release |
-| **v54→v55** | 3.69× → **4.19×** | pin-aware legality + eval accumulator: +9.66 Elo, ~1.16 Elo per 1% NPS |
-| **v55→v56** | **4.19×** | ProbCut: **+11.44 timed** (+4.11 on `--nodes`) at -21.6% nodes; S-06 pool +9.83% at 4 threads |
-| **v56→v57** | **4.19×** | host layer only, node-identical. **Last pure-HCE release** |
-| **v57→v58** | **~2.9×** | NNUE armed: **+19.11 timed** while GIVING BACK ~30% NPS to the net. First hybrid; the gain is the training schedule, not the architecture |
+| **v43→v44** | 3.23M → 3.67M | TT prefetch: +13.31 ±6.8 Elo, ~2.7 Elo per 1% NPS |
+| **v53** | -- | Texel eval retune: +37.52 ±6.3 Elo, the biggest eval change before the net |
+| **v54→v55** | +8.3% x86, +13.5% arm64 | pin-aware legality + eval accumulator, node-identical: +9.66 ±8.2 Elo, ~1.16 Elo per 1% NPS |
+| **v55→v56** | -- | ProbCut: **+11.44 ±6.9 timed** (+4.11 on `--nodes`) at -21.6% nodes; S-06 pool +9.83% at 4 threads |
+| **v56→v57** | -- | host layer only, node-identical. **Last pure-HCE release** |
+| **v57→v58** | 1.48× → **1.11×** | NNUE armed: **+19.11 ±7.8 timed** while giving the net about a quarter of the NPS. First hybrid; the gain is the training schedule, not the architecture |
+| **v60→v61** | 1.21× | dead-entry TT eviction (FI-115, ours): **+15.89 ±4.2** over a fixed 10,000 games |
+| **v63→v64** | 1.08× | a new net on top of a four-setting bundle: **+78.82 ±8.3** for the net, stopped early, so not in the ledger |
+| **v64→v65** | 1.08× → 1.16× | the v15 net: **+61.91 ±4.3** |
+| **v65→v66** | 1.23× | tempo term for the net (+25.62 ±4.2) and the node-identical NPS audit (+26.32 ±4.1, +11.29% on x86) |
+| **v67→v68** | 1.16× | singular extensions, continuation history, improving flag: **+90.45 ±4.2**, the largest C-era step |
+| **v68→v69** | not swept yet | the net scores the qsearch leaves too: **+78.05 ±7.7** |
+| **v69→v70** | not swept yet | threat-aware history, early TT eval store, lazy net in qsearch, no check extensions: **+43.38 ±4.0** |
+
+From v58 on, the NPS column is single-thread speed as a multiple of v31, from one
+sweep of every version on one Mac (the speed chart above). A single version's
+step in that sweep is only good to about 10%, so a paired measurement is given
+where one exists. The ×-figures this table used to show for v54 to v58 came from
+an older column that mixed machines, so they are replaced.
 
 *Not visible as NPS:* v39→v40 (ep-key merge) and the v41→v43 verified-null
 removal are nodes-to-depth gains at flat speed.
