@@ -5979,7 +5979,17 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         Board c = *b;
         apply_move(&c, m);
         if (c.key != pk) TT_PREFETCH(c.key);         /* FI-17 */
-        int gives_check = in_check(&c);
+        /* From the second move on, answer from the node's CheckInfo: an
+         * ordinary move (no promotion, no ep, not the king, not a discovery
+         * candidate) checks iff it lands on a checking square of its type.
+         * The first move takes the scan: many nodes cut on it. */
+        int gives_check;
+        if (i >= 1 && !ci_state) { check_info(b, &ci); ci_state = 1; }
+        if (ci_state && ci.ok && mover != PT_KING
+                && !(m & (0x7000u | MV_BIT_EP)) && !(ci.dc & (1ULL << (m & 63))))
+            gives_check = (int)((ci.chk[mover] >> ((m >> 6) & 63)) & 1);
+        else
+            gives_check = in_check(&c);
 
         /* FI-38: prune a SEE-losing capture whose loss exceeds K per ply of
          * depth. Re-SEE'd here because the stager/tag only records the sign. */
