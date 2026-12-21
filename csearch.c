@@ -376,28 +376,45 @@ static inline int in_check(const Board* b)
  *   - EN PASSANT: TWO pieces leave the board and they can leave the SAME
  *     RANK, so neither of them need be pinned for the capture to expose the
  *     king (8/8/8/K2pP2q/8/8/8/k -- the classic horror case).
- *   - IN CHECK: legality depends on the checker (block/capture/evade), not
- *     on pins at all.
+ *   - IN CHECK an unpinned ordinary mover is legal iff it lands on the single
+ *     checker or between it and the king (evmask); in double check only the
+ *     king moves. A pinned mover can never help: the squares its pin allows
+ *     lie on another line through the king.
  * Everything else keeps calling legal() unchanged, so the emitted move SET
  * and ORDER are identical by construction: this is a speed change only, and
  * it is gated by perft --deep plus the node-exact ladder. */
 typedef struct {
     uint64_t pinned;      /* our pieces absolutely pinned to our king */
-    int slow_all;         /* 1 = in check / kingless: every move takes legal() */
+    uint64_t evmask;      /* landing squares that answer check; ~0 = no check */
+    int slow_all;         /* 1 = kingless: every move takes legal() */
 } LegalCtx;
 
-static inline LegalCtx legal_ctx(const Board* b)
+/* `free` = the caller already knows the side to move is not in check */
+static inline LegalCtx legal_ctx_k(const Board* b, int free)
 {
     LegalCtx c;
     c.pinned = 0;
+    c.evmask = ~0ULL;
     c.slow_all = 1;
     int us = b->turn;
     uint64_t kbb = b->kings & b->occ[us];
     if (!kbb) return c;                   /* kingless test position */
     int ksq = __builtin_ctzll(kbb);
-    if (sq_attacked_by_them(b, ksq)) return c;          /* in check */
     uint64_t occ = b->occ[0] | b->occ[1];
     uint64_t them = b->occ[us ^ 1];
+    if (!free && sq_attacked_by_them(b, ksq)) {
+        uint64_t chk = (KNIGHT_ATT[ksq] & b->knights & them)
+                     | (PAWN_ATT[us][ksq] & b->pawns & them)
+                     | (KING_ATT[ksq] & b->kings & them)
+                     | (bishop_attacks(ksq, occ) & (b->bishops | b->queens) & them)
+                     | (rook_attacks(ksq, occ) & (b->rooks | b->queens) & them);
+        if (chk & (chk - 1)) c.evmask = 0;          /* double: king moves only */
+        else {
+            c.evmask = chk;
+            if (chk & (b->bishops | b->rooks | b->queens))
+                c.evmask |= INBETWEEN_BITBOARDS[ksq][__builtin_ctzll(chk)];
+        }
+    }
     /* Snipers = enemy sliders that would hit the king on an EMPTY board
      * (magic lookup with occ=0 is the full ray). A sniper pins iff exactly
      * one piece stands between it and the king, and that piece is ours. */
@@ -414,13 +431,18 @@ static inline LegalCtx legal_ctx(const Board* b)
     return c;
 }
 
+static inline LegalCtx legal_ctx(const Board* b) { return legal_ctx_k(b, 0); }
+
 /* Drop-in for legal() inside the generators. `is_king`/`is_ep` are known for
  * free at every call site (the generator already branched on piece type). */
 static inline int legal_q(const Board* b, const LegalCtx* c,
                           int from, int to, int is_ep, int is_king)
 {
-    if (!c->slow_all && !is_king && !is_ep && !((1ULL << from) & c->pinned))
-        return 1;                         /* legal by construction */
+    if (!c->slow_all && !is_king && !is_ep) {
+        if (!((1ULL << from) & c->pinned))
+            return (int)((c->evmask >> to) & 1);   /* legal by construction */
+        if (c->evmask != ~0ULL) return 0;          /* pinned while in check */
+    }
     return legal(b, from, to, is_ep);
 }
 
@@ -660,7 +682,7 @@ static inline __attribute__((always_inline)) int gen_noisy_to(
     uint64_t empty = ~occ;
     uint64_t t, a;
     int from, to;
-    LegalCtx lc = legal_ctx(b);   /* FI-11 */
+    LegalCtx lc = legal_ctx_k(b, 1);
 
     uint64_t nonpawns = (b->knights | b->bishops | b->rooks | b->queens | b->kings) & own;
     for (t = nonpawns; t; t &= ~(1ULL << from)) {
@@ -750,7 +772,22 @@ static int has_legal_quiet(const Board* b)
     uint64_t own = b->occ[us], occ = own | b->occ[us ^ 1];
     uint64_t empty = ~occ;
     uint64_t t, a;
-    LegalCtx lc = legal_ctx(b);   /* FI-11 */
+    /* Almost every caller is a stand-pat cutoff that only needs "yes". Out of
+     * check (every caller), a pawn or knight that is not on a queen line
+     * through our king cannot be pinned, so its first pseudo-legal quiet is
+     * legal: answer without building the pin context. */
+    {
+        uint64_t kbb = b->kings & own;
+        if (kbb) {
+            int ksq = __builtin_ctzll(kbb);
+            uint64_t off = own & ~(rook_attacks(ksq, 0) | bishop_attacks(ksq, 0));
+            uint64_t stop = (us == WHITE) ? empty >> 8 : empty << 8;
+            if (b->pawns & off & stop) return 1;
+            for (t = b->knights & off; t; t &= t - 1)
+                if (KNIGHT_ATT[__builtin_ctzll(t)] & empty) return 1;
+        }
+    }
+    LegalCtx lc = legal_ctx_k(b, 1);
 
     uint64_t nonpawns = (b->knights | b->bishops | b->rooks | b->queens | b->kings) & own;
     for (t = nonpawns; t; t &= ~(1ULL << cnt_from)) {
@@ -792,13 +829,13 @@ static int has_legal_quiet(const Board* b)
  * v35 ordering scores NON-CAPTURE promotions as quiets (by history), so
  * gen_captures excludes promotion pushes and gen_quiets includes them.
  * Only valid when not in check (same caveat as gen_legal's ordering). */
-static int gen_captures(const Board* b, uint32_t* out)
+static int gen_captures(const Board* b, uint32_t* out,
+                      const LegalCtx* lc)
 {
     int us = b->turn, them = us ^ 1, cnt = 0;
     uint64_t own = b->occ[us], enemy = b->occ[them], occ = own | enemy;
     uint64_t t, a;
     int from, to;
-    LegalCtx lc = legal_ctx(b);   /* FI-11 */
 
     uint64_t nonpawns = (b->knights | b->bishops | b->rooks | b->queens | b->kings) & own;
     for (t = nonpawns; t; t &= ~(1ULL << from)) {
@@ -813,7 +850,7 @@ static int gen_captures(const Board* b, uint32_t* out)
                                           bishop_attacks(from, occ);      mover_pt = PT_QUEEN;  }
         for (a = att & enemy; a; a &= ~(1ULL << to)) {
             to = 63 - __builtin_clzll(a);
-            if (legal_q(b, &lc, from, to, 0, mover_pt == PT_KING))
+            if (legal_q(b, lc, from, to, 0, mover_pt == PT_KING))
                 out[cnt++] = MOVE_TAG(from, to, 0, mover_pt,
                                       board_piece_type_at(b, to), 0);
         }
@@ -825,14 +862,14 @@ static int gen_captures(const Board* b, uint32_t* out)
             to = 63 - __builtin_clzll(a);
             int promo = (us == WHITE) ? (to >= 56) : (to < 8);
             if (promo) {
-                if (legal_q(b, &lc, from, to, 0, 0)) {
+                if (legal_q(b, lc, from, to, 0, 0)) {
                     int victim_pt = board_piece_type_at(b, to);
                     out[cnt++] = MOVE_TAG(from, to, 5, PT_PAWN, victim_pt, 0);
                     out[cnt++] = MOVE_TAG(from, to, 4, PT_PAWN, victim_pt, 0);
                     out[cnt++] = MOVE_TAG(from, to, 3, PT_PAWN, victim_pt, 0);
                     out[cnt++] = MOVE_TAG(from, to, 2, PT_PAWN, victim_pt, 0);
                 }
-            } else if (legal_q(b, &lc, from, to, 0, 0)) {
+            } else if (legal_q(b, lc, from, to, 0, 0)) {
                 out[cnt++] = MOVE_TAG(from, to, 0, PT_PAWN,
                                       board_piece_type_at(b, to), 0);
             }
@@ -841,21 +878,21 @@ static int gen_captures(const Board* b, uint32_t* out)
     if (b->ep >= 0 && !((1ULL << b->ep) & occ)) {           /* en passant */
         for (t = pawns & PAWN_ATT[them][b->ep]; t; t &= ~(1ULL << from)) {
             from = 63 - __builtin_clzll(t);
-            if (legal_q(b, &lc, from, b->ep, 1, 0))
+            if (legal_q(b, lc, from, b->ep, 1, 0))
                 out[cnt++] = MOVE_TAG(from, b->ep, 0, PT_PAWN, PT_PAWN, 1);
         }
     }
     return cnt;
 }
 
-static int gen_quiets(const Board* b, uint32_t* out)
+static int gen_quiets(const Board* b, uint32_t* out,
+                      const LegalCtx* lc)
 {
     int us = b->turn, cnt = 0;
     uint64_t own = b->occ[us], occ = own | b->occ[us ^ 1];
     uint64_t empty = ~occ;
     uint64_t t, a;
     int from, to;
-    LegalCtx lc = legal_ctx(b);   /* FI-11 */
 
     uint64_t nonpawns = (b->knights | b->bishops | b->rooks | b->queens | b->kings) & own;
     for (t = nonpawns; t; t &= ~(1ULL << from)) {
@@ -870,7 +907,7 @@ static int gen_quiets(const Board* b, uint32_t* out)
                                           bishop_attacks(from, occ);      mover_pt = PT_QUEEN;  }
         for (a = att & empty; a; a &= ~(1ULL << to)) {
             to = 63 - __builtin_clzll(a);
-            if (legal_q(b, &lc, from, to, 0, mover_pt == PT_KING))
+            if (legal_q(b, lc, from, to, 0, mover_pt == PT_KING))
                 out[cnt++] = MOVE_TAG(from, to, 0, mover_pt, 0, 0);
         }
     }
@@ -904,13 +941,13 @@ static int gen_quiets(const Board* b, uint32_t* out)
         from = (us == WHITE) ? to - 8 : to + 8;
         int promo = (us == WHITE) ? (to >= 56) : (to < 8);
         if (promo) {
-            if (legal_q(b, &lc, from, to, 0, 0)) {
+            if (legal_q(b, lc, from, to, 0, 0)) {
                 out[cnt++] = MOVE_TAG(from, to, 5, PT_PAWN, 0, 0);
                 out[cnt++] = MOVE_TAG(from, to, 4, PT_PAWN, 0, 0);
                 out[cnt++] = MOVE_TAG(from, to, 3, PT_PAWN, 0, 0);
                 out[cnt++] = MOVE_TAG(from, to, 2, PT_PAWN, 0, 0);
             }
-        } else if (legal_q(b, &lc, from, to, 0, 0)) {
+        } else if (legal_q(b, lc, from, to, 0, 0)) {
             out[cnt++] = MOVE_TAG(from, to, 0, PT_PAWN, 0, 0);
         }
     }
@@ -919,7 +956,7 @@ static int gen_quiets(const Board* b, uint32_t* out)
     for (a = dbl; a; a &= ~(1ULL << to)) {
         to = 63 - __builtin_clzll(a);
         from = (us == WHITE) ? to - 16 : to + 16;
-        if (legal_q(b, &lc, from, to, 0, 0)) out[cnt++] = MOVE_TAG(from, to, 0, PT_PAWN, 0, 0);
+        if (legal_q(b, lc, from, to, 0, 0)) out[cnt++] = MOVE_TAG(from, to, 0, PT_PAWN, 0, 0);
     }
     return cnt;
 }
@@ -1502,7 +1539,8 @@ static int movegen_check(const Board* b)
 
     if (in_check(b)) return bad;          /* 1-3 are out-of-check only */
 
-    int n_c = gen_captures(b, cap), n_q = gen_quiets(b, qui);
+    LegalCtx lc = legal_ctx(b);
+    int n_c = gen_captures(b, cap, &lc), n_q = gen_quiets(b, qui, &lc);
     if (n_c + n_q != n_all) {
         bad |= MGC_PARTITION;
     } else {
@@ -3174,6 +3212,7 @@ typedef struct {
     int fut;                            /* XFUT2: drop provably non-checking quiets */
     int futdrop;                        /* FUT_BEST: quiets XFUT2 actually dropped */
     uint32_t counter_key, tt_key;
+    LegalCtx lc;                        /* pins, built once at stage 1 */
     int stage;                          /* 0 tt, 1 caps, 2 k0, 3 k1, 4 cnt,
                                          * 5 quiets, 6 badcaps, 7 done */
     uint32_t k0, k1;                    /* killer keys snapshot */
@@ -3241,7 +3280,8 @@ static uint32_t stager_next(Stager* st)
         case 1: {                                    /* good captures */
             if (st->icap == 0 && st->ncap == 0) {    /* lazy generation */
                 uint32_t raw[192];                   /* B-07 headroom */
-                int n = gen_captures(b, raw);
+                st->lc = legal_ctx_k(b, 1);          /* shared with stage 5 */
+                int n = gen_captures(b, raw, &st->lc);
                 for (int i = 0; i < n; i++) {
                     uint32_t m = raw[i];
                     if ((m & 0x7FFF) == st->tt_key) continue;  /* emitted */
@@ -3299,7 +3339,7 @@ static uint32_t stager_next(Stager* st)
         case 5: {                                    /* quiets by history */
             if (st->iqt == 0 && st->nqt == 0) {      /* lazy generation */
                 uint32_t raw[256];
-                int n = gen_quiets(b, raw);
+                int n = gen_quiets(b, raw, &st->lc);
                 CheckInfo ci; ci.ok = 0;
                 if (st->fut) check_info(b, &ci);
                 /* locals: the qt/qsc stores below may alias every int and
