@@ -303,6 +303,8 @@ import multiprocessing
 import os
 import sys
 import time
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures.process import BrokenProcessPool
 
 import chess
 import chess.pgn
@@ -1045,6 +1047,7 @@ def main():
     start_t = time.time()
     stopped = False
     interrupted_by_signal = False   # T-16: ONLY the interrupt arm
+    worker_died = False             # exit status 1
     pool = None
 
     # --- live progress bar + ETA, pinned to the bottom of the terminal ---- #
@@ -1106,10 +1109,15 @@ def main():
         if N_WORKERS > 1:
             print(f"Spawning {N_WORKERS} workers (each loads its own engine pair)...")
             ctx = multiprocessing.get_context("spawn")
-            pool = ctx.Pool(N_WORKERS, initializer=_init_pool_worker,
-                            initargs=(cfg,))
-            results_iter = pool.imap_unordered(_play_one,
-                                               range(1, NUM_GAMES + 1))
+            # An executor, not multiprocessing.Pool: a Pool replaces a worker
+            # whose engine cannot load for ever, and never reissues the game
+            # of a worker that was killed. Both hung the run; here both raise
+            # BrokenProcessPool.
+            pool = ProcessPoolExecutor(N_WORKERS, mp_context=ctx,
+                                       initializer=_init_pool_worker,
+                                       initargs=(cfg,))
+            results_iter = (f.result() for f in as_completed(
+                [pool.submit(_play_one, n) for n in range(1, NUM_GAMES + 1)]))
         else:
             print("Loading engines (sequential mode)...")
             _init_worker()
@@ -1149,11 +1157,21 @@ def main():
         stopped = interrupted_by_signal = True
         _clear_status()
         print(f"\n[{interruptible.reason()} -- writing summary so far]")
+    except BrokenProcessPool:
+        stopped = worker_died = True
+        _clear_status()
+        print("\nERROR: a worker process died (an engine that does not load, "
+              "a crash, or an outside kill; its own message is above) -- "
+              "writing summary so far")
     finally:
         _clear_status()
         if pool is not None:
-            pool.terminate()
-            pool.join()
+            procs = multiprocessing.active_children()
+            pool.shutdown(wait=False, cancel_futures=True)
+            for proc in procs:
+                proc.terminate()
+            for proc in procs:
+                proc.join()
 
     # T-16: the summary IS the point of the run. write_summary sits OUTSIDE the
     # try/finally above, so a SECOND signal (or one arriving during
@@ -1183,11 +1201,12 @@ def main():
     print(f"PGN written to: {pgn_path}")
     if interrupted_by_signal:
         return 128 + signal.SIGTERM if interruptible.reason() != "interrupted" else 130
-    return 0
+    return 1 if worker_died else 0
 
 
 if __name__ == "__main__":
-    # T-16: 130 for Ctrl-C, 128+signum for a signal, 0 for a run that finished.
+    # T-16: 130 for Ctrl-C, 128+signum for a signal, 0 for a run that finished,
+    # 1 when a worker died.
     # A chaining script cannot otherwise tell a stopped tranche from a complete
     # one -- odds.py exited 0 either way, which is why every chain script grepped
     # the log for wording instead.
