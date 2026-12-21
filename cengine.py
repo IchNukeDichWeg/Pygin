@@ -1828,7 +1828,8 @@ class Engine:
     # the futility value instead of staying at the best searched score.
     # False = v69 node-exact.
     FUT_BEST = False
-    # RESEARCH_ADJ (20.12.2026, PENDING --nodes screen vs v69; engine survey
+    # RESEARCH_ADJ (20.12.2026, NULL 21.12.2026: +3.09 +/- 4.1 over 10,000
+    # games at 1.75M nodes vs v69, LLR +1.06, in null bundle list 2; engine survey
     # 4.17, JustBot +7.29 / +3.67): a reduced scout that beats alpha is
     # re-searched one ply deeper when it beat the best score by more than
     # 50 cp, one ply shallower when by less than 8 cp. False = v69.
