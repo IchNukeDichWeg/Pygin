@@ -4,13 +4,14 @@
 
 **A from-scratch chess engine in Python + C.** The search is hand-written.
 Since v58 the evaluation is an HCE/NNUE hybrid: the neural net scores positions
-inside the main search, and the hand-crafted eval keeps quiescence. Nothing
-calls out to another engine at runtime.<br/>
+inside the main search, and since v69 in quiescence too, while the hand-crafted
+eval gives cheap bounds and runs hosts without SIMD. Nothing calls out to
+another engine at runtime.<br/>
 [`python-chess`](https://pypi.org/project/chess/) is used *only* for board
 representation, move generation and legality.
 
 ![Strength](https://img.shields.io/badge/placement-~3258_CCRL_Blitz-58a6ff)
-![Speed](https://img.shields.io/badge/speed-6.7M_nps-58a6ff)
+![Speed](https://img.shields.io/badge/speed-6.0M_nps-58a6ff)
 ![Versions](https://img.shields.io/badge/versions-70-8b949e)
 ![C--era_gains](https://img.shields.io/badge/C--era_gains-%2B695_Elo-f0883e)
 ![Source](https://img.shields.io/badge/source-MIT-green)
@@ -246,11 +247,12 @@ removal are nodes-to-depth gains at flat speed.
   rule-50 guard; depth-preferred replacement, depth-independent mate scores, a
   child prefetch, and **cuckoo** upcoming-repetition detection (Stockfish's scheme).
 - **Selectivity:** null move (no double null, eval-scaled R), reverse futility,
-  futility, **LMR** including root moves, LMP, SEE capture gating, and a
-  cannot-win clamp.
-- **Extensions and ordering:** singular, single-reply and passed-pawn
-  extensions (check extensions off since v70); TT move, MVV-LVA + capture
-  history, killers, counter-moves, continuation history, and main history
+  futility, **LMR** including root moves and reading continuation history,
+  LMP, SEE capture gating, an improving flag on the margins, and a cannot-win
+  clamp.
+- **Extensions and ordering:** singular extensions with multicut (since v68),
+  single-reply and passed-pawn extensions (check extensions off since v70); TT
+  move, MVV-LVA, killers, counter-moves, continuation history, and main history
   split by threatened squares, with quiet malus.
 - **NNUE (armed):** `(6144 → 256)×2 → 16 → 32 → 1`, incremental perspective
   accumulators, int8/int16 quantized (QA 127, QB 64, output cp/400), a **lazy**
@@ -270,9 +272,9 @@ removal are nodes-to-depth gains at flat speed.
   6-7 men; Polyglot book (`Perfect2023.bin`); pondering; **MultiPV**; certified
   instant premoves; `wdl` info lines; **Chess960** (`UCI_Chess960`, see
   [Chess960](#chess960)).
-- **Built, measured, and deliberately OFF:** singular extensions, outpost and
-  king-shelter terms, subtree-count root ordering, history-driven quiet
-  pruning, several qsearch-TT variants, a growing TT. Each measured null or
+- **Built, measured, and deliberately OFF:** outpost and king-shelter terms,
+  subtree-count root ordering, history-driven quiet pruning, capture history,
+  correction history, pawn history, several qsearch-TT variants, a growing TT. Each measured null or
   negative and stays in the tree at its default.
 
 ## Setup
@@ -305,7 +307,7 @@ and PGN.
 
 ```bash
 # the live engine vs the previous release: 100 positions (×2 colours)
-python3 match.py cengine.py "Old Engine/65/engine65.py" 100 0 --workers 0
+python3 match.py cengine.py "Old Engine/70/engine70.py" 100 0 --workers 0
 ```
 
 - Positional args are `engine1 engine2 NUM_POSITIONS OFFSET`; each position is
