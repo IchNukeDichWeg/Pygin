@@ -131,6 +131,20 @@ def dialog():
     check("UseTB is still on after both", eng[0].use_tb is True)
     yield "setoption name UseTB value false"
     eng[0]._py._tb_probe_local, eng[0]._py.TB_LOCAL_MAX_PIECES = real_tb, None
+    # 4e. premove certification: every sub-search starts with a stop still live
+    pend, real_t = [], eng[0].get_best_move_timed
+    def timed(*a, **k): pend.append(eng[0]._go_pending); return real_t(*a, **k)
+    eng[0].get_best_move_timed = timed
+    yield "setoption name Premove value true"
+    yield "position startpos"
+    yield from go("go depth 14")
+    yield "isready"
+    for _ in range(300):
+        if pend: break
+        time.sleep(0.02)
+    check("premove certification searches with _go_pending set", pend and all(pend), pend)
+    yield "setoption name Premove value false"
+    del eng[0].get_best_move_timed
     # 5. go nodes: honoured, and not leaked into the next go
     yield "position startpos"
     yield from go("go nodes 20000")

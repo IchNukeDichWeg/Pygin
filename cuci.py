@@ -664,6 +664,7 @@ def certify_premoves(engine, board, my_move, stop_evt):
         # is enforced regardless of the fraction.
         _sv = (engine.soft_stop_frac, engine.use_stability_time)
         engine.soft_stop_frac, engine.use_stability_time = None, False
+        engine._go_pending = True        # a raced stop is live (see MultiPV)
         try:
             mv = engine.get_best_move_timed(pos, PREMOVE_SEARCH_CAP_S, depth)
         finally:
