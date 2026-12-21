@@ -190,6 +190,11 @@ data/UHO_Lichess_4852_v1.epd
 !/testing/test_tt_deadtag.py
 !/testing/test_rep_strict.py
 !/testing/test_wdl_family.py
+!/testing/check_core.py
+!/testing/check_uci.py
+!/testing/check_match.py
+!/testing/test_wdl_nnue_model.py
+!/testing/test_avx2_kernel.py
 !/testing/fi89_cycle_verify.c
 !/testing/fi90_engagement.c
 !/testing/fb48_engagement.c

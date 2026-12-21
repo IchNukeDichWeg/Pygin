@@ -1938,6 +1938,7 @@ for _wdl_t, _wdl_label in (
         (os.path.join("testing", "test_avx2_kernel.py"),
          "FI-110: x86 NNUE dot kernel == scalar (skips off x86)")):
     if not os.path.exists(_wdl_t):
+        skip(f"{_wdl_t} is not in this checkout: {_wdl_label}")
         continue
     try:
         r = subprocess.run([sys.executable, _wdl_t],
@@ -2541,6 +2542,24 @@ try:
         skip("syzygy/ absent -- conversion oracle needs the tables")
 except Exception as _e:
     check("local Syzygy probe", False, f"{type(_e).__name__}: {_e}")
+
+# --- 5n. Host, referee, rules and mates, at SHIPPED defaults -------------- #
+# Mutation audit 21.12.2026: 73 bugs were planted, and 55 of them passed
+# everything above -- 17 at once in cuci.py and match.py, one of them "the
+# time forfeit goes to the wrong side". Own processes: check_core.py builds
+# its engine per section, so the ladder's forced toggles never reach it.
+print("\n--- host, referee, rules (testing/check_*.py) ---")
+for _f in ("check_core.py", "check_uci.py", "check_match.py"):
+    try:
+        r = subprocess.run([sys.executable, os.path.join("testing", _f), "."],
+                           capture_output=True, text=True, timeout=300)
+        _bad = [ln[6:110] for ln in r.stdout.splitlines()
+                if ln.startswith("FAIL")]
+        check(f"testing/{_f}", r.returncode == 0,
+              f"{r.stdout.count('PASS  ')} checks" if r.returncode == 0
+              else "; ".join(_bad) or (r.stderr.strip().splitlines() or ["?"])[-1][:120])
+    except subprocess.TimeoutExpired:
+        check(f"testing/{_f}", False, "timeout")
 
 # --- verdict ------------------------------------------------------------- #
 if _failed:
