@@ -480,8 +480,11 @@ static void nn_acc_refresh_persp(const Board* b, NNAccum* a, int persp)
         nn_refresh_pairs_net(b, acc, persp, mirror, bucket, h);
         return;
     }
+#ifdef __aarch64__
     /* one fused pass over all pieces: the sums stay in registers, so each
-     * piece costs one load per vector instead of load + load + store */
+     * piece costs one load per vector instead of load + load + store.
+     * arm64 only: on an EPYC 7R32 (gcc 13, AVX2) the same pass cost about 9%
+     * of the whole NPS, so x86 keeps the piece-by-piece loop below. */
     const int16_t* cols[32];       /* a legal board has at most 32 pieces;
                                     * a direct caller's extra ones are not
                                     * summed (cuci rejects such a position) */
@@ -495,6 +498,7 @@ static void nn_acc_refresh_persp(const Board* b, NNAccum* a, int persp)
         }
     nn_apply_cols(acc, g_net.b1, cols, n, NULL, 0, h);
     return;
+#endif
 #endif
     memcpy(acc, g_net.b1, (size_t)h * sizeof(int16_t));
     for (int c = 0; c < 2; c++)
