@@ -299,6 +299,15 @@ NEAR_EQUAL_EXTRA = {
     # and engine_combined68 (+90.45), all lopsided.
     "engine_priorcm", "engine_singext", "engine_sedouble", "engine_semargin1",
     "engine_semind6", "engine_lmrdiv150se",
+    # 2026-12-20 box run 4 arms, v15 net, each within +-8 Elo of its opponent:
+    # finny +1.11, ttways -0.87 (vs engine_ttways_base, listed too), futbest
+    # -1.46, qslazy +7.47, ttcutbonus +5.70/+5.56, bundle2 +1.04, researchadj
+    # +3.09. ABSENT on purpose, lopsided: engine_threathist (+22.48),
+    # engine_ttevalearly (+14.68), engine_checkext0 (+15.71), engine_accepts4
+    # (+24.60) and engine_run4ship (the v70 confirm). Their logs sit in
+    # New logs/box_2026-12-20/, which is not read.
+    "engine_finny", "engine_ttways", "engine_ttways_base", "engine_futbest",
+    "engine_qslazy", "engine_ttcutbonus", "engine_bundle2", "engine_researchadj",
 }
 _BASE_NUM_RE = re.compile(r"^engine(\d+)$")
 _MIN_C_ERA_SNAPSHOT = 53
