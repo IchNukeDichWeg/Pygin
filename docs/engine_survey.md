@@ -128,7 +128,7 @@ main. The sections in 4 still describe the ideas as of the first pass.
 | 4.17 Quiet malus that shrinks with move index | MALUS_SHRINK | built, `--nodes` screen pending | |
 | 4.6 Singular margin and depth | bundle 2 (SINGEXT_MARGIN 1 + SINGEXT_MIN_DEPTH 6) | built, `--nodes` screen pending | |
 | 4.17 Static eval into the TT on first compute | TT_EVAL_EARLY | timed screen ACCEPT +14.68 ±6.6 (stopped early), shared confirm queued | |
-| 4.17 Futility raises the fail-soft best | FUT_BEST | built, `--nodes` screen pending | |
+| 4.17 Futility raises the fail-soft best | FUT_BEST | NULL | −1.46 ±4.0, 10,000 games at 1.75M nodes, LLR −1.48 |
 | Check extension off | CHECK_EXT_BUDGET 0 | screen ACCEPT +15.71 ±6.7 at 1.75M nodes (stopped early), shared confirm queued | |
 | 4.17 Re-search depth from the scout's score | RESEARCH_ADJ | built, `--nodes` screen pending | |
 | 4.17 Singular search score in multicut | MULTICUT_SCORE | built, `--nodes` screen pending | |

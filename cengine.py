@@ -1820,7 +1820,9 @@ class Engine:
     # 403,589 -> 324,631 (-19.6%), per node 0.468 -> 0.407; nodes
     # 862,766 -> 797,149.
     TT_EVAL_EARLY = False
-    # FUT_BEST (18.12.2026, PENDING --nodes screen vs v69): when frontier
+    # FUT_BEST (18.12.2026, NULL 21.12.2026: -1.46 +/- 4.0 over 10,000 games
+    # at 1.75M nodes vs v69, LLR -1.48, negative so not a bundle
+    # candidate): when frontier
     # futility prunes quiets at depth 1, the node's fail-soft best rises to
     # the futility value instead of staying at the best searched score.
     # False = v69 node-exact.
