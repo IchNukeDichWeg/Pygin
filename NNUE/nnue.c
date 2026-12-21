@@ -77,6 +77,8 @@ typedef struct {
     int8_t*  w4;                        /* [d3p] */
     int32_t  b4;
     int      d2p, d3p;                  /* padded strides */
+    int8_t*  w23;                       /* NN_TAIL_NEON: w2 and w3 re-ordered
+                                         * for the 16/32 kernel, else NULL */
 } NNUENet;
 static NNUENet g_net;                   /* process-wide, like the TT */
 
@@ -1071,7 +1073,8 @@ static inline int8_t nn_act(int32_t v)
     return (int8_t)(v >> 6);
 }
 
-/* FI-110: THE tail. One definition, called by nn_forward and by nnue_profile
+/* FI-110: THE tail, except where NN_TAIL_NEON's nn_net_neon runs the whole
+ * pass for the shipped net shape. One definition, called by nn_forward and by nnue_profile
  * alike -- nnue_profile used to carry its own copy of these loops, so after
  * the x4 rework the profiler's "tail" stage was timing the OLD kernel while
  * "forward" timed the new one. The giveaway was arithmetic that cannot hold:
@@ -1115,11 +1118,117 @@ static inline int nn_tail(const int8_t* x)
     return (int)((int64_t)out * 400 / NN_ACT_MAX);   /* trunc division */
 }
 
+/* OPT-IN like NN_LAZY_ACC: the Old Engine snapshots compile this file too and
+ * keep the forward kernel they were measured with. (Snapshots 66 to 70 define
+ * NN_LAZY_ACC and do get the g_nnt layout, so a rebuilt one can be slightly
+ * faster than on its release day.) */
+#if defined(NN_FAST_FWD) && defined(__ARM_NEON) && defined(__ARM_FEATURE_DOTPROD)
+#define NN_TAIL_NEON 1
+/* The whole forward pass for the shipped tail shape (d2 = 16, d3 = 32,
+ * tdim = 16) in registers. Layer 1 is load-bound, not multiply-bound: the
+ * row kernel loads x once per four rows, this one once for all sixteen, with
+ * the weights re-ordered at load time so that the 16 rows' slices for one
+ * 16-byte slice of x lie next to each other. Layer 2 runs column-major (one
+ * 4-byte input group broadcast by lane), so it needs no horizontal sums.
+ * nn_act is a saturating shift-narrow: max(v,0) >> 6 capped at 127 is
+ * min(sqshrun(v, 6), 127), the same value as clamp-then-shift.
+ * Same exact int32 sums as nn_tail in another order: bit-identical. */
+static int8_t* nn_tail_neon_pack(const int8_t* w2, int in2p, const int8_t* w3)
+{
+    int8_t* p = (int8_t*)malloc((size_t)16 * in2p + 32 * 16);
+    if (!p) return NULL;
+    for (int i = 0; i < in2p; i++)
+        for (int k = 0; k < 16; k++)
+            p[(i >> 4) * 256 + k * 16 + (i & 15)] = w2[(size_t)k * in2p + i];
+    int8_t* q = p + (size_t)16 * in2p;
+    for (int i = 0; i < 16; i++)
+        for (int k = 0; k < 32; k++)
+            q[(i >> 2) * 128 + k * 4 + (i & 3)] = w3[k * 16 + i];
+    return p;
+}
+
+static inline int8x16_t nn_clamp16(const int16_t* a)     /* clamp(v,0,127) */
+{
+    return vmaxq_s8(vqmovn_high_s16(vqmovn_s16(vld1q_s16(a)),
+                                    vld1q_s16(a + 8)), vdupq_n_s8(0));
+}
+static inline int8x16_t nn_act16(int32x4_t a, int32x4_t b,
+                                 int32x4_t c, int32x4_t d)
+{
+    uint16x8_t lo = vqshrun_high_n_s32(vqshrun_n_s32(a, 6), b, 6);
+    uint16x8_t hi = vqshrun_high_n_s32(vqshrun_n_s32(c, 6), d, 6);
+    return vreinterpretq_s8_u8(vminq_u8(
+        vqmovn_high_u16(vqmovn_u16(lo), hi), vdupq_n_u8(NN_QA)));
+}
+
+/* the shipped T16 bytes, in tail order */
+static inline int8x16_t nn_threat16(const Board* b)
+{
+    uint8_t t[2][8];                              /* [BLACK, WHITE] */
+    nn_threat_vec(b, t[WHITE], t[BLACK]);
+    return vreinterpretq_s8_u8(vcombine_u8(vld1_u8(t[b->turn]),
+                                           vld1_u8(t[b->turn ^ 1])));
+}
+
+/* t = the 16 threat bytes in tail order (side to move first) */
+static inline int nn_net_neon(const NNAccum* acc, int us, int8x16_t t)
+{
+    const int h = g_net.h;
+    const int8_t* w = g_net.w23;
+    int32x4_t a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13,
+              a14, a15;
+    a0 = a1 = a2 = a3 = a4 = a5 = a6 = a7 = a8 = a9 = a10 = a11 = a12 = a13
+       = a14 = a15 = vdupq_n_s32(0);
+#define NN_S(k) a##k = vdotq_s32(a##k, x, vld1q_s8(w + 16 * k));
+#define NN_SLICE do { NN_S(0) NN_S(1) NN_S(2) NN_S(3) NN_S(4) NN_S(5)        \
+        NN_S(6) NN_S(7) NN_S(8) NN_S(9) NN_S(10) NN_S(11) NN_S(12) NN_S(13)  \
+        NN_S(14) NN_S(15) w += 256; } while (0)
+    for (int s = 0; s < 2; s++) {
+        const int16_t* v = acc->v[s ? us ^ 1 : us];
+        for (int i = 0; i < h; i += 16) {
+            int8x16_t x = nn_clamp16(v + i);
+            NN_SLICE;
+        }
+    }
+    {
+        int8x16_t x = t;
+        NN_SLICE;
+    }
+#undef NN_SLICE
+#undef NN_S
+#define NN_R4(a, b, c, d, k) vaddq_s32(vld1q_s32(g_net.b2 + k),              \
+        vpaddq_s32(vpaddq_s32(a, b), vpaddq_s32(c, d)))
+    int8x16_t y = nn_act16(NN_R4(a0, a1, a2, a3, 0), NN_R4(a4, a5, a6, a7, 4),
+                           NN_R4(a8, a9, a10, a11, 8),
+                           NN_R4(a12, a13, a14, a15, 12));
+#undef NN_R4
+    int32x4_t z[8];
+    for (int k = 0; k < 8; k++) {
+        const int8_t* c = w + 16 * k;
+        int32x4_t v = vld1q_s32(g_net.b3 + 4 * k);
+        v = vdotq_laneq_s32(v, vld1q_s8(c),       y, 0);
+        v = vdotq_laneq_s32(v, vld1q_s8(c + 128), y, 1);
+        v = vdotq_laneq_s32(v, vld1q_s8(c + 256), y, 2);
+        z[k] = vdotq_laneq_s32(v, vld1q_s8(c + 384), y, 3);
+    }
+    int32x4_t o = vdotq_s32(
+        vdotq_s32(vdupq_n_s32(0), nn_act16(z[0], z[1], z[2], z[3]),
+                  vld1q_s8(g_net.w4)),
+        nn_act16(z[4], z[5], z[6], z[7]), vld1q_s8(g_net.w4 + 16));
+    int32_t out = g_net.b4 + vaddvq_s32(o);
+    return (int)((int64_t)out * 400 / NN_ACT_MAX);   /* trunc division */
+}
+#endif
+
 /* raw quantized net output for the side to move, in centipawns -- NO
  * post-network shaping (cantwin is applied by nn_eval, matching how
  * shaping wraps eval_white today; F5-19 keeps it outside the net). */
 static int nn_forward(const Board* b, const NNAccum* a)
 {
+#ifdef NN_TAIL_NEON
+    if (__builtin_expect(g_net.w23 != NULL, 1))
+        return nn_net_neon(a, b->turn, nn_threat16(b));
+#endif
     const int h = g_net.h, tdim = g_net.tdim;
     const int us = b->turn, them = us ^ 1;
     int8_t x[2 * NN_H_MAX + NN_T_MAX + 16] __attribute__((aligned(16)));
@@ -1315,9 +1424,14 @@ int nnue_load(const char* path)
 #ifdef NN_PAIRS
     if (n.has_pairs) nn_pairs_init();
 #endif
+#ifdef NN_TAIL_NEON
+    /* the fast kernel's copy; NULL (odd shape, or no memory) = nn_tail */
+    if (n.d2 == 16 && n.d3 == 32 && n.tdim == 16 && (n.h & 15) == 0)
+        n.w23 = nn_tail_neon_pack(n.w2, n.in2p, n.w3);
+#endif
     /* swap in (free any previous net) */
     free(g_net.w1); free(g_net.b1); free(g_net.w2); free(g_net.b2);
-    free(g_net.w3); free(g_net.b3); free(g_net.w4);
+    free(g_net.w3); free(g_net.b3); free(g_net.w4); free(g_net.w23);
     n.loaded = 1;
     g_net = n;
     g_nn_net_gen++;                     /* FINNY: every cached view is stale */
@@ -1470,6 +1584,14 @@ int nnue_profile(uint64_t pawns, uint64_t knights, uint64_t bishops,
      * threat bytes are computed once and reused, so what remains is the
      * clamp, the concat and the three matmuls. */
     nn_threat_vec(&b, tw, tb);
+#ifdef NN_TAIL_NEON
+    if (g_net.w23) {                    /* the kernel nn_forward runs */
+        const int8x16_t t16 = nn_threat16(&b);
+        NN_TIME(sink += vgetq_lane_s8(nn_threat16(&b), 0), 1);
+        NN_TIME(sink += nn_net_neon(&g_nn_acc[0], b.turn, t16), 2);
+    } else
+#endif
+    {
     const int h = g_net.h, tdim = g_net.tdim;
     NN_TIME({
         int8_t x[2 * NN_H_MAX + NN_T_MAX + 16] __attribute__((aligned(16)));
@@ -1490,6 +1612,7 @@ int nnue_profile(uint64_t pawns, uint64_t knights, uint64_t bishops,
         for (int k = 2 * h + tdim; k < g_net.in2p; k++) x[k] = 0;
         sink += nn_tail(x);   /* FI-110: THE tail, not a copy of it */
     }, 2);
+    }
 
     NN_TIME(nn_refresh(&b, 0), 3);
 

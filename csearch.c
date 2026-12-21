@@ -4380,6 +4380,7 @@ static inline int has_non_pawn(const Board* b, int side)
 #define NN_H_MAX 512            /* accept accumulator widths up to 512 */
 #define NN_HP_ALLOC 1
 #define NN_PAIRS 1
+#define NN_FAST_FWD 1           /* the fused forward pass (arm64 dotprod) */
 #include "NNUE/nnue.c"
 
 /* --- Phase-3 step 4: quiescence --------------------------------------- *
