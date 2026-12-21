@@ -126,7 +126,7 @@ main. The sections in 4 still describe the ideas as of the first pass.
 | 4.17 TT-move history bonus on a TT cutoff | TT_CUT_BONUS | screen ACCEPT after one extension, confirm owed | +5.56 ±3.7, 12,211 games at 1.75M nodes, LLR +2.947 |
 | 4.17 Clear killers on node entry | KILLER_CLEAR | built, `--nodes` screen pending | |
 | 4.17 Quiet malus that shrinks with move index | MALUS_SHRINK | built, `--nodes` screen pending | |
-| 4.6 Singular margin and depth | bundle 2 (SINGEXT_MARGIN 1 + SINGEXT_MIN_DEPTH 6) | built, `--nodes` screen pending | |
+| 4.6 Singular margin and depth | bundle 2 (SINGEXT_MARGIN 1 + SINGEXT_MIN_DEPTH 6) | NULL, both closed | +1.04 ±4.1, 10,000 games at 1.75M nodes, LLR −0.08 |
 | 4.17 Static eval into the TT on first compute | TT_EVAL_EARLY | CONFIRMED in a bundle | screen +14.68 ±6.6 (stopped early); bundle confirm +24.60 ±4.0 at 50+0.5 with QS_LAZY_NNUE and CHECK_EXT_BUDGET 0 |
 | 4.17 Futility raises the fail-soft best | FUT_BEST | NULL | −1.46 ±4.0, 10,000 games at 1.75M nodes, LLR −1.48 |
 | Check extension off | CHECK_EXT_BUDGET 0 | CONFIRMED in a bundle | screen +15.71 ±6.7 at 1.75M nodes (stopped early); bundle confirm +24.60 ±4.0 at 50+0.5 |

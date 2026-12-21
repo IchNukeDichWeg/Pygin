@@ -31,8 +31,8 @@ Measured at 1.75M nodes on the AWS box (2x c5a.24xlarge, run 2), full
 
 | Setting | HEAD | Candidate | Base | Elo | LLR | State file |
 |---|---|---|---|---|---|---|
-| `SINGEXT_MARGIN` | 2 | 1 | SINGULAR_EXT | +3.65 +/- 4.0 | +1.382 | `NNUE/campaigns/box_2026-12-14/sprt_engine_semargin1_vs_engine_singext_n1750000.json` |
-| `SINGEXT_MIN_DEPTH` | 7 | 6 | SINGULAR_EXT | +3.61 +/- 4.1 | +1.310 | `NNUE/campaigns/box_2026-12-14/sprt_engine_semind6_vs_engine_singext_n1750000.json` |
+| ~~`SINGEXT_MARGIN`~~ | 2 | 1 | SINGULAR_EXT | +3.65 +/- 4.0 | +1.382 | `NNUE/campaigns/box_2026-12-14/sprt_engine_semargin1_vs_engine_singext_n1750000.json` |
+| ~~`SINGEXT_MIN_DEPTH`~~ | 7 | 6 | SINGULAR_EXT | +3.61 +/- 4.1 | +1.310 | `NNUE/campaigns/box_2026-12-14/sprt_engine_semind6_vs_engine_singext_n1750000.json` |
 | `CONT_HIST_46` | False | True | v69 | +2.75 +/- 4.0 | +0.872 | `NNUE/campaigns/mac_2026-12-18/sprt_engine_cont46_vs_cengine_n1750000.json` |
 | `NNUE_FINNY` | False | True | v69, 10+0.1 | +1.11 +/- 4.3 | -0.084 | `NNUE/campaigns/box_2026-12-20/sprt_engine_finny_vs_cengine_tc10+0.1.json` |
 
@@ -45,8 +45,9 @@ estimate at the cap was over 13,000 more games, so it got no extension.
 NNUE_FINNY ran timed at 10+0.1 instead of 1.75M nodes, because it changes
 speed only (the trees are identical). A timed bundle is the only one it can
 join. The estimate at the cap was far past the extension limit.
-The two SINGEXT entries are already queued together as `bundle2` in
-`box_queue_run4.txt`.
+The two SINGEXT entries were measured together as `bundle2` in box run 4
+(21.12.2026): +1.04 +/- 4.1 over 10,000 games at 1.75M nodes vs v69, LLR
+-0.08. That NULL closes both (struck through above); they leave the list.
 
 Every entry measured at 10+0.1, 48 workers, 2x EPYC 7443, against the v63 tree,
 full 10,000-game budget, no bound crossed.
