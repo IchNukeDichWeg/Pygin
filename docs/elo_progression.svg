@@ -5,28 +5,28 @@
 <line x1="58" y1="266.0" x2="738" y2="266.0" stroke="#8b949e33"/>
 <text x="50" y="270.0" fill="#8b949e" font-size="11" text-anchor="end">+0</text>
 <line x1="58" y1="210.5" x2="738" y2="210.5" stroke="#8b949e33"/>
-<text x="50" y="214.5" fill="#8b949e" font-size="11" text-anchor="end">+176</text>
+<text x="50" y="214.5" fill="#8b949e" font-size="11" text-anchor="end">+188</text>
 <line x1="58" y1="155.0" x2="738" y2="155.0" stroke="#8b949e33"/>
-<text x="50" y="159.0" fill="#8b949e" font-size="11" text-anchor="end">+352</text>
+<text x="50" y="159.0" fill="#8b949e" font-size="11" text-anchor="end">+375</text>
 <line x1="58" y1="99.5" x2="738" y2="99.5" stroke="#8b949e33"/>
-<text x="50" y="103.5" fill="#8b949e" font-size="11" text-anchor="end">+528</text>
+<text x="50" y="103.5" fill="#8b949e" font-size="11" text-anchor="end">+563</text>
 <line x1="58" y1="44.0" x2="738" y2="44.0" stroke="#8b949e33"/>
-<text x="50" y="48.0" fill="#8b949e" font-size="11" text-anchor="end">+704</text>
+<text x="50" y="48.0" fill="#8b949e" font-size="11" text-anchor="end">+751</text>
 <text x="58.0" y="288" fill="#8b949e" font-size="11" text-anchor="middle">v31</text>
-<text x="129.6" y="288" fill="#8b949e" font-size="11" text-anchor="middle">v35</text>
-<text x="219.1" y="288" fill="#8b949e" font-size="11" text-anchor="middle">v40</text>
-<text x="308.5" y="288" fill="#8b949e" font-size="11" text-anchor="middle">v45</text>
-<text x="398.0" y="288" fill="#8b949e" font-size="11" text-anchor="middle">v50</text>
-<text x="487.5" y="288" fill="#8b949e" font-size="11" text-anchor="middle">v55</text>
-<text x="576.9" y="288" fill="#8b949e" font-size="11" text-anchor="middle">v60</text>
-<text x="666.4" y="288" fill="#8b949e" font-size="11" text-anchor="middle">v65</text>
-<text x="738.0" y="288" fill="#8b949e" font-size="11" text-anchor="middle">v69</text>
-<path d="M58.0,266.0 L58.0,266.0 L75.9,263.7 L93.8,256.3 L111.7,254.1 L129.6,231.4 L147.5,223.6 L165.4,223.6 L183.3,223.2 L201.2,220.4 L219.1,219.0 L236.9,219.9 L254.8,218.9 L272.7,217.2 L290.6,213.0 L308.5,208.8 L326.4,206.9 L344.3,205.9 L362.2,204.4 L380.1,204.1 L398.0,203.6 L415.9,200.1 L433.8,198.0 L451.7,186.2 L469.6,176.3 L487.5,173.3 L505.4,169.7 L523.3,169.7 L541.2,163.6 L559.1,159.3 L576.9,159.3 L594.8,154.3 L612.7,154.3 L630.6,154.3 L648.5,152.4 L666.4,132.9 L684.3,116.5 L702.2,113.6 L720.1,85.1 L738.0,60.4 L738.0,266.0 Z" fill="url(#g3fb950)"/>
-<polyline points="58.0,266.0 75.9,263.7 93.8,256.3 111.7,254.1 129.6,231.4 147.5,223.6 165.4,223.6 183.3,223.2 201.2,220.4 219.1,219.0 236.9,219.9 254.8,218.9 272.7,217.2 290.6,213.0 308.5,208.8 326.4,206.9 344.3,205.9 362.2,204.4 380.1,204.1 398.0,203.6 415.9,200.1 433.8,198.0 451.7,186.2 469.6,176.3 487.5,173.3 505.4,169.7 523.3,169.7 541.2,163.6 559.1,159.3 576.9,159.3 594.8,154.3 612.7,154.3 630.6,154.3 648.5,152.4 666.4,132.9 684.3,116.5 702.2,113.6 720.1,85.1 738.0,60.4" fill="none" stroke="#3fb950" stroke-width="2.5" stroke-linejoin="round"/>
-<line x1="541.2" y1="44.0" x2="541.2" y2="266.0" stroke="#8b949e" stroke-dasharray="4 4"/>
-<text x="547.2" y="56.0" fill="#8b949e" font-size="12" font-weight="700">NNUE from v58</text>
-<circle cx="523.3" cy="169.7" r="3.5" fill="#3fb950"/>
-<text x="515.3" y="159.7" fill="#3fb950" font-size="12" font-weight="700" text-anchor="end">+305 before the net</text>
+<text x="127.7" y="288" fill="#8b949e" font-size="11" text-anchor="middle">v35</text>
+<text x="214.9" y="288" fill="#8b949e" font-size="11" text-anchor="middle">v40</text>
+<text x="302.1" y="288" fill="#8b949e" font-size="11" text-anchor="middle">v45</text>
+<text x="389.3" y="288" fill="#8b949e" font-size="11" text-anchor="middle">v50</text>
+<text x="476.5" y="288" fill="#8b949e" font-size="11" text-anchor="middle">v55</text>
+<text x="563.6" y="288" fill="#8b949e" font-size="11" text-anchor="middle">v60</text>
+<text x="650.8" y="288" fill="#8b949e" font-size="11" text-anchor="middle">v65</text>
+<text x="738.0" y="288" fill="#8b949e" font-size="11" text-anchor="middle">v70</text>
+<path d="M58.0,266.0 L58.0,266.0 L75.4,263.8 L92.9,256.9 L110.3,254.9 L127.7,233.6 L145.2,226.3 L162.6,226.2 L180.1,225.8 L197.5,223.2 L214.9,221.9 L232.4,222.8 L249.8,221.8 L267.2,220.3 L284.7,216.4 L302.1,212.4 L319.5,210.6 L337.0,209.7 L354.4,208.3 L371.8,208.0 L389.3,207.5 L406.7,204.2 L424.2,202.3 L441.6,191.2 L459.0,181.9 L476.5,179.1 L493.9,175.7 L511.3,175.7 L528.8,170.0 L546.2,165.9 L563.6,165.9 L581.1,161.2 L598.5,161.2 L615.9,161.2 L633.4,159.5 L650.8,141.2 L668.3,125.8 L685.7,123.1 L703.1,96.4 L720.6,73.3 L738.0,60.4 L738.0,266.0 Z" fill="url(#g3fb950)"/>
+<polyline points="58.0,266.0 75.4,263.8 92.9,256.9 110.3,254.9 127.7,233.6 145.2,226.3 162.6,226.2 180.1,225.8 197.5,223.2 214.9,221.9 232.4,222.8 249.8,221.8 267.2,220.3 284.7,216.4 302.1,212.4 319.5,210.6 337.0,209.7 354.4,208.3 371.8,208.0 389.3,207.5 406.7,204.2 424.2,202.3 441.6,191.2 459.0,181.9 476.5,179.1 493.9,175.7 511.3,175.7 528.8,170.0 546.2,165.9 563.6,165.9 581.1,161.2 598.5,161.2 615.9,161.2 633.4,159.5 650.8,141.2 668.3,125.8 685.7,123.1 703.1,96.4 720.6,73.3 738.0,60.4" fill="none" stroke="#3fb950" stroke-width="2.5" stroke-linejoin="round"/>
+<line x1="528.8" y1="44.0" x2="528.8" y2="266.0" stroke="#8b949e" stroke-dasharray="4 4"/>
+<text x="534.8" y="56.0" fill="#8b949e" font-size="12" font-weight="700">NNUE from v58</text>
+<circle cx="511.3" cy="175.7" r="3.5" fill="#3fb950"/>
+<text x="503.3" y="165.7" fill="#3fb950" font-size="12" font-weight="700" text-anchor="end">+305 before the net</text>
 <circle cx="738.0" cy="60.4" r="4" fill="#3fb950"/>
-<text x="730.0" y="79.4" fill="#3fb950" font-size="13" font-weight="700" text-anchor="end">+652</text>
+<text x="730.0" y="79.4" fill="#3fb950" font-size="13" font-weight="700" text-anchor="end">+695</text>
 </svg>
