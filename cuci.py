@@ -970,8 +970,10 @@ def main():
                     want = set()
                     for u in params["searchmoves"]:
                         try:
-                            m = chess.Move.from_uci(u)
-                            if m in search_board.legal_moves:
+                            # parse_uci: normalised to the board's own
+                            # castling notation, so the set test below holds
+                            m = search_board.parse_uci(u)
+                            if m:                    # not "0000"
                                 want.add(m)
                         except ValueError:
                             pass

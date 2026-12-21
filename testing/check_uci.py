@@ -131,6 +131,13 @@ def dialog():
     check("UseTB is still on after both", eng[0].use_tb is True)
     yield "setoption name UseTB value false"
     eng[0]._py._tb_probe_local, eng[0]._py.TB_LOCAL_MAX_PIECES = real_tb, None
+    # 4c. searchmoves takes either castling notation
+    for v, ms, want in (("false", "e1g1", "e1g1"), ("false", "e1h1", "e1g1"), ("true", "e1h1", "e1h1"), ("true", "e1g1", "e1h1")):
+        yield f"setoption name UCI_Chess960 value {v}"
+        yield "position fen r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1"
+        yield from go(f"go depth 4 searchmoves {ms}")
+        check(f"searchmoves {ms}, UCI_Chess960 {v}: castles", best() == want, best())
+    yield "setoption name UCI_Chess960 value false"
     # 4e. premove certification: every sub-search starts with a stop still live
     pend, real_t = [], eng[0].get_best_move_timed
     def timed(*a, **k): pend.append(eng[0]._go_pending); return real_t(*a, **k)
