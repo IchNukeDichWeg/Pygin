@@ -1602,6 +1602,12 @@ _gap = _names(_src[_j:_k]) - _names(_src[_i:_j]) - _free
 check("config guard: every setting pushed after it is in its tuple",
       not _gap, "missing: " + ", ".join(sorted(_gap)))
 
+_fi = [_toggle_nodes("FUT_IMPROVING", str(v)) for v in (1, 2)]
+check("FUT_IMPROVING = 1 and 2: two trees, both unlike the default's",
+      None not in _fi + [_tg_off] and len({*_fi, _tg_off}) == 3,
+      f"1: {_fi[0]:,}, 2: {_fi[1]:,}, off {_tg_off:,} nodes"
+      if None not in _fi + [_tg_off] else "run failed")
+
 # CORR_FULL = 2 (the damped update) must be its own tree: neither the
 # default nor mode 1. A mode switch that fell through to mode 1 passes the
 # loop above but fails here.

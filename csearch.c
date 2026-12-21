@@ -4252,7 +4252,8 @@ void set_single_reply(int v) { g_single_reply = v; }
  *   - RFP margin becomes RFP_MARGIN * (depth - improving): an improving node
  *     prunes one ply deeper for the same eval (not-improving == v34),
  *   - frontier futility margin widens by RFP_MARGIN/2 when NOT improving
- *     (a declining node cuts more frontier quiets; improving == v34),
+ *     (improving == v34). v30 meant this to cut MORE quiets at a declining
+ *     node; a wider margin cuts FEWER. See FUT_IMPROVING below,
  *   - LMR adds +1 to the reduction on quiets when NOT improving
  *     (improving == v34).
  * In-check plies record SEVAL_NONE; a missing ply-2 reference reads as
@@ -4266,6 +4267,20 @@ void set_single_reply(int v) { g_single_reply = v; }
 static int g_improving = 0;
 void set_improving(int v) { g_improving = v; }
 #define SEVAL_NONE INT32_MIN
+
+/* FUT_IMPROVING (21.12.2026, PENDING --nodes screen vs v70): what a
+ * not-improving node does to the frontier futility margin.
+ *   0 = v70 node-exact: + RFP_MARGIN/2, so 190 instead of 150 and FEWER
+ *       quiets are cut -- the opposite of what P-04 was written to do.
+ *   1 = the documented rule: - RFP_MARGIN/2 (110), a declining node cuts
+ *       more. Bench 683,814 -> 686,012; 60 positions at d12 -3.6% nodes.
+ *   2 = no term (150).
+ * The shipped sign is inside the confirmed v68 bundle (IMPROVING), so this
+ * is a search trade and not a free fix. "Not improving" is also what a lazy,
+ * missing or in-check eval reads as: 32% of nodes in a d10 census, against
+ * 14% that really decline. */
+static int g_fut_imp = 0;
+void set_fut_improving(int v) { g_fut_imp = v; }
 /* g_seval: in SearchTLS */            /* FB-26 headroom */
 
 /* P-26: runtime-tunable selectivity constants. Defaults are the shipped v34
@@ -5648,6 +5663,9 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                 && g_seval[ply - 2] != SEVAL_NONE)
             improving = static_eval > g_seval[ply - 2];
     }
+    const int fut_imp = !(g_improving && !improving) ? 0        /* FUT_IMPROVING */
+                        : g_fut_imp == 1 ? -(g_rfp_margin / 2)
+                        : g_fut_imp == 2 ? 0 : g_rfp_margin / 2;
 
     if (g_eval_swing_hist && g_improving && ply >= 1 && depth < EVH_DEPTH
             && want_eval && !lazy_used && !excluded
@@ -5999,7 +6017,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             st.fut = (g_prune && !is_pv && !in_chk && depth == 1
                 && best > -MATE_THRESH
                 && prune_eval + g_fut_margin
-                   + ((g_improving && !improving) ? g_rfp_margin / 2 : 0) <= alpha);
+                   + fut_imp <= alpha);
             st.qlimit = (lmp_lim < 999 && best > -MATE_THRESH) ? lmp_lim - nq : 0;
             m = stager_next(&st);
             /* FUT_BEST: raise only once the stager has really dropped a
@@ -6008,7 +6026,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
              * non-PV node, so the value is the same whenever it lands. */
             if (g_fut_best && st.futdrop && best > -MATE_THRESH) {
                 int fv = prune_eval + g_fut_margin
-                       + ((g_improving && !improving) ? g_rfp_margin / 2 : 0);
+                       + fut_imp;
                 if (fv > best && fv < MATE_THRESH) best = fv;
             }
             if (!m) break;
@@ -6036,13 +6054,13 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         if (g_prune && quiet && !is_pv && !in_chk && depth == 1
                 && best > -MATE_THRESH && mover != PT_KING
                 && prune_eval + g_fut_margin
-                   + ((g_improving && !improving) ? g_rfp_margin / 2 : 0) <= alpha) {
+                   + fut_imp <= alpha) {
             if (!ci_state) { check_info(b, &ci); ci_state = 1; }
             if (ci.ok && !(ci.dc & (1ULL << (m & 63)))
                     && !(ci.chk[mover] & (1ULL << ((m >> 6) & 63)))) {
                 if (g_fut_best) {                        /* FUT_BEST */
                     int fv = prune_eval + g_fut_margin
-                           + ((g_improving && !improving) ? g_rfp_margin / 2 : 0);
+                           + fut_imp;
                     if (fv > best && fv < MATE_THRESH) best = fv;
                 }
                 continue;          /* XFUT: provably no check => futility-pruned unmade */
@@ -6091,13 +6109,13 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         if (g_prune && quiet && !is_pv && !in_chk && !gives_check && depth == 1
                 && best > -MATE_THRESH
                 && prune_eval + g_fut_margin
-                   + ((g_improving && !improving) ? g_rfp_margin / 2 : 0) <= alpha) {
+                   + fut_imp <= alpha) {
             if (g_fut_best) {                            /* FUT_BEST */
                 int fv = prune_eval + g_fut_margin
-                       + ((g_improving && !improving) ? g_rfp_margin / 2 : 0);
+                       + fut_imp;
                 if (fv > best && fv < MATE_THRESH) best = fv;
             }
-            continue;    /* frontier futility (P-04: declining node cuts more) */
+            continue;    /* frontier futility (fut_imp: FUT_IMPROVING) */
         }
 
         if (quiet) {
@@ -6968,7 +6986,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 78; }  /* 78 = cs_pv_walk; 77 = set_eval_swing_hist;
+int csearch_abi(void) { return 79; }  /* 79 = set_fut_improving;
+                                       * 78 = cs_pv_walk; 77 = set_eval_swing_hist;
                                        * 76 = set_probcut_store;
                                        * 75 = set_multicut_score;
                                        * 74 = set_research_adj;
