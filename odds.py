@@ -301,6 +301,7 @@ import signal
 import math
 import multiprocessing
 import os
+import re
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -880,6 +881,12 @@ def write_summary(fh, p1_name, desc1, p2_name, desc2, tally,
 _W = {}                                  # per-process engines/state
 
 
+def _is_pygin(path):
+    """True if this engine file drives the C core (csearch.so) in-process."""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return re.search(r"csearch|\bcengine\b", f.read()) is not None
+
+
 def _init_pool_worker(cfg):
     # Pool children only. Sequential mode runs _init_worker in the MAIN
     # process, where ignoring SIGINT made Ctrl-C do nothing.
@@ -967,6 +974,14 @@ def main():
         if not os.path.isfile(p):
             print(f"engine file not found: {p!r}")
             return
+    if _is_pygin(ENGINE_1_PATH) and _is_pygin(ENGINE_2_PATH):
+        # Refused, not worked around: a worker holds both engines in ONE
+        # process, and csearch.so's toggles and hash table are process-wide.
+        print("ERROR: both engines are Pygin builds. odds.py loads the pair "
+              "into one process, where they share the C core's settings and "
+              "hash table: engine 1 would play with engine 2's config. Use "
+              "match.py (one process per engine) for Pygin against Pygin.")
+        return 2
     if NUM_GAMES < 1:
         print(f"NUM_GAMES must be >= 1 (got {NUM_GAMES})")
         return
