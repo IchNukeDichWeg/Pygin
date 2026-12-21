@@ -1302,6 +1302,11 @@ def main():
                     elif p:
                         n = len([f for f in os.listdir(p) if f.endswith(".rtbw")])
                         out(f"info string SyzygyPath {p!r} ({n} WDL tables)")
+                        if getattr(engine, "_py", None) is not None:
+                            # open the folder now, not on the clock of the
+                            # first move that needs it
+                            engine._py._tb_probe_local(
+                                chess.Board("8/8/8/4k3/8/8/4K2R/8 w - - 0 1"))
                                                               # Syzygy; no path
                 # P-26 tuning knobs. C-side setters take effect on the next
                 # search; Python-side ones are plain instance attributes.

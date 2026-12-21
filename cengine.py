@@ -1974,6 +1974,9 @@ class Engine:
     # engine.py tb_zeroing_fix). Only reached with UseTB on and a SyzygyPath
     # set, which matches never use, so no screen could measure it.
     TB_ZEROING_FIX = True
+    # Seconds a move must have before UseTB probes at all. A 20 ms move took
+    # up to 190 ms when its probe hit a cold table. Host-only, UseTB only.
+    TB_MIN_BUDGET = 0.05
 
     # FI-89: repetition against the ROOT or the pre-root GAME HISTORY draws on
     # the FIRST match, while match.py's arbiter (python-chess
@@ -2833,21 +2836,27 @@ class Engine:
         # own faster than the network round-trip -- skip the probe.
         # LOCAL first, and UNGATED. The difficulty gate below exists to avoid
         # paying a network round-trip for a position the search already wins
-        # on its own -- a local file probe costs microseconds, so that trade
-        # does not apply and skipping it would only lose exact play. <=5 men
-        # is what the shipped .rtbw/.rtbz set covers; 6-7 still go to Lichess,
-        # which hosts tables we do not carry, and keep the gate.
+        # on its own; a local file probe reads every legal move's child from
+        # disk and needs 1 to 20 ms warm, up to 160 ms for a table's first use
+        # (busy Mac, 21.12.2026), so that trade does not apply and skipping it
+        # would only lose exact play. The one exception is a budget the probe
+        # itself could overrun: below TB_MIN_BUDGET the move goes to the
+        # search. <=5 men is what the shipped .rtbw/.rtbz set covers; 6-7
+        # still go to Lichess, which hosts tables we do not carry, and keep
+        # the gate.
         tb = None
         # TB_LOCAL_MAX_PIECES is None until the first probe detects it from
         # disk (66a53a8 made the pin lazy); comparing against None raised
         # TypeError and turned EVERY UseTB search into bestmove 0000. None
         # means "unknown yet" and must fall through to the probe, which does
         # its own detection and its own piece-count gate (engine.py:2476).
-        if self.use_tb:
+        tb_ok = self.use_tb and (time_limit is None
+                                 or time_limit >= self.TB_MIN_BUDGET)
+        if tb_ok:
             _cap = self._py.TB_LOCAL_MAX_PIECES
             if _cap is None or board.occupied.bit_count() <= _cap:
                 tb = self._py._tb_probe_local(board)
-        if tb is None and self.use_tb and abs(prev_verdict) < self.TB_DIFFICULT_CP:
+        if tb is None and tb_ok and abs(prev_verdict) < self.TB_DIFFICULT_CP:
             self._py.use_tb = True
             tb_to = self._py.tb_timeout
             if time_limit is not None:

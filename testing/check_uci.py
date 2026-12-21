@@ -111,6 +111,11 @@ def dialog():
     yield "position fen 8/8/8/4k3/8/8/4K2R/8 w - - 0 1"
     yield from go("go depth 6")
     check("UseTB: a plain go asks the table", len(seen) == 1 and best() is not None, len(seen))
+    # a budget below the probe's own cost goes to the search
+    yield from go("go movetime 20")
+    check("UseTB: a 20 ms move does not probe", len(seen) == 1, len(seen))
+    yield from go("go movetime 300")
+    check("UseTB: a 300 ms move does", len(seen) == 2, len(seen))
     seen.clear(); yield "setoption name MultiPV value 3"
     yield from go("go depth 6")
     fm = {m[2] for m in (re.search(r" multipv (\d) .* pv (\S+)", l) for l in go.out) if m}
