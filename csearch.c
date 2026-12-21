@@ -650,7 +650,10 @@ static int gen_legal(const Board* b, uint32_t* out)
  * (pawn captures + capture-promos) unchanged, section 4 restricted to
  * promotion pushes, double pushes skipped, en passant unchanged. Only valid
  * when not in check (same caveat as gen_legal's ordering). */
-static int gen_noisy(const Board* b, uint32_t* out)
+/* `want`: only captures landing on these squares (capture-promotions always).
+ * An ep capture's victim is a pawn, so it follows the pawns: `want_ep`. */
+static inline __attribute__((always_inline)) int gen_noisy_to(
+        const Board* b, uint32_t* out, uint64_t want, int want_ep)
 {
     int us = b->turn, them = us ^ 1, cnt = 0;
     uint64_t own = b->occ[us], enemy = b->occ[them], occ = own | enemy;
@@ -670,7 +673,7 @@ static int gen_noisy(const Board* b, uint32_t* out)
         else if (b->rooks   & fb) { att = rook_attacks(from, occ);        mover_pt = PT_ROOK;   }
         else                      { att = rook_attacks(from, occ) |
                                           bishop_attacks(from, occ);      mover_pt = PT_QUEEN;  }
-        for (a = att & enemy; a; a &= ~(1ULL << to)) {      /* captures only */
+        for (a = att & enemy & want; a; a &= ~(1ULL << to)) {      /* captures only */
             to = 63 - __builtin_clzll(a);
             if (legal_q(b, &lc, from, to, 0, mover_pt == PT_KING))
                 out[cnt++] = MOVE_TAG(from, to, 0, mover_pt,
@@ -679,10 +682,11 @@ static int gen_noisy(const Board* b, uint32_t* out)
     }
 
     uint64_t pawns = b->pawns & own;
+    uint64_t pwant = want | ((us == WHITE) ? RANK_8 : RANK_1);
 
     for (t = pawns; t; t &= ~(1ULL << from)) {              /* pawn captures */
         from = 63 - __builtin_clzll(t);
-        for (a = PAWN_ATT[us][from] & enemy; a; a &= ~(1ULL << to)) {
+        for (a = PAWN_ATT[us][from] & enemy & pwant; a; a &= ~(1ULL << to)) {
             to = 63 - __builtin_clzll(a);
             int promo = (us == WHITE) ? (to >= 56) : (to < 8);
             if (promo) {
@@ -715,7 +719,7 @@ static int gen_noisy(const Board* b, uint32_t* out)
         }
     }
 
-    if (b->ep >= 0 && !((1ULL << b->ep) & occ)) {           /* en passant */
+    if (want_ep && b->ep >= 0 && !((1ULL << b->ep) & occ)) {           /* en passant */
         for (t = pawns & PAWN_ATT[them][b->ep]; t; t &= ~(1ULL << from)) {
             from = 63 - __builtin_clzll(t);
             if (legal_q(b, &lc, from, b->ep, 1, 0))
@@ -723,6 +727,14 @@ static int gen_noisy(const Board* b, uint32_t* out)
         }
     }
     return cnt;
+}
+static int gen_noisy(const Board* b, uint32_t* out)
+{
+    return gen_noisy_to(b, out, ~0ULL, 1);
+}
+static int gen_noisy_some(const Board* b, uint32_t* out, uint64_t want, int want_ep)
+{
+    return gen_noisy_to(b, out, want, want_ep);
 }
 
 /* P-22: does the side to move have ANY legal quiet move? Early-exit; called
@@ -2815,7 +2827,9 @@ void set_qs_see_margin(int v) { g_qs_see_margin = v; }
  *
  * So this counts inside a real search: how many capture admissions the SEE
  * gate judges at all, and how many the margin FLIPS from skip to admit
- * (SEE in [-margin, 0)). Build with -DQS_MARGIN_COUNT; not in the shipped .so. */
+ * (SEE in [-margin, 0)). Build with -DQS_MARGIN_COUNT; not in the shipped .so.
+ * Since 21.12.2026 qsearch does not generate captures that delta pruning
+ * would drop, so they are not counted: do not compare with older counts. */
 #ifdef QS_MARGIN_COUNT
 static long g_qsm_seen = 0, g_qsm_flip = 0;
 void cs_qsm_stats(long* seen, long* flip) { *seen = g_qsm_seen; *flip = g_qsm_flip; }
@@ -5174,8 +5188,27 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
                 }
             }
         }
-        n = gen_noisy(b, moves);
-        if (n == 0 && !qs_ttf && !has_legal_quiet(b)) {  /* FI-67: a validated
+        /* Delta pruning before generation: the loop drops a pure capture when
+         * stand + value + margin <= alpha, and alpha only rises, so a victim
+         * class that fails here fails there too. Not generating it saves its
+         * legality test, its SEE and its sort slot. (FI-51 exempts the TT
+         * move from the loop's test: keep the full list then.) */
+        uint64_t want = ~0ULL;
+        int want_ep = 1;
+        if (!g_qs_ttm_exempt && stand + (g_score_hyg ? DELTA_VAL[PT_PAWN]
+                                 : PIECE_VAL[PT_PAWN]) + g_delta_margin <= alpha) {
+            const int* dv = g_score_hyg ? DELTA_VAL : PIECE_VAL;
+            int room = alpha - stand - g_delta_margin;   /* need value > room */
+            want = b->kings;
+            want_ep = 0;
+            if (dv[PT_KNIGHT] > room) want |= b->knights;
+            if (dv[PT_BISHOP] > room) want |= b->bishops;
+            if (dv[PT_ROOK]   > room) want |= b->rooks;
+            if (dv[PT_QUEEN]  > room) want |= b->queens;
+        }
+        n = want_ep ? gen_noisy(b, moves) : gen_noisy_some(b, moves, want, 0);
+        if (n == 0 && !qs_ttf && !has_legal_quiet(b)
+                && (want_ep || gen_noisy(b, moves) == 0)) {  /* FI-67: a validated
                                                   * TT move proves a legal
                                                   * move exists */
             SM_TALLY(b);                         /* FB-48: braces are LOAD-
