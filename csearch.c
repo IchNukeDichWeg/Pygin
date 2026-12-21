@@ -2884,11 +2884,22 @@ void cs_qsm_reset(void) { g_qsm_seen = g_qsm_flip = 0; }
  * of the main history goes through hist_ref; armed, g_history is unused
  * and g_thist (128 KB per thread) takes its place, same lifecycle. The map
  * is one attack union per negamax node (g_thr[ply], kept per ply for
- * PRIOR_CM's parent credit); qsearch and probcut order captures only and
- * read plane 0. Ethereal, Berserk and Stockfish index history this way.
+ * PRIOR_CM's parent credit); probcut orders captures only and reads plane 0,
+ * and so does qsearch, which in check also orders quiet evasions: see
+ * THREAT_HIST_QS. Ethereal, Berserk and Stockfish index history this way.
  * 0 = v69 node-exact. */
 static int g_threat_hist = 0;
 void set_threat_hist(int v) { g_threat_hist = v ? 1 : 0; }
+/* THREAT_HIST_QS (21.12.2026, PENDING --nodes screen vs v70): qsearch in
+ * check reads the quiet evasions' history from the plane they belong to.
+ * v70 reads "from safe, to safe" for all of them, and that plane is never
+ * right there: a king move starts on an attacked square, a block lands on
+ * the checker's line. The right plane changes the order at 74% of the
+ * in-check nodes with two quiets or more; one attack union per in-check
+ * qsearch node (1.2% of nodes). Bench 683,814 -> 735,764, but -1.7% over 60
+ * positions at d12. Needs THREAT_HIST. 0 = v70 node-exact. */
+static int g_threat_hist_qs = 0;
+void set_threat_hist_qs(int v) { g_threat_hist_qs = v ? 1 : 0; }
 /* g_thist: in SearchTLS */
 /* g_thr: in SearchTLS */
 static inline uint64_t opp_threats(const Board* b)
@@ -5325,7 +5336,9 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
     int msc[256];                    /* FI-02.4: lazy pick, no up-front sort */
     order_moves(b, moves, n,
                 ply < CS_MAXPLY ? ply : (g_score_hyg ? CS_MAXPLY - 1 : 0),
-                0, tt_move, msc, NULL, NULL, NULL, NULL, NULL, 0);
+                0, tt_move, msc, NULL, NULL, NULL, NULL, NULL,
+                (in_chk && g_threat_hist && g_threat_hist_qs)
+                    ? opp_threats(b) : 0);                /* THREAT_HIST_QS */
     for (int i = 0; i < n; i++) {
         uint32_t m = pick_next(moves, msc, i, n);
         if (qs_ttdone && (m & 0x7FFF) == tt_move)
@@ -7000,7 +7013,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 80; }  /* 80 = set_qs_lazy_bound;
+int csearch_abi(void) { return 81; }  /* 81 = set_threat_hist_qs;
+                                       * 80 = set_qs_lazy_bound;
                                        * 79 = set_fut_improving;
                                        * 78 = cs_pv_walk; 77 = set_eval_swing_hist;
                                        * 76 = set_probcut_store;
