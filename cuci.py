@@ -1087,6 +1087,8 @@ def main():
                                              # watcher, written by on_depth
         return th
 
+    if hasattr(sys.stdin, "reconfigure"):    # one stray byte must not end us
+        sys.stdin.reconfigure(errors="surrogateescape")
     for raw in sys.stdin:
         # BUG-01: malformed input must never kill the process mid-game --
         # that's an instant forfeit (uci.py's Z-02 rule). Log + continue.
@@ -1299,7 +1301,7 @@ def main():
                             f"-- local probing stays OFF")
                     elif p:
                         n = len([f for f in os.listdir(p) if f.endswith(".rtbw")])
-                        out(f"info string SyzygyPath {p} ({n} WDL tables)")
+                        out(f"info string SyzygyPath {p!r} ({n} WDL tables)")
                                                               # Syzygy; no path
                 # P-26 tuning knobs. C-side setters take effect on the next
                 # search; Python-side ones are plain instance attributes.

@@ -170,6 +170,11 @@ def dialog():
     yield from go("go depth 4")
     check("rejected position answers bestmove 0000", best() == "0000", best())
     yield "quit"
+# 8. a byte that is not UTF-8 must not end the host (its own process: a real stdin)
+import subprocess
+_r = subprocess.run([sys.executable, "-B", "cuci.py"], capture_output=True, timeout=60, env=dict(os.environ, LC_ALL="en_US.UTF-8", PYTHONIOENCODING="utf-8:strict"),
+                    input=b"setoption name OwnBook value false\nsetoption name SyzygyPath value /nowhere/Schl\xfcssel\nposition startpos\ngo depth 3\n")
+check("a non-UTF-8 byte on stdin does not end the host", _r.returncode == 0 and b"bestmove " in _r.stdout, (_r.returncode, _r.stderr[-200:]))
 class In:
     def __iter__(s): return dialog()
 sys.stdin = In(); sys.argv = ["cuci.py"]
