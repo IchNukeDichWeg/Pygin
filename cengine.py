@@ -1796,8 +1796,9 @@ class Engine:
     # screens, all measured against v69, are done; then it ships.
     # False = v69 node-exact.
     THREAT_HIST = False
-    # TT_CUT_BONUS (18.12.2026, PENDING --nodes screen vs v69; survey small
-    # items): a TT cutoff that fails high on a quiet TT move gives that move
+    # TT_CUT_BONUS (18.12.2026; survey small items). Screen ACCEPT 21.12.2026
+    # at 1.75M nodes vs v69 after its one extension: +5.56 +/- 3.7 over
+    # 12,211 games, LLR +2.947. Timed 50+0.5 confirm OWED (next box run): a TT cutoff that fails high on a quiet TT move gives that move
     # the usual depth^2 main-history bonus. False = v69 node-exact.
     TT_CUT_BONUS = False
     # KILLER_CLEAR (18.12.2026, PENDING --nodes screen vs v69; survey small

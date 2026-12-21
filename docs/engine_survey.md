@@ -123,7 +123,7 @@ main. The sections in 4 still describe the ideas as of the first pass.
 | Continuation plies 4 and 6 | CONT_HIST_46 | NULL (null bundle) | +2.75 ±4.0, 9,999 games at 1.75M nodes on the Mac, LLR +0.872 |
 | Lazy bound at the qsearch stand-pat | QS_LAZY_NNUE | CONFIRMED in a bundle | screen +7.47 ±4.5 (stopped early); bundle confirm +24.60 ±4.0 at 50+0.5 |
 | 4.13 Threat-indexed main history | THREAT_HIST | CONFIRMED, ships after run 4 | confirm +22.48 ±3.9, 10,000 games at 50+0.5 (screen +24.57 ±7.5 at 1.75M nodes, stopped early) |
-| 4.17 TT-move history bonus on a TT cutoff | TT_CUT_BONUS | built, `--nodes` screen pending | |
+| 4.17 TT-move history bonus on a TT cutoff | TT_CUT_BONUS | screen ACCEPT after one extension, confirm owed | +5.56 ±3.7, 12,211 games at 1.75M nodes, LLR +2.947 |
 | 4.17 Clear killers on node entry | KILLER_CLEAR | built, `--nodes` screen pending | |
 | 4.17 Quiet malus that shrinks with move index | MALUS_SHRINK | built, `--nodes` screen pending | |
 | 4.6 Singular margin and depth | bundle 2 (SINGEXT_MARGIN 1 + SINGEXT_MIN_DEPTH 6) | built, `--nodes` screen pending | |
