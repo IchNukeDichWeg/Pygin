@@ -6,11 +6,13 @@ once"): one 50+0.5 confirm for the batch instead of one per member.
 
     TT_EVAL_EARLY   +14.68 +/- 6.6 at 10+0.1 (stopped early)
     QS_LAZY_NNUE     +7.47 +/- 4.5 at 10+0.1 (stopped early)
+    CHECK_EXT_BUDGET 0  +15.71 +/- 6.7 at 1.75M nodes (stopped early)
 
 Both sizes come from runs that stopped at the bound, so they are biased
 upward and must not be added up.
 
-The members overlap in what they do: both save net evaluations. The result
+TT_EVAL_EARLY and QS_LAZY_NNUE overlap: both save net evaluations. The
+check extension is a separate search decision. The result
 prices the batch, not its members. If it fails, the strongest member gets
 one confirm of its own and the rest go to the null bundle.
 
@@ -26,3 +28,4 @@ import cengine
 class Engine(cengine.Engine):
     TT_EVAL_EARLY = True      # v69: False
     QS_LAZY_NNUE = True       # v69: False
+    CHECK_EXT_BUDGET = 0      # v69: 5
