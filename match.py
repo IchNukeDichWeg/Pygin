@@ -966,10 +966,12 @@ def _eval_family(engine):
     game is decided, and it reads each side's OWN score, so the threshold has
     to be chosen per side too.
 
-    Read from the engine SOURCE (the same scan that fills the net line in the
-    banner), so it costs nothing per move and is cached per path. Caveat worth
+    Read from what the engine process REPORTED when it loaded, else from the
+    engine source (the scan that fills the net line in the banner), and cached
+    per path. Until 21.12.2026 only the source was read, and 74 of 123 toggle
+    shims came out as "hce" while they played with the net. Caveat worth
     knowing: FI-104 can disarm the net at RUNTIME on a build with no SIMD dot
-    kernel, and a source scan cannot see that -- such a box would be judged on
+    kernel, and neither route sees that -- such a box would be judged on
     the nnue model while playing HCE. It also refuses to arm at all there, so
     the case is a non-SIMD host, which is not one anybody runs A/Bs on."""
     path = getattr(engine, "path", None)
@@ -983,8 +985,9 @@ def _eval_family(engine):
             _WDL_FAMILY[path] = "sf"
         else:
             try:
-                _WDL_FAMILY[path] = ("nnue" if describe_nnue_source(path)["on"]
-                                     else "hce")
+                info = (getattr(engine, "nnue", None)
+                        or describe_nnue_source(path))
+                _WDL_FAMILY[path] = "nnue" if info["on"] else "hce"
             except Exception:
                 _WDL_FAMILY[path] = "hce"
     return _WDL_FAMILY[path]

@@ -204,8 +204,21 @@ def describe_nnue_source(engine_py):
         src = open(engine_py, encoding="utf-8", errors="replace").read()
     except OSError:
         return out
+    # A toggle shim subclasses the root cengine.Engine and names only its
+    # toggle, so the net (and USE_NNUE) come from there. 74 of 123 shims read
+    # as hand-crafted before this, which also picked the wrong WDL model.
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cengine.py")
+    parent = None
+    if (re.search(r"^\s*(?:import cengine\b|from cengine import\b)", src, re.M)
+            and os.path.abspath(engine_py) != root):
+        parent = describe_nnue_source(root)
     if not re.search(r"USE_NNUE\s*=\s*True", src):
-        return out
+        if parent is None or re.search(r"USE_NNUE\s*=\s*False", src):
+            return out
+        if not re.search(r"^\s*NNUE_FILE\s*=", src, re.M):
+            return parent
+        if not parent["on"]:
+            return out
     out["on"] = True
     # NNUE_FILE is written either as ONE literal (the A/B shims) or as an
     # os.path.join(...) of pieces over several lines, which cengine.py and
@@ -231,6 +244,8 @@ def describe_nnue_source(engine_py):
         else:
             parts = []          # no .nnue in range: treat as unset
     if not parts:
+        if parent is not None and parent["on"] and i < 0:
+            return parent       # USE_NNUE = True alone: the inherited net
         out["missing"] = True
         return out
     path = _resolve_net(os.path.join(*parts), engine_py)

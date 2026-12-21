@@ -78,6 +78,18 @@ check("snapshot arm detected as the hce family",
       match._eval_family(_Eng(os.path.join("Old Engine", "55",
                                            "engine55.py"))) == "hce")
 
+# A toggle shim only subclasses cengine.Engine: it plays with the root net.
+_shim = os.path.join("NNUE", "shims", "engine_ttcutbonus.py")
+_root = match.describe_nnue_source("cengine.py")
+check("toggle shim is judged like cengine.py, and its net is named",
+      match._eval_family(_Eng(_shim)) == match._eval_family(_Eng("cengine.py"))
+      and match.describe_nnue_source(_shim) == _root and _root["net"],
+      str(match.describe_nnue_source(_shim)))
+_e = _Eng("reported.py")
+_e.nnue = {"on": True, "net": "x", "hash": "y", "missing": False}
+check("what the engine process reported wins over the scan",
+      match._eval_family(_e) == "nnue")
+
 # Fallback: identical thresholds while no nnue model exists.
 if os.path.exists(os.path.join(REPO, "data", "wdl_model_nnue.json")):
     print("  SKIP  fallback check -- data/wdl_model_nnue.json exists")
