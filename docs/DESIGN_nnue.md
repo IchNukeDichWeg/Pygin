@@ -311,9 +311,9 @@ Two perspectives (side to move first). For perspective P:
 ## Feature set 2: KA8T + pawn pairs (N8, added 21.12.2026)
 
 Engine survey item N8. Feature set 2 is KA8T plus one input for every pair
-of pawns that stand on the same file or on adjacent files. It is an
-addition to the frozen spec: feature-set-1 nets load and run exactly as
-before, and a net picks its feature set through its header.
+of pawns that stand on the same file or on adjacent files. It extends the
+frozen spec. Feature-set-1 nets load and run as before, and the header says
+which feature set a net uses.
 
 - **Pawn id** for perspective P: `(colour != P) * 48 + o'(sq) - 8`, in the
   same oriented and mirrored frame as the piece features, so ids run 0..95
