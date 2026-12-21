@@ -1176,13 +1176,98 @@ static inline int8x16_t nn_act16(int32x4_t a, int32x4_t b,
         vqmovn_high_u16(vqmovn_u16(lo), hi), vdupq_n_u8(NN_QA)));
 }
 
-/* the shipped T16 bytes, in tail order */
+/* T16 for the forward pass: nn_threat_vec's sixteen numbers with both sides
+ * computed at once (lane 0 = side to move, lane 1 = opponent) and all the
+ * population counts in one pairwise tree, already in tail order (stm vec,
+ * opponent vec). Each scalar popcount costs a round trip into the vector
+ * unit on arm64. The saturating shift is nn_t8(count << s). */
+/* One sliding direction for both sides at once (Kogge-Stone occluded fill):
+ * g = sliders, e = empty squares the ray may enter (wrap file removed), m =
+ * the wrap mask for the last step. SL/SR shift towards higher/lower squares. */
+#define NN_FILL(SH, s, g0, m, out) do {                                       \
+        uint64x2_t g = (g0), p = vandq_u64(empty, (m));                       \
+        g = vorrq_u64(g, vandq_u64(p, SH(g, s)));                             \
+        p = vandq_u64(p, SH(p, s));                                           \
+        g = vorrq_u64(g, vandq_u64(p, SH(g, 2 * (s))));                       \
+        p = vandq_u64(p, SH(p, 2 * (s)));                                     \
+        g = vorrq_u64(g, vandq_u64(p, SH(g, 4 * (s))));                       \
+        out = vorrq_u64(out, vandq_u64(SH(g, s), (m)));                       \
+    } while (0)
+
+/* attack unions of both sides, lane 0 = side to move: nn_attack_union
+ * without its five data-dependent loops per side and without the magic
+ * tables. Same squares: a ray stops ON the first blocker in both. */
+static inline uint64x2_t nn_attack_union2(const Board* b, uint64x2_t O,
+                                          uint64x2_t K, uint64x2_t* pawn)
+{
+    const uint64x2_t nA = vdupq_n_u64(~FILE_A), nH = vdupq_n_u64(~FILE_H);
+    const uint64x2_t all1 = vdupq_n_u64(~0ULL);
+    const uint64x2_t empty = vdupq_n_u64(~(b->occ[0] | b->occ[1]));
+    const uint64_t wp = b->pawns & b->occ[WHITE], bp = b->pawns & b->occ[BLACK];
+    const uint64_t wa = ((wp << 9) & ~FILE_A) | ((wp << 7) & ~FILE_H);
+    const uint64_t ba = ((bp >> 7) & ~FILE_A) | ((bp >> 9) & ~FILE_H);
+    const uint64x2_t P = b->turn == WHITE
+        ? vcombine_u64(vcreate_u64(wa), vcreate_u64(ba))
+        : vcombine_u64(vcreate_u64(ba), vcreate_u64(wa));
+    *pawn = P;
+    const uint64x2_t D = vandq_u64(O, vdupq_n_u64(b->bishops | b->queens));
+    const uint64x2_t R = vandq_u64(O, vdupq_n_u64(b->rooks | b->queens));
+    const uint64x2_t N = vandq_u64(O, vdupq_n_u64(b->knights));
+    uint64x2_t a = P;
+    NN_FILL(vshlq_n_u64, 8, R, all1, a);
+    NN_FILL(vshrq_n_u64, 8, R, all1, a);
+    NN_FILL(vshlq_n_u64, 1, R, nA, a);
+    NN_FILL(vshrq_n_u64, 1, R, nH, a);
+    NN_FILL(vshlq_n_u64, 9, D, nA, a);
+    NN_FILL(vshrq_n_u64, 9, D, nH, a);
+    NN_FILL(vshlq_n_u64, 7, D, nH, a);
+    NN_FILL(vshrq_n_u64, 7, D, nA, a);
+    /* knights: one file over then two ranks, two files over then one rank */
+    const uint64x2_t e1 = vandq_u64(vshlq_n_u64(N, 1), nA);
+    const uint64x2_t w1 = vandq_u64(vshrq_n_u64(N, 1), nH);
+    const uint64x2_t e2 = vandq_u64(vshlq_n_u64(e1, 1), nA);
+    const uint64x2_t w2 = vandq_u64(vshrq_n_u64(w1, 1), nH);
+    const uint64x2_t h1 = vorrq_u64(e1, w1), h2 = vorrq_u64(e2, w2);
+    a = vorrq_u64(a, vorrq_u64(vshlq_n_u64(h1, 16), vshrq_n_u64(h1, 16)));
+    a = vorrq_u64(a, vorrq_u64(vshlq_n_u64(h2, 8), vshrq_n_u64(h2, 8)));
+    return vorrq_u64(a, K);
+}
+#undef NN_FILL
+
 static inline int8x16_t nn_threat16(const Board* b)
 {
-    uint8_t t[2][8];                              /* [BLACK, WHITE] */
-    nn_threat_vec(b, t[WHITE], t[BLACK]);
-    return vreinterpretq_s8_u8(vcombine_u8(vld1_u8(t[b->turn]),
-                                           vld1_u8(t[b->turn ^ 1])));
+    const int us = b->turn, them = us ^ 1;
+    const uint64_t ou = b->occ[us], ot = b->occ[them];
+    const uint64_t ku = b->kings & ou, kt = b->kings & ot;
+#define NN_V2(x, y) vcombine_u64(vcreate_u64(x), vcreate_u64(y))
+    const uint64x2_t O = NN_V2(ou, ot), Oo = vextq_u64(O, O, 1);
+    const uint64x2_t K = NN_V2(ku ? KING_ATT[__builtin_ctzll(ku)] : 0,
+                               kt ? KING_ATT[__builtin_ctzll(kt)] : 0);
+    uint64x2_t P;
+    const uint64x2_t A = nn_attack_union2(b, O, K, &P);
+    const uint64x2_t Ao = vextq_u64(A, A, 1), Po = vextq_u64(P, P, 1);
+    const uint64x2_t ring_o = vextq_u64(K, K, 1);
+    const uint64x2_t mm = vandq_u64(O, vdupq_n_u64(b->knights | b->bishops
+                                                   | b->rooks | b->queens));
+#undef NN_V2
+    const uint64x2_t hit = vandq_u64(O, Ao);        /* own, attacked */
+#define NN_C(x) vcntq_u8(vreinterpretq_u8_u64(x))
+    uint8x16_t c01 = vpaddq_u8(NN_C(A), NN_C(vandq_u64(A, ring_o)));
+    uint8x16_t c23 = vpaddq_u8(NN_C(vandq_u64(mm, Po)),
+                               NN_C(vbicq_u64(hit, A)));
+    uint8x16_t c45 = vpaddq_u8(NN_C(vbicq_u64(vandq_u64(Oo, A), Ao)),
+                               NN_C(hit));
+    uint8x16_t c67 = vpaddq_u8(
+        NN_C(vandq_u64(vbicq_u64(O, vdupq_n_u64(b->pawns)), P)),
+        NN_C(vandq_u64(A, vdupq_n_u64(NN_CENTER4))));
+#undef NN_C
+    uint8x16_t c = vpaddq_u8(vpaddq_u8(c01, c23), vpaddq_u8(c45, c67));
+    /* c = o0 stm, o0 opp, o1 stm, o1 opp, ... -> stm 0..7, opp 0..7 */
+    c = vcombine_u8(vget_low_u8(vuzp1q_u8(c, c)), vget_low_u8(vuzp2q_u8(c, c)));
+    static const int8_t sh[16] = {1, 4, 5, 5, 5, 4, 4, 5,
+                                  1, 4, 5, 5, 5, 4, 4, 5};
+    return vreinterpretq_s8_u8(vminq_u8(vqshlq_u8(c, vld1q_s8(sh)),
+                                        vdupq_n_u8(127)));
 }
 
 /* t = the 16 threat bytes in tail order (side to move first) */
@@ -1479,8 +1564,10 @@ int nnue_eval_oracle(uint64_t pawns, uint64_t knights, uint64_t bishops,
 }
 
 /* T16 bytes for the data pipeline (White vec then Black vec, 16 bytes) --
- * the SAME function the engine's forward pass calls, so trainer and
- * inference consume byte-identical threat inputs by construction. */
+ * nn_threat_vec, the reference. The arm64 fast path computes the same bytes
+ * with nn_threat16, a SECOND implementation: change both together. verify_c.py
+ * forward compares them through the eval (numpy net on these bytes against
+ * the engine's own forward pass, 0 tolerance), and selftest.py runs it. */
 void nnue_threats(uint64_t pawns, uint64_t knights, uint64_t bishops,
                   uint64_t rooks, uint64_t queens, uint64_t kings,
                   uint64_t occ_w, uint64_t occ_b,
@@ -1559,7 +1646,8 @@ const char* nnue_kernel_name(void)
  * measurement taken from Python measures Python.
  *
  * out[0] full nn_forward           (accumulator read + threats + tail)
- * out[1] nn_threat_vec alone       (recomputed per eval, NOT incremental)
+ * out[1] threat bytes alone        (recomputed per eval, NOT incremental;
+ *                                   nn_threat16 on the arm64 fast path)
  * out[2] tail alone                (forward with threats supplied, not built)
  * out[3] nn_refresh alone          (full accumulator rebuild, the king-move cost)
  * out[4] incremental accumulator   (one nn_push, the quiet-move cost)

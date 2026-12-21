@@ -18,7 +18,8 @@ as a negative remainder that has to be explained away.
 
 Reported per stage:
   forward      full nn_forward: accumulator read + threats + tail
-  threats      nn_threat_vec alone -- full attack generation for BOTH sides,
+  threats      the threat bytes alone (nn_threat_vec, or nn_threat16 on the
+               arm64 fast path) -- full attack generation for BOTH sides,
                recomputed every eval, never incremental
   tail         the three matmuls with threats supplied rather than built
   refresh      full accumulator rebuild (what a KING move costs)
