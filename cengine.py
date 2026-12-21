@@ -2238,8 +2238,8 @@ class Engine:
 
         lib = ctypes.CDLL(os.path.join(_DIR, self.CSEARCH_SO))
         # BUG-04: must match the NEWEST abi whose exports this file calls
-        # (abi 77 = set_eval_swing_hist; 76 = set_probcut_store; 75 = set_multicut_score; 74 = set_research_adj; 73 = set_fut_best; 72 = set_tt_eval_early; 71 = set_malus_shrink; 70 = set_killer_clear; 69 = set_tt_cut_bonus; 68 = set_threat_hist; 67 = set_cont_46; 66 = set_tt_ways; 65 = set_nn_finny; 64 = set_qs_lazy_nnue; 63 = set_se_params; 62 = set_prior_cm; 61 = set_lmr_chist; 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
-        if lib.csearch_abi() < 77:
+        # (abi 78 = cs_pv_walk; 77 = set_eval_swing_hist; 76 = set_probcut_store; 75 = set_multicut_score; 74 = set_research_adj; 73 = set_fut_best; 72 = set_tt_eval_early; 71 = set_malus_shrink; 70 = set_killer_clear; 69 = set_tt_cut_bonus; 68 = set_threat_hist; 67 = set_cont_46; 66 = set_tt_ways; 65 = set_nn_finny; 64 = set_qs_lazy_nnue; 63 = set_se_params; 62 = set_prior_cm; 61 = set_lmr_chist; 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
+        if lib.csearch_abi() < 78:
             raise RuntimeError("csearch.so too old -- rebuild via ./setup.sh")
         # FI-27: csearch.so links its OWN eval_c.c -- a shortcut rebuild that
         # touched eval_c without relinking csearch would silently drift the
@@ -2337,6 +2337,10 @@ class Engine:
         lib.cs_board_key.restype = B
         lib.cs_tt_probe_move.argtypes = BOARD_ARGS
         lib.cs_tt_probe_move.restype = ctypes.c_uint32
+        lib.cs_pv_walk.argtypes = BOARD_ARGS + [
+            ctypes.c_uint32, ctypes.c_int, ctypes.POINTER(ctypes.c_uint32),
+            ctypes.c_int]
+        lib.cs_pv_walk.restype = ctypes.c_int
         lib.cs_get_pv.argtypes = [ctypes.POINTER(ctypes.c_uint32),
                                   ctypes.c_int]
         lib.cs_get_pv.restype = ctypes.c_int
@@ -3140,6 +3144,12 @@ class Engine:
         chosen move (fail-low final iteration, partial abort)."""
         if first_move is None:
             return ""
+        if self.pv_uci:                      # the UCI path: one C call
+            key = (first_move.from_square | first_move.to_square << 6
+                   | (first_move.promotion or 0) << 12)
+            buf = (ctypes.c_uint32 * 256)()
+            n = self._lib.cs_pv_walk(*self._bargs(board), key, max_len, buf, 256)
+            return " ".join([self._key_to_move(k).uci() for k in buf[:n]])
         buf = (ctypes.c_uint32 * 128)()
         n = self._lib.cs_get_pv(buf, 128)
         if n == 0 or self._key_to_move(buf[0]) != first_move:

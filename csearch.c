@@ -6892,6 +6892,42 @@ uint32_t cs_tt_probe_move(uint64_t pawns, uint64_t knights, uint64_t bishops,
     return tt_load(tt_slot(key), key, &e) ? (TT_MOVE(e) & 0x7FFF) : 0;
 }
 
+/* The driver's whole PV walk in one call (it was one Python round trip and
+ * one python-chess push per ply). Same line as before: the exact prefix from
+ * cs_get_pv when its first move is `first`, else a pure TT walk; every move
+ * legality-checked; past the prefix it stops at `max_len` or on the first
+ * position it has already reached. Returns the number of 15-bit keys. */
+int cs_pv_walk(uint64_t pawns, uint64_t knights, uint64_t bishops,
+               uint64_t rooks, uint64_t queens, uint64_t kings,
+               uint64_t occ_w, uint64_t occ_b,
+               int turn, int ep, uint64_t castling,
+               uint32_t first, int max_len, uint32_t* out, int outn)
+{
+    uint32_t pv[128];
+    uint64_t seen[256];
+    int n = cs_get_pv(pv, 128), len = 0;
+    if (n == 0 || pv[0] != first) n = 0;
+    Board b = make_board(pawns, knights, bishops, rooks, queens, kings,
+                         occ_w, occ_b, turn, ep, castling);
+    for (uint32_t key = first; key && len < outn && len < 256; ) {
+        if (len >= n && len >= max_len) break;
+        uint32_t m = move_from_key(&b, key);
+        if (!m) break;
+        out[len] = key;
+        apply_move(&b, m);
+        uint64_t k = board_key(&b);              /* ep filtered, as the TT is */
+        int rep = 0;
+        if (len >= n)
+            for (int i = 0; i < len && !rep; i++) rep = seen[i] == k;
+        seen[len++] = k;
+        if (rep) break;
+        if (len < n) { key = pv[len]; continue; }
+        TTEntry e;
+        key = (g_tt && tt_load(tt_slot(k), k, &e)) ? (TT_MOVE(e) & 0x7FFF) : 0;
+    }
+    return len;
+}
+
 /* Exported: fixed-depth alpha-beta (compat wrapper kept for the NPS/verify
  * harnesses: fresh TT + per-move state, full window, no deadline). Returns
  * the best root move's 15-bit key; nodes/score via out-params. */
@@ -6932,7 +6968,7 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 77; }  /* 77 = set_eval_swing_hist;
+int csearch_abi(void) { return 78; }  /* 78 = cs_pv_walk; 77 = set_eval_swing_hist;
                                        * 76 = set_probcut_store;
                                        * 75 = set_multicut_score;
                                        * 74 = set_research_adj;
