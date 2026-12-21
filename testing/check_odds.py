@@ -39,6 +39,7 @@ def die(self, b, t, md=0):
 Engine.get_best_move_timed = die
 """
 CASES = [
+    (("a missing engine file exits 2", {}, two("no_such_engine.py", "stockfish_engine.py", 1, 1)), lambda rc, o: rc == 2 and "engine file not found" in o),
     (("two Pygin builds in one process are refused, status 2", {}, two(f"{clone}/cengine.py", f"{clone}/NNUE/shims/engine_ttcutbonus.py", 1, 1)), lambda rc, o: rc == 2 and "both engines are Pygin builds" in o),
     (("an engine that cannot load, 2 workers: exits 1", {"d.py": DEAD, "f.py": fast}, two("d.py", "f.py", 2, 4)), lambda rc, o: rc == 1 and "a worker process died" in o and "planted" in o),
     (("a worker killed in mid-game: summary, exits 1", {"k.py": KILLED}, two("k.py", "k.py", 2, 6)), lambda rc, o: rc == 1 and "a worker process died" in o and "SUMMARY" in o),

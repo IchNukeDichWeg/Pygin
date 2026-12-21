@@ -969,11 +969,11 @@ def main():
     if ENGINE_1_PLAYS_FIRST not in ("white", "black"):
         print(f"ENGINE_1_PLAYS_FIRST must be 'white' or 'black' "
               f"(got {ENGINE_1_PLAYS_FIRST!r})")
-        return
+        return 2
     for p in (ENGINE_1_PATH, ENGINE_2_PATH):
         if not os.path.isfile(p):
             print(f"engine file not found: {p!r}")
-            return
+            return 2
     if _is_pygin(ENGINE_1_PATH) and _is_pygin(ENGINE_2_PATH):
         # Refused, not worked around: a worker holds both engines in ONE
         # process, and csearch.so's toggles and hash table are process-wide.
@@ -984,16 +984,16 @@ def main():
         return 2
     if NUM_GAMES < 1:
         print(f"NUM_GAMES must be >= 1 (got {NUM_GAMES})")
-        return
+        return 2
 
     if ODDS_GIVEN_BY not in ("engine_1", "engine_2", "none"):
         print(f"ODDS_GIVEN_BY must be 'engine_1' | 'engine_2' | 'none' "
               f"(got {ODDS_GIVEN_BY!r})")
-        return
+        return 2
     for m in (ENGINE_1_MODE, ENGINE_2_MODE):
         if m not in ("time", "depth", "clock"):
             print(f"bad mode {m!r} (must be 'time' | 'depth' | 'clock')")
-            return
+            return 2
 
     # Config -> environment, BEFORE any engine loads / worker spawns
     # (children inherit; stockfish_engine.py reads these at import time).
@@ -1221,7 +1221,7 @@ def main():
 
 if __name__ == "__main__":
     # T-16: 130 for Ctrl-C, 128+signum for a signal, 0 for a run that finished,
-    # 1 when a worker died.
+    # 1 when a worker died, 2 for a bad command line or config.
     # A chaining script cannot otherwise tell a stopped tranche from a complete
     # one -- odds.py exited 0 either way, which is why every chain script grepped
     # the log for wording instead.
