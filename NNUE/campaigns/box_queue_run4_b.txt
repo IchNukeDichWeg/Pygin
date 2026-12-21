@@ -10,6 +10,10 @@ futbest-screen: NNUE/shims/engine_futbest.py cengine.py 5000 0 --workers 0 --nod
 # One 50+0.5 confirm for all accepted run-4 screens (docs/null_bundle.md rule):
 # TT_EVAL_EARLY +14.68, QS_LAZY_NNUE +7.47 and CHECK_EXT_BUDGET 0 +15.71 so far. Later accepts join the shim.
 accepts4-confirm@7.2h: NNUE/shims/engine_accepts4.py cengine.py 5000 5000 --workers HALF --tc 50+0.5 --seed 69
+# TT_CUT_BONUS ended at the cap with LLR +2.50 and ~1,764 more games to
+# accept: its ONE extension (docs/null_bundle.md), openings 5000-6999. It pools
+# with the state file in the repo root.
+ttcutbonus-ext@2h: NNUE/shims/engine_ttcutbonus.py cengine.py 2000 5000 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
 malusshrink-screen: NNUE/shims/engine_malusshrink.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
 killerclear-screen: NNUE/shims/engine_killerclear.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 69 --sprt --sprt-min-pairs 1500
 # Built 20.12 to fill the time to the deadline (engine survey 4.17).
