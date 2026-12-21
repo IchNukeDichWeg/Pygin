@@ -480,6 +480,21 @@ static void nn_acc_refresh_persp(const Board* b, NNAccum* a, int persp)
         nn_refresh_pairs_net(b, acc, persp, mirror, bucket, h);
         return;
     }
+    /* one fused pass over all pieces: the sums stay in registers, so each
+     * piece costs one load per vector instead of load + load + store */
+    const int16_t* cols[32];       /* a legal board has at most 32 pieces;
+                                    * a direct caller's extra ones are not
+                                    * summed (cuci rejects such a position) */
+    int n = 0;
+    for (int c = 0; c < 2; c++)
+        for (int pt = 1; pt <= 6; pt++) {
+            const int16_t* base = nn_col(bucket, nn_plane(persp, c, pt), 0);
+            for (uint64_t t = *bbs[pt] & b->occ[c]; t && n < 32; t &= t - 1)
+                cols[n++] = base + (size_t)nn_osq(persp, mirror,
+                                                  __builtin_ctzll(t)) * h;
+        }
+    nn_apply_cols(acc, g_net.b1, cols, n, NULL, 0, h);
+    return;
 #endif
     memcpy(acc, g_net.b1, (size_t)h * sizeof(int16_t));
     for (int c = 0; c < 2; c++)
