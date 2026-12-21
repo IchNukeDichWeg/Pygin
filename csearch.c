@@ -1857,10 +1857,88 @@ static inline void lazy_probe_record(int nn, int cheap, int alpha, int beta)
 }
 #endif  /* CS_LAZY_PROBE */
 
-static __thread uint64_t g_nodes;   /* per-thread; helpers aggregate on exit */
+/* g_nodes: in SearchTLS */   /* per-thread; helpers aggregate on exit */
 #define CS_INF    30000
 #define CS_MAXPLY 64
 #define HIST_MAX  16384
+
+/* All per-thread search state in ONE __thread object. In a dlopen'd library
+ * every __thread object costs its own resolver call per function (macOS
+ * tlv_get_addr, ELF __tls_get_addr); 32 separate ones made negamax alone
+ * resolve 4 before its first branch. One struct = one call per function.
+ * (aarch64 Linux gains the same way; clang on x86-64 ELF already shares one
+ * __tls_get_addr call among a function's objects, so expect little there.)
+ * Scalars and per-ply slots first, big tables last. Zero-initialised per
+ * thread, as before. */
+#define CONT_N 768
+#define PH_BITS 9
+#define PH_SIZE (1 << PH_BITS)
+#define CORR_BITS  14
+#define CORR_SIZE  (1 << CORR_BITS)
+#define PV_MAX (CS_MAXPLY + 62)
+typedef struct {
+    uint64_t nodes;
+    int se_rdepth;
+    int ng_seen;
+    int node_pc;
+    int is_helper;
+    int seldepth;
+    int cf_seen;
+    int root_pv_len;
+    int no_null;
+    uint32_t killers[CS_MAXPLY + 8][2];
+    uint16_t ctx[CS_MAXPLY + 8];
+    int hs_red[CS_MAXPLY + 8];
+    int hs_eval[CS_MAXPLY + 8];
+    uint32_t excl[CS_MAXPLY + 8];
+    uint8_t pq[CS_MAXPLY + 8];
+    uint64_t thr[CS_MAXPLY + 8];
+    uint64_t path[CS_MAXPLY + 62];
+    uint8_t pv_len[PV_MAX];
+    int seval[CS_MAXPLY + 8];
+    uint32_t counter[4096];
+    int thist[2][4][4096];
+    int history[2][4096];
+    int16_t cont[CONT_N][CONT_N];
+    uint32_t root_pv[PV_MAX];
+    uint32_t pv[PV_MAX][PV_MAX];
+    int16_t capth[2][8][64][8];
+    int16_t phist[PH_SIZE][CONT_N];
+    int16_t corr[2][CORR_SIZE];
+    int16_t cf_pawn[2][CORR_SIZE];
+    int16_t cf_np[2][2][CORR_SIZE];
+} SearchTLS;
+static __thread SearchTLS g_tls;
+#define g_nodes (g_tls.nodes)
+#define g_se_rdepth (g_tls.se_rdepth)
+#define g_ng_seen (g_tls.ng_seen)
+#define g_node_pc (g_tls.node_pc)
+#define g_is_helper (g_tls.is_helper)
+#define g_seldepth (g_tls.seldepth)
+#define g_cf_seen (g_tls.cf_seen)
+#define g_root_pv_len (g_tls.root_pv_len)
+#define g_no_null (g_tls.no_null)
+#define g_killers (g_tls.killers)
+#define g_ctx (g_tls.ctx)
+#define g_hs_red (g_tls.hs_red)
+#define g_hs_eval (g_tls.hs_eval)
+#define g_excl (g_tls.excl)
+#define g_pq (g_tls.pq)
+#define g_thr (g_tls.thr)
+#define g_path (g_tls.path)
+#define g_pv_len (g_tls.pv_len)
+#define g_seval (g_tls.seval)
+#define g_counter (g_tls.counter)
+#define g_thist (g_tls.thist)
+#define g_history (g_tls.history)
+#define g_cont (g_tls.cont)
+#define g_root_pv (g_tls.root_pv)
+#define g_pv (g_tls.pv)
+#define g_capth (g_tls.capth)
+#define g_phist (g_tls.phist)
+#define g_corr (g_tls.corr)
+#define g_cf_pawn (g_tls.cf_pawn)
+#define g_cf_np (g_tls.cf_np)
 
 /* SEE (exchange evaluation) from eval_c.c -- demotes losing captures. */
 extern int see(uint64_t pawns, uint64_t knights, uint64_t bishops, uint64_t rooks,
@@ -1878,9 +1956,9 @@ extern int see_quiet(uint64_t pawns, uint64_t knights, uint64_t bishops,
  * __thread (Lazy SMP): each search thread keeps its OWN ordering state --
  * only the TT is shared between threads. Zero-initialised per new thread;
  * the main thread's copy is reset by cs_search_begin exactly as before. */
-static __thread int      g_history[2][4096];
-static __thread uint32_t g_killers[CS_MAXPLY + 8][2];  /* FB-26 headroom */
-static __thread uint32_t g_counter[4096];
+/* g_history: in SearchTLS */
+/* g_killers: in SearchTLS */  /* FB-26 headroom */
+/* g_counter: in SearchTLS */
 
 /* CONT_HIST: continuation history, re-added 2026-12-08 on the NNUE core.
  *
@@ -1918,9 +1996,8 @@ void set_cont_hist(int v) { g_cont_hist = v; }
  * ORD_BADCAP. 0 = v69 node-exact (the rows stay NULL). */
 static int g_cont_46 = 0;
 void set_cont_46(int v) { g_cont_46 = v ? 1 : 0; }
-#define CONT_N 768
-static __thread int16_t  g_cont[CONT_N][CONT_N];
-static __thread uint16_t g_ctx[CS_MAXPLY + 8];        /* pc+1, 0 = none */
+/* g_cont: in SearchTLS */
+/* g_ctx: in SearchTLS */        /* pc+1, 0 = none */
 
 /* coloured piece-to of move m played by `color` */
 static inline int cont_pc(int color, uint32_t m)
@@ -1952,9 +2029,7 @@ static inline void cont_update(int16_t* e, int bonus)
  * only computed when armed. */
 static int g_pawn_hist = 0;
 void set_pawn_hist(int v) { g_pawn_hist = v; }
-#define PH_BITS 9
-#define PH_SIZE (1 << PH_BITS)
-static __thread int16_t g_phist[PH_SIZE][CONT_N];
+/* g_phist: in SearchTLS */
 
 /* RFP_BLEND: 10.12.2026, PENDING screen vs v67 (engine survey 4.15).
  * Reverse futility returns (eval + beta) / 2 instead of the eval: the eval
@@ -2007,8 +2082,8 @@ void set_nmp_cut(int v) { g_nmp_cut = v ? 1 : 0; }
 static int g_hindsight = 0;
 static int g_hs_margin = 200;
 void set_hindsight(int v) { g_hindsight = v ? 1 : 0; }
-static __thread int g_hs_red[CS_MAXPLY + 8];
-static __thread int g_hs_eval[CS_MAXPLY + 8];
+/* g_hs_red: in SearchTLS */
+/* g_hs_eval: in SearchTLS */
 
 /* SINGULAR_EXT: 10.12.2026, PENDING screen vs v67 (engine survey 4.6).
  * Singular extensions as the modern package, not P-33's bare +1 (closed
@@ -2044,8 +2119,8 @@ void set_se_params(int mind, int margin)
     g_se_mind = (mind >= 4 && mind <= 16) ? mind : 7;
     g_se_margin = (margin >= 0 && margin <= 8) ? margin : 2;
 }
-static __thread uint32_t g_excl[CS_MAXPLY + 8];   /* 0 = no exclusion */
-static __thread int g_se_rdepth = 0;               /* root depth, this iter */
+/* g_excl: in SearchTLS */   /* 0 = no exclusion */
+/* g_se_rdepth: in SearchTLS */               /* root depth, this iter */
 /* SE_DOUBLE: 10.12.2026, PENDING screen, needs SINGULAR_EXT (survey 4.6).
  * A singular TT move whose alternatives fail far below sbeta gets +2 ply
  * (v < sbeta - g_se_dmargin) or +3 ply (v < sbeta - g_se_tmargin, quiet TT
@@ -2084,7 +2159,7 @@ static int g_lmrch_div = 256;
  * 0 = v67 node-exact. */
 static int g_prior_cm = 0;
 void set_prior_cm(int v) { g_prior_cm = v ? 1 : 0; }
-static __thread uint8_t g_pq[CS_MAXPLY + 8];
+/* g_pq: in SearchTLS */
 
 /* CAPT_HIST: capture history, 10.12.2026, PENDING screen vs v67 (survey 4.4,
  * the FI-05 idea, never built before). g_capth[colour][mover PT][to][victim
@@ -2104,7 +2179,7 @@ static __thread uint8_t g_pq[CS_MAXPLY + 8];
  * FI-12). 0 = v67 node-exact: no reads, no writes. */
 static int g_capt_hist = 0;
 void set_capt_hist(int v) { g_capt_hist = v ? 1 : 0; }
-static __thread int16_t g_capth[2][8][64][8];
+/* g_capth: in SearchTLS */
 
 static inline int16_t* capth_slot(int color, uint32_t m)
 {
@@ -2158,7 +2233,7 @@ void set_hist_keep(int v) { g_hist_keep = (v == 2) ? 2 : (v ? 1 : 0); }
  * it, so modes 0 and 1 stay node-exact. Without this a match worker carries
  * one game's tables into the next game (same opening, colours swapped). */
 static int g_ng_gen = 0;
-static __thread int g_ng_seen = 0;
+/* g_ng_seen: in SearchTLS */
 void cs_new_game(void) { __atomic_fetch_add(&g_ng_gen, 1, __ATOMIC_RELAXED); }
 static int hist_keep_now(void)
 {
@@ -2387,7 +2462,7 @@ typedef struct {
  * denominated in. Default stays OFF until that run reports. */
 static int g_tt_deadtag = 0;                  /* visible switch, default OFF */
 void set_tt_deadtag(int v) { g_tt_deadtag = v ? 1 : 0; }
-static __thread int g_node_pc = 0;            /* piece count at this node */
+/* g_node_pc: in SearchTLS */            /* piece count at this node */
 static int g_root_pc = 32;                    /* piece count at the root */
 void cs_set_root_pc(int n) { g_root_pc = n; }
 #define TT_PC(e) ((int)(((e).d2 >> 19) & 63))
@@ -2549,7 +2624,7 @@ static void tt_maybe_grow(void)
     g_tt_mask = (uint64_t)g_tt_size - 1;
 }
 
-static __thread int g_is_helper = 0;    /* set at helper-thread entry;
+/* g_is_helper: in SearchTLS */    /* set at helper-thread entry;
                                          * declared here because FI-96's
                                          * oracle build tests it inside
                                          * tt_store_raw below */
@@ -2755,8 +2830,8 @@ void cs_qsm_reset(void) { g_qsm_seen = g_qsm_flip = 0; }
  * 0 = v69 node-exact. */
 static int g_threat_hist = 0;
 void set_threat_hist(int v) { g_threat_hist = v ? 1 : 0; }
-static __thread int      g_thist[2][4][4096];
-static __thread uint64_t g_thr[CS_MAXPLY + 8];
+/* g_thist: in SearchTLS */
+/* g_thr: in SearchTLS */
 static inline uint64_t opp_threats(const Board* b)
 {
     int them = b->turn ^ 1;
@@ -3350,7 +3425,7 @@ void cs_stop(void) { ABORT_SET(1); }
 
 /* FI-13a: selective depth -- deepest ply touched since cs_search_begin
  * (main thread; extensions + qsearch included). For UCI `seldepth`. */
-static __thread int g_seldepth = 0;
+/* g_seldepth: in SearchTLS */
 int cs_seldepth(void) { return g_seldepth; }
 
 static uint64_t g_helper_nodes = 0;     /* Lazy-SMP helper node aggregate
@@ -3368,7 +3443,7 @@ static uint64_t g_helper_nodes = 0;     /* Lazy-SMP helper node aggregate
 /* Sized past the qsearch recursion guard (CS_MAXPLY + 60): the CB-01
  * correctness batch writes qsearch keys here too (gated on g_score_hyg;
  * without hygiene only negamax plies are written, as before). */
-static __thread uint64_t g_path[CS_MAXPLY + 62];
+/* g_path: in SearchTLS */
 /* FB-12 rider (thread g_hist through cs_search_root with an abi bump):
  * NOT DONE, and deliberately -- 2026-07-25. The game history is written ONLY
  * by cs_search_begin and read-only for the whole search, so helpers racing it
@@ -3794,13 +3869,11 @@ void set_razor(int margin, int depth)
  * incremental key is the obvious follow-up.
  *
  * 0 = off = node-exact. Armed: 1 (the divisor is CORR_GRAIN, not this). */
-#define CORR_BITS  14
-#define CORR_SIZE  (1 << CORR_BITS)
 #define CORR_GRAIN 32                      /* stored in cp * CORR_GRAIN */
 #define CORR_MAX   (512 * CORR_GRAIN)      /* clamp: +-512 cp */
 static int g_corr_hist = 0;
 static int g_corr_cap  = 64;   /* max cp the correction may move prune_eval */
-static __thread int16_t g_corr[2][CORR_SIZE];
+/* g_corr: in SearchTLS */
 void set_corr_hist(int v, int cap)
 {
     g_corr_hist = v ? 1 : 0;
@@ -3854,9 +3927,9 @@ static inline void corr_update(const Board* b, int diff, int depth)
  * construction. Locally: mean 28 cp, 0.1% at the cap. */
 static int g_corr_full = 0;
 static int g_cf_cap = 100;
-static __thread int16_t g_cf_pawn[2][CORR_SIZE];
-static __thread int16_t g_cf_np[2][2][CORR_SIZE];   /* [stm][owner] */
-static __thread int g_cf_seen = 0;                  /* new-game generation */
+/* g_cf_pawn: in SearchTLS */
+/* g_cf_np: in SearchTLS */   /* [stm][owner] */
+/* g_cf_seen: in SearchTLS */                  /* new-game generation */
 void set_corr_full(int v)
 {
     int m = (v == 2) ? 2 : (v ? 1 : 0);
@@ -4055,11 +4128,10 @@ static const int DELTA_VAL[7] = {0, 100, 360, 360, 520, 1150, 0};
  * A/B vs v36 (2026-07-10, 10k @ 50+0.20): +0.17 +/-6.8 -- a clean null, so
  * the exact PV is FREE; the driver defaults it ON (cengine.PV_EXACT).
  * set_pv_exact(0) restores v36's search. */
-#define PV_MAX (CS_MAXPLY + 62)
-static __thread uint32_t g_pv[PV_MAX][PV_MAX];
-static __thread uint8_t  g_pv_len[PV_MAX];
-static __thread uint32_t g_root_pv[PV_MAX];
-static __thread int      g_root_pv_len = 0;
+/* g_pv: in SearchTLS */
+/* g_pv_len: in SearchTLS */
+/* g_root_pv: in SearchTLS */
+/* g_root_pv_len: in SearchTLS */
 static int g_pv_exact = 0;
 void set_pv_exact(int v) { g_pv_exact = v ? 1 : 0; }
 
@@ -4118,7 +4190,7 @@ void set_single_reply(int v) { g_single_reply = v; }
 static int g_improving = 0;
 void set_improving(int v) { g_improving = v; }
 #define SEVAL_NONE INT32_MIN
-static __thread int g_seval[CS_MAXPLY + 8];            /* FB-26 headroom */
+/* g_seval: in SearchTLS */            /* FB-26 headroom */
 
 /* P-26: runtime-tunable selectivity constants. Defaults are the shipped v34
  * values (formerly #defines, verified node-exact after the conversion);
@@ -4315,7 +4387,7 @@ void set_qs_evict_max(int v) { g_qs_evict_max = v; }
  * root fail-high moves are adopted+promoted across aspiration calls.
  * 0 = v40 node-exact. */
 static int g_cb2 = 0;
-static __thread int g_no_null = 0;
+/* g_no_null: in SearchTLS */
 void set_cb2(int v) { g_cb2 = v; }
 
 /* NV-01 (LIVE CANDIDATE, eleventh 50+0.20 campaign): isolate CB-02(c).

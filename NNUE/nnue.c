@@ -84,7 +84,9 @@ typedef struct {
     int16_t v[2][NN_H_MAX];             /* [WHITE/BLACK perspective] */
     uint8_t mirror[2], bucket[2];       /* per-perspective view state */
 } NNAccum;
+#ifndef NN_LAZY_ACC
 static __thread NNAccum g_nn_acc[CS_MAXPLY + 62];   /* mirrors g_path sizing */
+#endif                                  /* else in g_nnt below */
 
 /* LAZY ACCUMULATOR. nn_push / nn_push_null only RECORD how slot ply+1 derives
  * from slot ply; the delta is applied when something actually reads the slot
@@ -113,8 +115,16 @@ static __thread NNAccum g_nn_acc[CS_MAXPLY + 62];   /* mirrors g_path sizing */
 #ifdef NN_LAZY_ACC
 #define NN_PEND_NULL 0xFFFFFFFFu        /* null move: slot copies its parent */
 typedef struct { const Board* parent; const Board* child; uint32_t m; } NNPend;
-static __thread NNPend  g_nn_pend[CS_MAXPLY + 62];
-static __thread uint8_t g_nn_ok[CS_MAXPLY + 62];    /* 1 = slot is computed */
+/* one __thread object = one resolver call per function (see SearchTLS);
+ * acc mirrors g_path's sizing, ok: 1 = slot is computed */
+static __thread struct {
+    uint8_t ok[CS_MAXPLY + 62];
+    NNPend  pend[CS_MAXPLY + 62];
+    NNAccum acc[CS_MAXPLY + 62];
+} g_nnt;
+#define g_nn_ok   (g_nnt.ok)
+#define g_nn_pend (g_nnt.pend)
+#define g_nn_acc  (g_nnt.acc)
 #endif
 
 /* verify mode (Phase-4 gate b): every nn_push re-derives the child slot by

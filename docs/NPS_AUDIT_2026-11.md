@@ -138,7 +138,7 @@ calls per bench.
 | 512-bit VNNI layer-1 kernel | **-5.7% ± 1.3%** | 512-bit ops cost more than they save at this size |
 | `-mprefer-vector-width=512` | **-6.6% ± 1.2%** | same |
 | Sparse-input layer 1 (skip zero chunks) | not built | 143,744 real inputs: 59.9% zero bytes, but only 12.0% of 4-byte chunks are all-zero; reordering neurons (greedy co-zero grouping, held-out) reaches 34.4%. With 16 outputs a skipped chunk saves 2 VNNI ops, while finding non-zero chunks costs about as much -- this needs a net trained for sparsity (nets trained for it reach ~80-90%), not a kernel |
-| Per-thread context pointer (no `__tls_get_addr`) | upper bound **+0.8% ± 1.2%** | measured by making every `__thread` a plain static (single-thread only): instr. -1.2%, time not significant -- the refactor can't pay |
+| Per-thread context pointer (no `__tls_get_addr`) | upper bound **+0.8% ± 1.2%** | measured by making every `__thread` a plain static (single-thread only): instr. -1.2%, time not significant -- the refactor can't pay. That was x86 Linux. On the arm64 Mac, where each object costs its own call, one struct for all of them gave -2.7 to -2.9% instructions on 21.12.2026 and is in csearch.c |
 | TT buckets | not built | at 192 MiB and 1.5M nodes/move only 2.25% of stores overwrite a live current-search entry (depth >= 4: 0.004%); even at 24 MiB it is 10.8% / 0.05%. The upside would be keeping old-generation entries (46.7% of stores), the FI-115 territory that already tested negative when extended |
 | Fixed-width (`h == 256`) NNUE loops | instr. -0.7% | |
 | Pawn-structure cache | instr. -0.8% | would also need invalidating on every eval-param sync |
