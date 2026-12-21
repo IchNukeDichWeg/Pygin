@@ -13,7 +13,9 @@
 # (same OS/arch as the build machine only -- PyInstaller does not
 # cross-compile; build on macOS for macOS, on Linux for Linux).
 #
-# Requires: pip3 install pyinstaller ; the .so files built (./setup.sh).
+# Requires: pip3 install pyinstaller ; clang and llvm-profdata ; the .so files
+# built (./setup.sh). The tree's csearch.so is only the node-count reference:
+# the bundled one is a PGO build made below.
 # Note: --onefile extracts to a temp dir per launch (~3-6s cold start,
 # GUIs launch the engine once so this is invisible in play). For instant
 # startup at the cost of a folder instead of a file, swap in --onedir.
@@ -25,6 +27,45 @@ for f in csearch.so eval_c.so movegen.so; do
     [ -f "$f" ] || { echo "missing $f -- run ./setup.sh first"; exit 1; }
 done
 D="$(pwd)"
+# The bundled csearch.so is built HERE, never taken from the tree: v67-v70
+# shipped a plain core because a later ./setup.sh had replaced the --pgo one.
+# TARGET is explicit so the binary runs on every CPU of its OS/arch: -mcpu=native
+# follows the build Mac, and newer clangs map it to a CPU with instructions
+# (CSSC) that M1-M4 do not have. Same target for eval_c.so and movegen.so.
+case "$(uname -s)-$(uname -m)" in
+    Darwin-arm64) TARGET="-mcpu=apple-m1" ;;
+    *-x86_64)     TARGET="-march=x86-64-v3" ;;      # AVX2, the net's kernel
+    *)            TARGET="" ;;
+esac
+CC="${CC:-cc}"
+"$CC" --version 2>&1 | grep -qi clang || { echo "!! the release build needs clang (PGO recipe below)"; exit 1; }
+PROFDATA="$(command -v llvm-profdata || echo "xcrun llvm-profdata")"
+REL="$D/build/release_so"; mkdir -p "$REL"; rm -f "$REL"/*.profraw "$REL"/pygin.profdata
+FL="-O3 $TARGET -shared -fPIC -I. -w"; SRC="csearch.c eval_c.c Constants.c -lm -lpthread"
+echo "-> release csearch.so: instrument, bench d13, rebuild ($TARGET) ..."
+"$CC" $FL -fprofile-instr-generate -o "$REL/gen.so" $SRC
+LLVM_PROFILE_FILE="$REL/p-%p.profraw" python3 -c "
+import cengine, cuci
+class E(cengine.Engine): CSEARCH_SO = 'build/release_so/gen.so'
+cuci.run_bench(E(), 13)"
+$PROFDATA merge -output="$REL/pygin.profdata" "$REL"/p-*.profraw
+for n in eval_c movegen; do "$CC" $FL -o "$REL/$n.so" $n.c Constants.c; done
+"$CC" $FL -fprofile-instr-use="$REL/pygin.profdata" -o "$REL/csearch.so" $SRC
+# PROOF it is still the same engine: node counts must match the tree's own build,
+# or nothing is bundled. (That it is optimised follows from the profile above: a
+# failed bench or merge ends the script.)
+python3 - <<'PY'
+import subprocess, sys
+def nodes(so):                       # one build per process, always
+    r = subprocess.run([sys.executable, "-c", f"""
+import cengine, cuci
+class E(cengine.Engine): CSEARCH_SO = {so!r}
+cuci.run_bench(E(), 11)"""], capture_output=True, text=True, check=True)
+    return next(l.split()[0] for l in reversed(r.stdout.splitlines()) if " nodes " in l)
+a, b = nodes("csearch.so"), nodes("build/release_so/csearch.so")
+print(f"   bench: tree {a}, release PGO build {b}")
+sys.exit(a != b)
+PY
 # --paths lib/: the 2026-07-24 reshuffle moved the shared support modules
 # into lib/ and cuci.py reaches them with a RUNTIME sys.path insert, which
 # PyInstaller's static analysis cannot follow. Without this the binary builds
@@ -42,9 +83,9 @@ echo "-> bundling the armed net: $NET"
 python3 -m PyInstaller --onefile --name pygin cuci.py \
     --paths "$D/lib" \
     --hidden-import time_manager \
-    --add-binary "$D/csearch.so:." \
-    --add-binary "$D/eval_c.so:." \
-    --add-binary "$D/movegen.so:." \
+    --add-binary "$REL/csearch.so:." \
+    --add-binary "$REL/eval_c.so:." \
+    --add-binary "$REL/movegen.so:." \
     --add-data   "$D/data/Perfect2023.bin:." \
     --add-data   "$D/$NET:NNUE/nets" \
     --hidden-import engine --hidden-import chess.polyglot \
