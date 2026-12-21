@@ -5034,6 +5034,17 @@ void set_qs_lazy_nnue(int on, int margin)
     g_qs_lazy_nnue = on ? 1 : 0;
     g_qs_lazy_margin = margin;
 }
+/* QS_LAZY_BOUND (21.12.2026, PENDING --nodes screen vs v70): what the lazy
+ * exit returns. The margin argues that the net is past the WINDOW, not past
+ * `cheap`: over 111,136 lazy exits the net lay beyond the returned value in
+ * 42% of the fail-lows and 12% of the fail-highs, and the parent stores that
+ * value as a TT bound for later visits at other windows. 1 = return the bound
+ * the margin supports, cheap - margin above beta and cheap + margin below
+ * alpha (then false in 8.8% and 0.8%). A fail-low node goes on to its
+ * captures, and delta pruning there reads the same value, so it prunes a
+ * little less. Bench 683,814 -> 677,167. 0 = v70 node-exact. */
+static int g_qs_lazy_bound = 0;
+void set_qs_lazy_bound(int v) { g_qs_lazy_bound = v ? 1 : 0; }
 static inline int qs_stand_eval(const Board* b, int ply, int alpha, int beta,
                                 int* lazy)
 {
@@ -5043,6 +5054,9 @@ static inline int qs_stand_eval(const Board* b, int ply, int alpha, int beta,
         if (cheap - g_qs_lazy_margin >= beta
                 || cheap + g_qs_lazy_margin <= alpha) {
             *lazy = 1;
+            if (g_qs_lazy_bound)
+                return cheap - g_qs_lazy_margin >= beta
+                       ? cheap - g_qs_lazy_margin : cheap + g_qs_lazy_margin;
             return cheap;
         }
     }
@@ -6986,7 +7000,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 79; }  /* 79 = set_fut_improving;
+int csearch_abi(void) { return 80; }  /* 80 = set_qs_lazy_bound;
+                                       * 79 = set_fut_improving;
                                        * 78 = cs_pv_walk; 77 = set_eval_swing_hist;
                                        * 76 = set_probcut_store;
                                        * 75 = set_multicut_score;
