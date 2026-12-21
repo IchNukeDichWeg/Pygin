@@ -324,8 +324,9 @@ def _search_multipv(engine, board, k, budget, max_depth, white_to_move,
     t0 = _t.perf_counter()
     deadline = (t0 + budget) if budget is not None else None
     top = fixed_depth if fixed_depth is not None else max_depth
-    sv = (engine.use_book, engine.on_depth, engine.on_final)
+    sv = (engine.use_book, engine.use_tb, engine.on_depth, engine.on_final)
     engine.use_book = False          # a book reply has no PV to show
+    engine.use_tb = False            # a table hit ignores the exclusions: one line
     engine.on_depth = engine.on_final = None   # we emit; no per-depth spam
     best_first, best_state, total_nodes = None, None, 0
     # `go nodes N` is ONE budget for the whole go: each sub-search used to get
@@ -424,7 +425,8 @@ def _search_multipv(engine, board, k, budget, max_depth, white_to_move,
                                   board=board))
     finally:
         lib.root_exclude_clear()     # NEVER leak exclusions into play
-        engine.use_book, engine.on_depth, engine.on_final = sv
+        (engine.use_book, engine.use_tb,
+         engine.on_depth, engine.on_final) = sv
         engine.node_limit = node_cap
         if best_state is not None:   # leave line 1 as the visible state
             (engine.last_score, engine.last_pv, engine.last_depth,
@@ -505,8 +507,9 @@ def _search_skill(engine, board, level, budget, max_depth, white_to_move,
     deadline = (t0 + budget) if budget is not None else None
     depth = max(1, min(1 + level // 2, max_depth))
     k = max(SKILL_CANDIDATES, getattr(engine, "multipv", 1))
-    sv = (engine.use_book, engine.on_depth, engine.on_final)
+    sv = (engine.use_book, engine.use_tb, engine.on_depth, engine.on_final)
     engine.use_book = False        # a book move bypasses the whole scheme
+    engine.use_tb = False          # so does a tablebase move
     engine.on_depth = engine.on_final = None
     lines, excl, states, total = [], [], {}, 0
     node_cap = engine.node_limit     # one `go nodes N` budget, not N per line
@@ -559,7 +562,8 @@ def _search_skill(engine, board, level, budget, max_depth, white_to_move,
             excl.append(mv)
     finally:
         lib.root_exclude_clear()   # NEVER leak exclusions into play
-        engine.use_book, engine.on_depth, engine.on_final = sv
+        (engine.use_book, engine.use_tb,
+         engine.on_depth, engine.on_final) = sv
         engine.node_limit = node_cap
     if not lines:
         return None
@@ -1247,7 +1251,11 @@ def main():
                     # the auto-discovered bundled book (Perfect2023.bin ...).
                     engine.book_path = None if value in ("", "<empty>") else value
                 elif name == "usetb":
-                    engine.use_tb = value.lower() == "true"   # local <=5, else Lichess
+                    if searching():     # MultiPV/Skill restore it at the end
+                        pending_opts["use_tb"] = value.lower() == "true"
+                    else:
+                        engine.use_tb = value.lower() == "true"   # local <=5,
+                                                              # else Lichess
                 elif name == "skilllevel":
                     try:
                         lv = max(0, min(SKILL_MAX, int(value)))

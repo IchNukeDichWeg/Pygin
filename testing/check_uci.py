@@ -103,6 +103,34 @@ def dialog():
           and not any(" cp 9000 " in l for l in go.out), (len(calls), best(), go.out[-2:]))
     check("MultiPV 4: every depth lists its lines best first", len(blocks) == 27 and off == 0, f"{off} of {len(blocks)} out of order")
     yield "setoption name MultiPV value 1"
+    # 4b. a tablebase hit must not answer for MultiPV or a skill level
+    seen, real_tb = [], eng[0]._py._tb_probe_local
+    eng[0]._py._tb_probe_local = lambda b: (seen.append(1), (2, next(iter(b.legal_moves))))[1]
+    eng[0]._py.TB_LOCAL_MAX_PIECES = 5
+    yield "setoption name UseTB value true"
+    yield "position fen 8/8/8/4k3/8/8/4K2R/8 w - - 0 1"
+    yield from go("go depth 6")
+    check("UseTB: a plain go asks the table", len(seen) == 1 and best() is not None, len(seen))
+    seen.clear(); yield "setoption name MultiPV value 3"
+    yield from go("go depth 6")
+    fm = {m[2] for m in (re.search(r" multipv (\d) .* pv (\S+)", l) for l in go.out) if m}
+    check("UseTB: MultiPV 3 still searches three moves", not seen and len(fm) >= 3, (len(seen), fm))
+    yield "go infinite"                          # an option sent during the search survives it
+    yield "setoption name UseTB value false"
+    yield from go("stop")
+    for _ in range(100):
+        if eng[0].use_tb is False: break
+        time.sleep(0.01); yield "isready"
+    check("UseTB off, sent during a MultiPV search: stays off", eng[0].use_tb is False)
+    yield "setoption name UseTB value true"
+    yield "setoption name MultiPV value 1"
+    yield "setoption name Skill Level value 0"
+    yield from go("go depth 6")
+    check("UseTB: Skill Level 0 does not play the table's move", not seen, len(seen))
+    yield "setoption name Skill Level value 40"
+    check("UseTB is still on after both", eng[0].use_tb is True)
+    yield "setoption name UseTB value false"
+    eng[0]._py._tb_probe_local, eng[0]._py.TB_LOCAL_MAX_PIECES = real_tb, None
     # 5. go nodes: honoured, and not leaked into the next go
     yield "position startpos"
     yield from go("go nodes 20000")
