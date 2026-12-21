@@ -27,6 +27,7 @@ import glob
 import importlib.util
 import os
 import random
+import re
 import subprocess
 import sys
 import threading
@@ -1585,6 +1586,21 @@ for _attr in ("RFP_BLEND", "FH_BLEND", "NMP_CUT", "HINDSIGHT",
           _tg_off is not None and _tg_on is not None and _tg_on != _tg_off,
           f"flipped {_tg_on:,} vs default {_tg_off:,} nodes"
           if _tg_on is not None and _tg_off is not None else "run failed")
+
+# The one-config-per-process guard is a hand-kept tuple. LAZY_NNUE and four
+# others were pushed to the C side and missing from it, so a second Engine
+# changed the first one's search without an error (21.12.2026). Every
+# UPPERCASE attribute read after the guard must be in the tuple, or here.
+_src = open("cengine.py", encoding="utf-8").read()
+_i = _src.index("        fp = (self.")
+_j = _src.index("        _SYNCED_FINGERPRINT = fp\n")
+_k = _src.index("\n    def ", _j)
+_names = lambda t: set(re.findall(r"self\.([A-Z][A-Z0-9_]+)\b", re.sub(r"#.*", "", t)))
+_free = {"SMP_WORKERS",        # pushed again by every search
+         "TB_DIFFICULT_CP"}    # Python side, one per instance
+_gap = _names(_src[_j:_k]) - _names(_src[_i:_j]) - _free
+check("config guard: every setting pushed after it is in its tuple",
+      not _gap, "missing: " + ", ".join(sorted(_gap)))
 
 # CORR_FULL = 2 (the damped update) must be its own tree: neither the
 # default nor mode 1. A mode switch that fell through to mode 1 passes the
