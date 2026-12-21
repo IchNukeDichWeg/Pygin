@@ -5,13 +5,15 @@
     python3 NNUE/verify_c.py increment [--pushes 1000000]   [--net PATH]
     python3 NNUE/verify_c.py nps       [--net PATH] [--seconds 4]
     python3 NNUE/verify_c.py threatcost [--calls 200000]
+    python3 NNUE/verify_c.py zeropairs [--depth 9] [--net PATH]
 
   forward    gate (a): C forward pass (nnue_eval_oracle, full refresh) vs
              the numpy quantized reference (nnue_ref.QuantNet.forward) on
              random-game positions -- EXACT match required, 0 tolerance.
              Also cross-checks nnue_features_oracle vs extract_features.
              Without --net, a seeded random net is written first (the gate
-             tests arithmetic, not learning); --hidden sets its width.
+             tests arithmetic, not learning); --hidden sets its width and
+             --pairs gives it the N8 pawn-pair rows (feature set 2).
   increment  gate (b): run real searches with set_nnue_verify(1) -- every
              nn_push re-derives the child slot by full refresh and
              compares (values + mirror/bucket metadata). Covers ordinary
@@ -21,6 +23,13 @@
              subprocess per config, per the one-process-one-config rule).
   threatcost the measured cost of the T16 recompute (nnue_threats), the
              number the Phase-1 spec promises to document.
+  zeropairs  N8 oracle: the net (default: the shipped one) re-saved as
+             feature set 2 with every pawn-pair row ZERO must search the
+             bench positions to the same node count as the original. The
+             pair refresh and pawn-move delta paths all run; a wrong PIECE
+             column in them changes the tree. A wrong pair row adds zero
+             here, so pair indexing is the forward + increment gates' job.
+             Exit 42 (skip) when the net already has pair rows.
 """
 
 import argparse
@@ -39,9 +48,10 @@ sys.path.insert(0, REPO_DIR)
 
 import chess
 
-from config import IN_DIM, HIDDEN, THREAT_DIM, D2, D3, NETS_DIR
+from config import IN_DIM, HIDDEN, THREAT_DIM, D2, D3, NETS_DIR, PAIR_DIM
 from data_format import RECORD_DTYPE
-from nnue_ref import QuantNet, extract_features, PAD_IDX
+from nnue_ref import QuantNet, extract_features, extract_pairs, PAD_IDX, \
+    PAIR_PAD
 
 B64 = ctypes.c_uint64
 BARGS = [B64] * 8 + [ctypes.c_int] * 2 + [B64]
@@ -67,14 +77,14 @@ def load_lib():
     return lib
 
 
-def random_net(path, seed=1234, hidden=HIDDEN):
+def random_net(path, seed=1234, hidden=HIDDEN, pairs=False):
     rng = np.random.default_rng(seed)
     # Written to a private temp file and renamed into place: the default
     # paths are shared, and a concurrent run (selftest in a parallel
     # worktree) loading a half-rewritten file failed 6 of 576 loads.
     tmp = f"{path}.{os.getpid()}.tmp"
     QuantNet.from_float(
-        rng.normal(0, 0.05, (IN_DIM, hidden)),
+        rng.normal(0, 0.05, (IN_DIM + (PAIR_DIM if pairs else 0), hidden)),
         rng.normal(0, 0.2, hidden),
         rng.normal(0, 0.3, (D2, 2 * hidden + THREAT_DIM)),
         rng.normal(0, 0.2, D2),
@@ -90,15 +100,17 @@ def default_net(args):
     # A non-default width goes to the temp dir, not NNUE/nets: .gitignore
     # un-ignores every *.nnue there (the live nets ride in git), so a 6 MB
     # random net would sit in `git status` as an untracked file.
-    if args.hidden == HIDDEN:
+    if args.hidden == HIDDEN and not args.pairs:
         os.makedirs(NETS_DIR, exist_ok=True)
         p = os.path.join(NETS_DIR, "verify_random.nnue")
     else:
         import tempfile
         p = os.path.join(tempfile.gettempdir(),
-                         f"pygin_verify_random_h{args.hidden}.nnue")
-    random_net(p, hidden=args.hidden)
-    print(f"(using seeded random net {p}, H={args.hidden})")
+                         f"pygin_verify_random_h{args.hidden}"
+                         f"{'_pairs' if args.pairs else ''}.nnue")
+    random_net(p, hidden=args.hidden, pairs=args.pairs)
+    print(f"(using seeded random net {p}, H={args.hidden}"
+          f"{', pawn pairs' if args.pairs else ''})")
     return p
 
 
@@ -144,13 +156,17 @@ def cmd_forward(args):
     print(f"comparing C forward vs numpy reference on {len(boards)} "
           "random-game positions ...")
     tbuf = (ctypes.c_uint8 * 16)()
-    fbuf = (ctypes.c_int * 40)()
+    fbuf = (ctypes.c_int * 160)()      # 32 pieces + up to 96 pawn pairs
     mism = feat_mism = 0
     for k, b in enumerate(boards):
         r = to_record(b)
         idx_w, idx_b = extract_features(r)
         iw = [x for x in idx_w[0] if x != PAD_IDX]
         ib = [x for x in idx_b[0] if x != PAD_IDX]
+        if q.pairs:
+            pw, pb = extract_pairs(r)
+            iw += [IN_DIM + int(x) for x in pw[0] if x != PAIR_PAD]
+            ib += [IN_DIM + int(x) for x in pb[0] if x != PAIR_PAD]
         if k < 2000:      # feature-index parity subset (diagnostic depth)
             for persp, py in ((1, iw), (0, ib)):
                 n = lib.nnue_features_oracle(*bargs(b), persp, fbuf)
@@ -266,21 +282,77 @@ def cmd_threatcost(args):
           "cost is lower)")
 
 
+def cmd_zeropairs(args):
+    import tempfile
+    if args.net:
+        net = os.path.abspath(args.net)
+    else:
+        import cengine
+        net = cengine.Engine.NNUE_FILE
+        if not os.path.isabs(net):
+            net = os.path.join(REPO_DIR, net)
+    q = QuantNet.load(net)
+    if q.pairs:
+        print("zeropairs: the net already has pair rows -- skipped")
+        sys.exit(42)
+    z = QuantNet(np.vstack([q.w1, np.zeros((PAIR_DIM, q.w1.shape[1]),
+                                           dtype=np.int16)]),
+                 q.b1, q.w2, q.b2, q.w3, q.b3, q.w4, q.b4)
+    zp = os.path.join(tempfile.gettempdir(),
+                      f"pygin_zeropairs_{os.getpid()}.nnue")
+    z.save(zp)
+    code = r"""
+import sys, chess
+sys.path.insert(0, {repo!r})
+import cengine, cuci
+cengine.Engine.USE_NNUE = True
+cengine.Engine.NNUE_FILE = {net!r}
+e = cengine.Engine()
+e.use_book = e.use_tb = False
+e.smp_workers = 1
+tot = 0
+for fen in cuci.BENCH_FENS:
+    e._lib.cs_tt_reset()
+    e.get_best_move(chess.Board(fen), {depth})
+    tot += e.nodes_searched
+print(tot)
+"""
+    try:
+        nodes = []
+        for path in (net, zp):            # fresh process per net
+            r = subprocess.run([sys.executable, "-c",
+                                code.format(repo=REPO_DIR, net=path,
+                                            depth=args.depth)],
+                               cwd=REPO_DIR, capture_output=True, text=True,
+                               check=True)
+            nodes.append(int(r.stdout.split()[-1]))
+    finally:
+        os.remove(zp)
+    print(f"zeropairs gate: {os.path.basename(net)} {nodes[0]:,} nodes, "
+          f"zero-pair copy {nodes[1]:,} nodes at depth {args.depth}")
+    sys.exit(0 if nodes[0] == nodes[1] else 1)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("gate", choices=["forward", "increment", "nps",
-                                     "threatcost"])
+                                     "threatcost", "zeropairs"])
     ap.add_argument("--positions", type=int, default=100_000)
     ap.add_argument("--pushes", type=int, default=1_000_000)
     ap.add_argument("--seconds", type=float, default=4.0)
     ap.add_argument("--calls", type=int, default=200_000)
+    ap.add_argument("--depth", type=int, default=9,
+                    help="zeropairs search depth (default %(default)s)")
     ap.add_argument("--net")
     ap.add_argument("--hidden", type=int, default=HIDDEN,
                     help="accumulator width of the seeded random net when no "
                          "--net is given (default %(default)s)")
+    ap.add_argument("--pairs", action="store_true",
+                    help="give the seeded random net the N8 pawn-pair rows")
     args = ap.parse_args()
     {"forward": cmd_forward, "increment": cmd_increment,
-     "nps": cmd_nps, "threatcost": cmd_threatcost}[args.gate](args)
+     "nps": cmd_nps, "threatcost": cmd_threatcost,
+     "zeropairs": cmd_zeropairs}[args.gate](args)
 
 
 if __name__ == "__main__":

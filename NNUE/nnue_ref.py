@@ -2,7 +2,8 @@
 
   * KA8T feature extraction from .pygdata record rows (must match
     nnue.c's nn_osq/nn_plane/nn_view/QK_MAP exactly -- the Phase-4 gate
-    proves it empirically on random positions);
+    proves it empirically on random positions), and the N8 pawn-pair
+    features of feature set 2 (extract_pairs, nnue.c's nn_pairs_cols);
   * .nnue format v1 reader/writer (CRC32, header cross-checks);
   * the QUANTIZED reference forward pass: pure int32 numpy with the frozen
     integer semantics (clamp-then-shift activations, trunc-division
@@ -21,9 +22,30 @@ from config import (FEATURE_SET, IN_DIM, HIDDEN, HIDDEN_MAX, THREAT_DIM,
                     KING_BUCKETS,
                     D2, D3, QA, QB, OUT_CP, ACT_MAX, QK_MAP,
                     NNUE_MAGIC, NNUE_VERSION,
-                    FT_WEIGHT_CLIP, FT_BIAS_CLIP, TAIL_WEIGHT_CLIP)
+                    FT_WEIGHT_CLIP, FT_BIAS_CLIP, TAIL_WEIGHT_CLIP,
+                    FEATURE_SET_PAIRS, PAIR_DIM, PAIR_MAX, PAIR_WEIGHT_CLIP)
 
 PAD_IDX = IN_DIM                     # Embedding padding row (trainer side)
+PAIR_PAD = PAIR_DIM                  # pair Embedding padding row
+
+
+def _pair_table():
+    """Compact pair rows, the order nnue.c's nn_pairs_init uses: (hi, lo)
+    triangular over the 96 pawn ids, kept when |file(hi) - file(lo)| <= 1.
+    Returns (row [96, 96] int, -1 = no feature; ids_a, ids_b per row)."""
+    row = np.full((96, 96), -1, dtype=np.int64)
+    a, b = [], []
+    for hi in range(96):
+        for lo in range(hi):
+            if abs((hi & 7) - (lo & 7)) <= 1:
+                row[hi, lo] = row[lo, hi] = len(a)
+                a.append(hi)
+                b.append(lo)
+    assert len(a) == PAIR_DIM
+    return row, np.asarray(a), np.asarray(b)
+
+
+PAIR_ROW, _PAIR_A, _PAIR_B = _pair_table()
 
 _QK = np.asarray(QK_MAP, dtype=np.int64)          # [rank][file//2]
 _PT_BBS = ("pawns", "knights", "bishops", "rooks", "queens", "kings")
@@ -36,24 +58,16 @@ def _bits(bb):
                          axis=1, bitorder="little").astype(bool)
 
 
-def extract_features(recs):
-    """Record rows -> (idx_w, idx_b) int64 [B, 32], padded with PAD_IDX.
-
-    idx_w = active KA8T features of the WHITE perspective, idx_b BLACK.
-    Mirrors nnue.c exactly: orientation sq^56 for Black, horizontal mirror
-    ^7 when the oriented own-king file >= e, QK_MAP bucket, planes 0..5 own
-    P..K / 6..11 opponent P..K. plain-768 config: no mirror, bucket 0.
-    """
-    recs = np.atleast_1d(recs)
+def _views(recs):
+    """Per-record view state of both perspectives, the nnue.c nn_view math:
+    occupancy per colour, king-bucket row base, and the square xor (rank
+    flip for Black, ^7 file mirror when the oriented own king is on e-h)."""
     B = len(recs)
     union = np.zeros(B, dtype=np.uint64)
     for f in _PT_BBS:
         union |= recs[f]
     occ = {1: recs["occ_w"].astype(np.uint64),
            0: (union & ~recs["occ_w"]).astype(np.uint64)}
-
-    # King bucket, mirror and orientation per perspective first; the piece
-    # scan then writes both perspectives' features directly.
     base, xor_row = {}, {}
     for persp in (1, 0):                                   # WHITE=1, BLACK=0
         kb = _bits(recs["kings"] & occ[persp])
@@ -69,6 +83,22 @@ def extract_features(recs):
             bucket = np.zeros(B, dtype=np.int64)
         base[persp] = bucket * 768
         xor_row[persp] = (0 if persp == 1 else 56) ^ np.where(mirror, 7, 0)
+    return occ, base, xor_row
+
+
+def extract_features(recs):
+    """Record rows -> (idx_w, idx_b) int64 [B, 32], padded with PAD_IDX.
+
+    idx_w = active KA8T features of the WHITE perspective, idx_b BLACK.
+    Mirrors nnue.c exactly: orientation sq^56 for Black, horizontal mirror
+    ^7 when the oriented own-king file >= e, QK_MAP bucket, planes 0..5 own
+    P..K / 6..11 opponent P..K. plain-768 config: no mirror, bucket 0.
+    """
+    recs = np.atleast_1d(recs)
+    B = len(recs)
+    # King bucket, mirror and orientation per perspective first; the piece
+    # scan then writes both perspectives' features directly.
+    occ, base, xor_row = _views(recs)
 
     # Pop the lowest set bit of every still-nonzero row per piece class:
     # no [B, 64] unpack or nonzero scan, no argsort. Slots fill class-major
@@ -103,6 +133,55 @@ def extract_features(recs):
     return out[1], out[0]
 
 
+PAIR_SUB = 100_000          # rows per dense [rows, 1536] pass: three bool
+                            # temporaries of ~150 MB each, x8 prepare threads
+
+
+def extract_pairs(recs, dtype=np.int16):
+    """Record rows -> (pair_w, pair_b) [B, W] compact pair rows (0..1535),
+    padded with PAIR_PAD; W = the most pairs any row of either perspective
+    holds (>= 1), the same for both arrays.
+
+    nnue.c's nn_pairs_cols in numpy: pawn id = (colour != persp) * 48 +
+    oriented square - 8, one row per id pair on the same or adjacent files
+    (PAIR_ROW). Row order within a record is ascending pair row; nnue.c sums
+    in another order, which is exact for integer weights. Add IN_DIM to get
+    the global w1 row QuantNet.forward and nnue_features_oracle use.
+    """
+    recs = np.atleast_1d(recs)
+    B = len(recs)
+    if B == 0:      # an all-val chunk under --chunk (gen200m hit one)
+        return (np.full((0, 1), PAIR_PAD, dtype=dtype),
+                np.full((0, 1), PAIR_PAD, dtype=dtype))
+    occ, _, xor_row = _views(recs)
+    pawns = {c: _bits(recs["pawns"] & occ[c]) for c in (1, 0)}
+    sq = np.arange(64)
+    res, width = {}, 1
+    for persp in (1, 0):
+        parts = []
+        for lo in range(0, B, PAIR_SUB):
+            hi = min(B, lo + PAIR_SUB)
+            perm = sq[None, :] ^ xor_row[persp][lo:hi, None]   # self-inverse
+            own = np.take_along_axis(pawns[persp][lo:hi], perm, axis=1)
+            opp = np.take_along_axis(pawns[1 - persp][lo:hi], perm, axis=1)
+            ids = np.concatenate([own[:, 8:56], opp[:, 8:56]], axis=1)
+            act = ids[:, _PAIR_A] & ids[:, _PAIR_B]            # [n, 1536]
+            r, c = np.nonzero(act)                             # row-major
+            cnt = np.bincount(r, minlength=hi - lo)
+            start = np.concatenate([[0], np.cumsum(cnt)[:-1]])
+            pos = np.arange(len(r)) - start[r]
+            w = max(1, int(cnt.max()) if len(cnt) else 1)
+            out = np.full((hi - lo, w), PAIR_PAD, dtype=dtype)
+            out[r, pos] = c
+            parts.append(out)
+            width = max(width, w)
+        res[persp] = parts
+    # both perspectives at one width, so callers can np.where between them
+    return tuple(np.concatenate(
+        [np.pad(o, ((0, 0), (0, width - o.shape[1])),
+                constant_values=PAIR_PAD) for o in res[p]]) for p in (1, 0))
+
+
 # --------------------------- .nnue I/O ------------------------------------
 _HDR = struct.Struct("<8s12IQ")
 assert _HDR.size == 64
@@ -113,6 +192,10 @@ class QuantNet:
 
     def __init__(self, w1, b1, w2, b2, w3, b3, w4, b4):
         self.w1 = np.asarray(w1, dtype=np.int16)     # [IN][H]
+        # feature set 2 (N8): IN_DIM piece rows, then PAIR_DIM pair rows
+        if len(self.w1) not in (IN_DIM, IN_DIM + PAIR_DIM):
+            raise ValueError(f"w1 has {len(self.w1)} rows")
+        self.pairs = len(self.w1) == IN_DIM + PAIR_DIM
         self.b1 = np.asarray(b1, dtype=np.int16)     # [H]
         self.w2 = np.asarray(w2, dtype=np.int8)      # [D2][2H+T]
         self.b2 = np.asarray(b2, dtype=np.int32)
@@ -124,9 +207,15 @@ class QuantNet:
     @classmethod
     def from_float(cls, w1, b1, w2, b2, w3, b3, w4, b4):
         """Float tensors (trainer layout) -> quantized (with the frozen
-        clips applied, so export == what training simulated)."""
+        clips applied, so export == what training simulated). w1 may carry
+        PAIR_DIM pair rows after the IN_DIM piece rows (feature set 2)."""
+        w1 = np.array(w1)    # copy, KEEP the dtype: float32 * QA rounds
+                             # differently from float64 at .5 ties, and a
+                             # float64 export of v15 moved w1 bytes
+        w1[:IN_DIM] = np.clip(w1[:IN_DIM], -FT_WEIGHT_CLIP, FT_WEIGHT_CLIP)
+        w1[IN_DIM:] = np.clip(w1[IN_DIM:], -PAIR_WEIGHT_CLIP, PAIR_WEIGHT_CLIP)
         q = cls(
-            np.round(np.clip(w1, -FT_WEIGHT_CLIP, FT_WEIGHT_CLIP) * QA),
+            np.round(w1 * QA),
             np.round(np.clip(b1, -FT_BIAS_CLIP, FT_BIAS_CLIP) * QA),
             np.round(np.clip(w2, -TAIL_WEIGHT_CLIP, TAIL_WEIGHT_CLIP) * QB),
             np.round(np.asarray(b2) * QA * QB),
@@ -135,9 +224,12 @@ class QuantNet:
             np.round(np.clip(w4, -TAIL_WEIGHT_CLIP, TAIL_WEIGHT_CLIP) * QB),
             round(float(b4) * QA * QB),
         )
-        maxw = int(np.abs(q.w1.astype(np.int32)).max())
+        a = np.abs(q.w1.astype(np.int32))
+        maxw = int(a[:IN_DIM].max())
+        maxp = int(a[IN_DIM:].max()) if q.pairs else 0
         maxb = int(np.abs(q.b1.astype(np.int32)).max())
-        assert 33 * maxw + maxb <= 32767, "FT int16 overflow bound violated"
+        assert 33 * maxw + PAIR_MAX * maxp + maxb <= 32767, \
+            "FT int16 overflow bound violated"
         return q
 
     def save(self, path):
@@ -148,7 +240,9 @@ class QuantNet:
             self.w4.astype("i1").tobytes(),
             np.int32(self.b4).astype("<i4").tobytes(),
         ])
-        hdr = _HDR.pack(NNUE_MAGIC, NNUE_VERSION, FEATURE_SET, IN_DIM,
+        hdr = _HDR.pack(NNUE_MAGIC, NNUE_VERSION,
+                        FEATURE_SET_PAIRS if self.pairs else FEATURE_SET,
+                        len(self.w1),
                         self.w1.shape[1], THREAT_DIM, KING_BUCKETS,
                         self.w2.shape[0], self.w3.shape[0],   # actual, not config
                         QA, QB, OUT_CP, zlib.crc32(payload), len(payload))
@@ -171,9 +265,10 @@ class QuantNet:
         # Everything that genuinely must match still does. The accumulator
         # width h is read from the file the same way (the wide-net
         # experiment), bounded by what nnue.c's NN_H_MAX accepts.
-        if (fs, ind, td, kb, qa, qb, ocp) != \
-           (FEATURE_SET, IN_DIM, THREAT_DIM, KING_BUCKETS,
-                QA, QB, OUT_CP):
+        if (fs, ind) not in ((FEATURE_SET, IN_DIM),
+                             (FEATURE_SET_PAIRS, IN_DIM + PAIR_DIM)) or \
+           (td, kb, qa, qb, ocp) != (THREAT_DIM, KING_BUCKETS,
+                                     QA, QB, OUT_CP):
             raise ValueError("arch mismatch vs config.py")
         if not 8 <= h <= HIDDEN_MAX:
             raise ValueError(f"accumulator width out of range: h={h}")
@@ -202,7 +297,8 @@ class QuantNet:
     def forward(self, idx_w, idx_b, threat, stm):
         """EXACT integer forward, one position.
 
-        idx_w/idx_b: active features per perspective (ints, no padding);
+        idx_w/idx_b: active features per perspective (ints, no padding;
+        for a pairs net, the pair rows as IN_DIM + compact row);
         threat: 16 uint8 (White vec then Black vec, dataset layout);
         stm: 1 = White to move. Returns stm-POV cp (int) -- must equal
         nnue.c's nn_forward / nnue_eval_oracle bit for bit.

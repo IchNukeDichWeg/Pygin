@@ -61,7 +61,11 @@ static int g_use_nnue = 0;              /* master toggle; 0 = v50 byte-exact */
 
 typedef struct {
     int loaded;
-    int feature_set;                    /* 1 = KA8T, 0 = plain768 */
+    int feature_set;                    /* 1 = KA8T, 0 = plain768,
+                                         * 2 = KA8T + pawn pairs (N8) */
+    int has_pairs;                      /* feature_set 2: pair rows follow
+                                         * the kb*768 piece rows in w1 */
+    int pair_base;                      /* row of pair 0 (= kb * 768) */
     int in_dim, h, tdim, kb, d2, d3;
     int in2, in2p;                      /* tail input dim, padded to 16 */
     int16_t* w1;                        /* [in_dim][h], row per feature */
@@ -184,6 +188,214 @@ static inline void nn_view(const Board* b, int persp, int* mirror, int* bucket)
     *bucket = NN_QK_MAP[ksq >> 3][(ksq & 7) >> 1];
 }
 
+/* ------------- N8 pawn-pair inputs (feature set 2, 21.12.2026) ----------- */
+/* Engine survey N8 (Alexandria, Integral, pawnocchio, Hobbes): one extra
+ * feature per PAIR of pawns that stand on the same or adjacent files, so
+ * the first layer sees pawn structure (chains, doubled, isolated, levers)
+ * directly instead of building it from single pawns. Not king-bucketed, but
+ * in the same oriented+mirrored frame as the piece features.
+ *   pawn id  = (colour != persp) * 48 + osq - 8        (0..95; ranks 2-7)
+ *   file(id) = id & 7                                   (48 is a multiple of 8)
+ * Every unordered id pair with |file difference| <= 1 gets one compact row:
+ * 8 files x C(12,2) same-file + 7 x 12 x 12 adjacent = 1,536 rows, taken in
+ * (hi, lo) triangular order. nnue_ref.py builds the identical table.
+ * At most 96 pairs are active at once (16 pawns over three adjacent files,
+ * 6/6/4), so the loader's overflow bound becomes
+ * 33*max|piece w| + 96*max|pair w| + max|b1| <= 32767; the trainer clips
+ * pair weights to 1.9 (int 241) to keep it: 33*254 + 96*241 + 508 = 32,026.
+ * OPT-IN like NN_LAZY_ACC: only the live csearch.c defines NN_PAIRS, so the
+ * Old Engine snapshots compile none of it and reject a feature-set-2 net. */
+#define NN_PAIR_DIM 1536
+#define NN_PAIR_MAX 96
+/* ranks 2-7: a pawn on rank 1 or 8 (illegal boards, e.g. through the oracle)
+ * has no pawn id; dropped, as nnue_ref.py drops it, instead of indexing past
+ * the table. More than 16 pawns stays undefined, like 33+ pieces. */
+#define NN_PAWN_RANKS 0x00FFFFFFFFFFFF00ULL
+#ifdef NN_PAIRS
+static uint16_t g_nn_pair_row[96][96];  /* compact row, 0xFFFF = no feature */
+static uint64_t g_nn_adj_files[64];     /* ranks 2-7 of the file +-1 */
+
+static void nn_pairs_init(void)
+{
+    static int done = 0;
+    if (done) return;
+    int k = 0;
+    memset(g_nn_pair_row, 0xFF, sizeof g_nn_pair_row);
+    for (int hi = 0; hi < 96; hi++)
+        for (int lo = 0; lo < hi; lo++) {
+            int d = (hi & 7) - (lo & 7);
+            if (d >= -1 && d <= 1) {
+                g_nn_pair_row[hi][lo] = g_nn_pair_row[lo][hi] = (uint16_t)k;
+                k++;
+            }
+        }
+    for (int sq = 0; sq < 64; sq++) {
+        uint64_t m = 0;
+        for (int f = (sq & 7) - 1; f <= (sq & 7) + 1; f++)
+            if (f >= 0 && f < 8) m |= 0x0101010101010101ULL << f;
+        g_nn_adj_files[sq] = m & NN_PAWN_RANKS;
+    }
+    done = (k == NN_PAIR_DIM);
+}
+
+static inline int nn_pid(int persp, int mirror, int color, int sq)
+{
+    return (color != persp ? 48 : 0) + nn_osq(persp, mirror, sq) - 8;
+}
+
+static inline const int16_t* nn_pair_col(int a, int b)
+{
+    return g_net.w1 + (size_t)(g_net.pair_base + g_nn_pair_row[a][b])
+                      * (size_t)g_net.h;
+}
+
+/* Fused update: d = s + sum(add) - sum(sub) in ONE pass, NN_TILE lanes at a
+ * time held in registers. A pawn move changes ~10-30 pair rows per
+ * perspective. Price of a pairs net, measured as v15 saved with zero pair
+ * rows against v15 (nps13 d13, node-identical, Mac):
+ *   one read-modify-write pass per pair            -18.7%
+ *   fused, tile 64 (this code, out of line)         -10.6% to -11.1%
+ *   tile 32 -13.0%, tile 128 -10.9%, width 256 fully unrolled -17.3%
+ * Almost all of it is the pawn-move delta (without the pair columns on pawn
+ * moves: +1.4%; without pairs in the refresh: -6.5%). Integer sums in any
+ * order are exact (wrap-free by the loader's overflow bound). */
+#define NN_COLS_MAX 160         /* 32 pieces + 96 pairs + slack */
+#ifndef NN_TILE
+#define NN_TILE 64              /* int16 lanes held in registers per pass */
+#endif
+static void nn_apply_cols(int16_t* restrict d, const int16_t* restrict s,
+                          const int16_t* const* add, int na,
+                          const int16_t* const* sub, int ns, int h)
+{
+    if ((h & (NN_TILE - 1)) == 0) {
+        for (int t = 0; t < h; t += NN_TILE) {
+            int16_t v[NN_TILE];
+            for (int i = 0; i < NN_TILE; i++) v[i] = s[t + i];
+            for (int k = 0; k < na; k++) {
+                const int16_t* c = add[k] + t;
+                for (int i = 0; i < NN_TILE; i++) v[i] += c[i];
+            }
+            for (int k = 0; k < ns; k++) {
+                const int16_t* c = sub[k] + t;
+                for (int i = 0; i < NN_TILE; i++) v[i] -= c[i];
+            }
+            for (int i = 0; i < NN_TILE; i++) d[t + i] = v[i];
+        }
+        return;
+    }
+    for (int i = 0; i < h; i++) {             /* odd widths: test nets only */
+        int v = s[i];
+        for (int k = 0; k < na; k++) v += add[k][i];
+        for (int k = 0; k < ns; k++) v -= sub[k][i];
+        d[i] = (int16_t)v;
+    }
+}
+
+/* every active pair of the pawn sets (pw, pb), each listed once:
+ * white-white with a higher square, every white-black, black-black higher.
+ * Appends column pointers to cols[] and returns the new count. */
+static int nn_pairs_cols(const int16_t** cols, int n, int persp, int mirror,
+                         uint64_t pw, uint64_t pb)
+{
+    for (int c = 0; c < 2; c++) {
+        uint64_t own = c ? pw : pb;
+        int color = c ? WHITE : BLACK;
+        for (uint64_t t = own; t; t &= t - 1) {
+            int s = __builtin_ctzll(t);
+            uint64_t adj = g_nn_adj_files[s], above = ~((2ULL << s) - 1);
+            int a = nn_pid(persp, mirror, color, s);
+            for (uint64_t u = own & adj & above; u; u &= u - 1)
+                cols[n++] = nn_pair_col(a, nn_pid(persp, mirror, color,
+                                                  __builtin_ctzll(u)));
+            if (c)                                 /* W-B once, from White */
+                for (uint64_t u = pb & adj; u; u &= u - 1)
+                    cols[n++] = nn_pair_col(a, nn_pid(persp, mirror, BLACK,
+                                                      __builtin_ctzll(u)));
+        }
+    }
+    return n;
+}
+
+/* Full rebuild for a pairs net: one fused pass over pieces + pairs. Kept
+ * out of line, like nn_push_pairs: with the column lists inlined into the
+ * hot functions the shipped feature-set-1 net lost 2.83% NPS (nps13 d13,
+ * node-identical) on code it never runs. */
+static void nn_refresh_pairs_net(const Board* b, int16_t* acc, int persp,
+                                 int mirror, int bucket, int h)
+    __attribute__((noinline));
+static void nn_refresh_pairs_net(const Board* b, int16_t* acc, int persp,
+                                 int mirror, int bucket, int h)
+{
+    const uint64_t* bbs[7] = {0, &b->pawns, &b->knights, &b->bishops,
+                              &b->rooks, &b->queens, &b->kings};
+    const int16_t* cols[NN_COLS_MAX];
+    int n = 0;
+    for (int c = 0; c < 2; c++)
+        for (int pt = 1; pt <= 6; pt++) {
+            int plane = nn_plane(persp, c, pt);
+            for (uint64_t t = *bbs[pt] & b->occ[c]; t && n < 32; t &= t - 1)
+                cols[n++] = nn_col(bucket, plane,
+                                   nn_osq(persp, mirror, __builtin_ctzll(t)));
+        }
+    n = nn_pairs_cols(cols, n, persp, mirror,
+                      b->pawns & b->occ[WHITE] & NN_PAWN_RANKS,
+                      b->pawns & b->occ[BLACK] & NN_PAWN_RANKS);
+    nn_apply_cols(acc, g_net.b1, cols, n, NULL, 0, h);
+}
+
+/* incremental: pawn sets (ow, ob) -> (nw, nb). Each removed pawn leaves the
+ * working set first and then lists its pairs with what is still there (to
+ * subtract); each added pawn lists its pairs with the working set (to add)
+ * and then joins it. Every changed pair is listed exactly once. */
+static void nn_pairs_delta_cols(const int16_t** add, int* na,
+                                const int16_t** sub, int* ns,
+                                int persp, int mirror, uint64_t ow,
+                                uint64_t ob, uint64_t nw, uint64_t nb)
+{
+    uint64_t set[2];
+    set[WHITE] = ow; set[BLACK] = ob;
+    for (int pass = 0; pass < 2; pass++)          /* 0: removals, 1: adds */
+        for (int color = 0; color < 2; color++) {
+            uint64_t o = color == WHITE ? ow : ob, n = color == WHITE ? nw : nb;
+            for (uint64_t t = pass ? (n & ~o) : (o & ~n); t; t &= t - 1) {
+                int s = __builtin_ctzll(t);
+                if (!pass) set[color] &= ~(1ULL << s);
+                int a = nn_pid(persp, mirror, color, s);
+                uint64_t adj = g_nn_adj_files[s];
+                for (int c2 = 0; c2 < 2; c2++)
+                    for (uint64_t u = set[c2] & adj; u; u &= u - 1) {
+                        const int16_t* col = nn_pair_col(
+                            a, nn_pid(persp, mirror, c2, __builtin_ctzll(u)));
+                        if (pass) add[(*na)++] = col;
+                        else      sub[(*ns)++] = col;
+                    }
+                if (pass) set[color] |= 1ULL << s;
+            }
+        }
+}
+
+/* a pawn-changing move on a pairs net: piece delta + every changed pair in
+ * one fused pass (out of line, see nn_refresh_pairs_net) */
+static void nn_push_pairs(int16_t* d, const int16_t* s, const int16_t* a1,
+                          const int16_t* s1, const int16_t* s2, int persp,
+                          int mir, uint64_t ow, uint64_t ob, uint64_t nw,
+                          uint64_t nb, int h) __attribute__((noinline));
+static void nn_push_pairs(int16_t* d, const int16_t* s, const int16_t* a1,
+                          const int16_t* s1, const int16_t* s2, int persp,
+                          int mir, uint64_t ow, uint64_t ob, uint64_t nw,
+                          uint64_t nb, int h)
+{
+    const int16_t* add[NN_COLS_MAX];
+    const int16_t* sub[NN_COLS_MAX];
+    int na = 0, ns = 0;
+    add[na++] = a1;
+    sub[ns++] = s1;
+    if (s2) sub[ns++] = s2;
+    nn_pairs_delta_cols(add, &na, sub, &ns, persp, mir, ow, ob, nw, nb);
+    nn_apply_cols(d, s, add, na, sub, ns, h);
+}
+#endif
+
 /* -------------- T16 threat encoding (shared C truth) --------------------- */
 /* One attack-union pass per side; 8 scalars per side, already in activation
  * units (int8 0..127 == float 0..1). Formulas are frozen in DESIGN_nnue.md;
@@ -249,9 +461,15 @@ static void nn_acc_refresh_persp(const Board* b, NNAccum* a, int persp)
     a->bucket[persp] = (uint8_t)bucket;
     int16_t* acc = a->v[persp];
     const int h = g_net.h;
-    memcpy(acc, g_net.b1, (size_t)h * sizeof(int16_t));
     const uint64_t* bbs[7] = {0, &b->pawns, &b->knights, &b->bishops,
                               &b->rooks, &b->queens, &b->kings};
+#ifdef NN_PAIRS
+    if (__builtin_expect(g_net.has_pairs, 0)) {
+        nn_refresh_pairs_net(b, acc, persp, mirror, bucket, h);
+        return;
+    }
+#endif
+    memcpy(acc, g_net.b1, (size_t)h * sizeof(int16_t));
     for (int c = 0; c < 2; c++)
         for (int pt = 1; pt <= 6; pt++) {
             int plane = nn_plane(persp, c, pt);
@@ -409,6 +627,18 @@ static void nn_push_apply(int ply, const Board* parent, const Board* child,
     }
     NNAccum* pa = &g_nn_acc[ply];
     NNAccum* ca = &g_nn_acc[ply + 1];
+#ifdef NN_PAIRS
+    /* pawn sets before and after; pairs change only when these do */
+    uint64_t pp_ow = 0, pp_ob = 0, pp_nw = 0, pp_nb = 0;
+    int pp_moved = 0;
+    if (g_net.has_pairs) {
+        pp_ow = parent->pawns & parent->occ[WHITE] & NN_PAWN_RANKS;
+        pp_ob = parent->pawns & parent->occ[BLACK] & NN_PAWN_RANKS;
+        pp_nw = child->pawns & child->occ[WHITE] & NN_PAWN_RANKS;
+        pp_nb = child->pawns & child->occ[BLACK] & NN_PAWN_RANKS;
+        pp_moved = ((pp_ow ^ pp_nw) | (pp_ob ^ pp_nb)) != 0;
+    }
+#endif
     for (int persp = 0; persp < 2; persp++) {
         if (mover == PT_KING && persp == us) {
             /* Own-king move: the bucket/mirror CAN change, and this used to
@@ -423,7 +653,9 @@ static void nn_push_apply(int ply, const Board* parent, const Board* child,
             int cmir, cbkt;
             nn_view(child, persp, &cmir, &cbkt);
             if (cmir != pa->mirror[persp] || cbkt != pa->bucket[persp]) {
-                if (g_nn_finny) nn_acc_refresh_finny(child, ca, persp);
+                /* the FINNY cache holds piece sets only, not pairs */
+                if (g_nn_finny && !g_net.has_pairs)
+                    nn_acc_refresh_finny(child, ca, persp);
                 else nn_acc_refresh_persp(child, ca, persp);    /* FINNY off */
                 continue;
             }
@@ -435,6 +667,15 @@ static void nn_push_apply(int ply, const Board* parent, const Board* child,
                                    nn_osq(persp, mir, from));
         const int16_t* a1 = nn_col(bkt, nn_plane(persp, us, finalpt),
                                    nn_osq(persp, mir, kto));
+#ifdef NN_PAIRS
+        if (__builtin_expect(pp_moved, 0)) {   /* pawn move or pawn capture */
+            nn_push_pairs(ca->v[persp], pa->v[persp], a1, s1,
+                          victim ? nn_col(bkt, nn_plane(persp, them, victim),
+                                          nn_osq(persp, mir, capsq)) : NULL,
+                          persp, mir, pp_ow, pp_ob, pp_nw, pp_nb, h);
+            continue;
+        }
+#endif
         if (castle) {
             const int16_t* s2 = nn_col(bkt, nn_plane(persp, us, PT_ROOK),
                                        nn_osq(persp, mir, rf));
@@ -972,14 +1213,18 @@ int nnue_load(const char* path)
              ocp = nn_rd32(hdr + 48);
     uint32_t crc = nn_rd32(hdr + 52);
     uint64_t psz = nn_rd64(hdr + 56);
-    if ((n.feature_set != 0 && n.feature_set != 1)
+#ifdef NN_PAIRS
+    n.has_pairs = n.feature_set == 2;
+#endif
+    n.pair_base = n.kb * 768;
+    if ((n.feature_set != 0 && n.feature_set != 1 && !n.has_pairs)
         || n.h < 8 || n.h > NN_H_MAX
         || n.tdim < 0 || n.tdim > NN_T_MAX
         || n.d2 < 1 || n.d2 > NN_D2_MAX || n.d3 < 1 || n.d3 > NN_D3_MAX
         || n.kb < 1 || n.kb > 8
-        || n.in_dim != n.kb * 768
+        || n.in_dim != n.kb * 768 + (n.has_pairs ? NN_PAIR_DIM : 0)
         || (n.feature_set == 0 && (n.kb != 1 || n.tdim != 0))
-        || (n.feature_set == 1 && (n.kb != 8 || n.tdim != 16))
+        || (n.feature_set >= 1 && (n.kb != 8 || n.tdim != 16))
         || qa != NN_QA || qb != NN_QB || ocp != 400) {
         fclose(f); return 5;
     }
@@ -1035,22 +1280,31 @@ int nnue_load(const char* path)
     free(buf);
 
     /* int16-accumulator overflow bound: 32 active features + bias must
-     * never wrap (the trainer's weight clips guarantee it; verify). */
-    int32_t maxw = 0, maxb = 0;
-    for (size_t i = 0; i < (size_t)n.in_dim * n.h; i++) {
+     * never wrap (the trainer's weight clips guarantee it; verify). With
+     * pawn pairs, up to NN_PAIR_MAX pair rows add on top. */
+    int32_t maxw = 0, maxb = 0, maxp = 0;
+    for (size_t i = 0; i < (size_t)n.pair_base * n.h; i++) {
         int32_t v = n.w1[i] < 0 ? -n.w1[i] : n.w1[i];
         if (v > maxw) maxw = v;
+    }
+    for (size_t i = (size_t)n.pair_base * n.h; i < (size_t)n.in_dim * n.h;
+         i++) {
+        int32_t v = n.w1[i] < 0 ? -n.w1[i] : n.w1[i];
+        if (v > maxp) maxp = v;
     }
     for (int i = 0; i < n.h; i++) {
         int32_t v = n.b1[i] < 0 ? -n.b1[i] : n.b1[i];
         if (v > maxb) maxb = v;
     }
-    if (33 * maxw + maxb > 32767) {
+    if (33 * maxw + NN_PAIR_MAX * maxp + maxb > 32767) {
         free(n.w1); free(n.b1); free(n.w2); free(n.b2);
         free(n.w3); free(n.b3); free(n.w4);
         return 10;
     }
 
+#ifdef NN_PAIRS
+    if (n.has_pairs) nn_pairs_init();
+#endif
     /* swap in (free any previous net) */
     free(g_net.w1); free(g_net.b1); free(g_net.w2); free(g_net.b2);
     free(g_net.w3); free(g_net.b3); free(g_net.w4);
@@ -1119,6 +1373,22 @@ int nnue_features_oracle(uint64_t pawns, uint64_t knights, uint64_t bishops,
             for (uint64_t t = *bbs[pt] & b.occ[c]; t; t &= t - 1)
                 out[cnt++] = bucket * 768 + nn_plane(persp, c, pt) * 64
                            + nn_osq(persp, mirror, __builtin_ctzll(t));
+#ifdef NN_PAIRS
+    if (g_net.has_pairs) {             /* pair rows; out[] must hold 128 */
+        uint64_t pw = b.pawns & b.occ[WHITE] & NN_PAWN_RANKS,
+                 pb = b.pawns & b.occ[BLACK] & NN_PAWN_RANKS;
+        for (uint64_t t = pw | pb; t; t &= t - 1) {
+            int s = __builtin_ctzll(t), cs = (pw >> s) & 1 ? WHITE : BLACK;
+            int a = nn_pid(persp, mirror, cs, s);
+            for (uint64_t u = (pw | pb) & g_nn_adj_files[s]
+                              & ~((2ULL << s) - 1); u; u &= u - 1) {
+                int s2 = __builtin_ctzll(u), c2 = (pw >> s2) & 1 ? WHITE : BLACK;
+                out[cnt++] = g_net.pair_base
+                           + g_nn_pair_row[a][nn_pid(persp, mirror, c2, s2)];
+            }
+        }
+    }
+#endif
     return cnt;
 }
 

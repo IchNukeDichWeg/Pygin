@@ -1408,6 +1408,11 @@ features.
 **Cost.** Smaller than N7 and a good first step toward it: the same incremental
 machinery on a small feature set. 2 to 4 days plus training.
 
+**Status (21.12.2026): built, not trained.** Pygin keeps only the reachable
+pairs, 1,536 rows instead of 4,560 (786 KB in int16 at H=256). Measured
+price on the Mac: -10.6% to -11.1% NPS with a node-identical zero-pair net.
+Details in NNUE/README.md.
+
 ### N9. Training changes seen in other engines
 
 These are things other engines do in training. Whether and how they apply to

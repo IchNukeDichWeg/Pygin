@@ -13,12 +13,13 @@ import torch
 import torch.nn as nn
 
 from config import (IN_DIM, HIDDEN, HIDDEN_MAX, THREAT_DIM, D2, D3,
-                    FT_WEIGHT_CLIP, FT_BIAS_CLIP, TAIL_WEIGHT_CLIP)
-from nnue_ref import PAD_IDX
+                    FT_WEIGHT_CLIP, FT_BIAS_CLIP, TAIL_WEIGHT_CLIP,
+                    PAIR_DIM, PAIR_WEIGHT_CLIP)
+from nnue_ref import PAD_IDX, PAIR_PAD
 
 
 class NNUEModel(nn.Module):
-    def __init__(self, d2=D2, d3=D3, hidden=HIDDEN):
+    def __init__(self, d2=D2, d3=D3, hidden=HIDDEN, pairs=False):
         """d2/d3 default to the frozen config. They are parameters because the
         first tail layer is 94% of the tail's MACs (528x32 = 16,896 of 17,952)
         and the tail is ~96% of an evaluation, so narrowing it is the largest
@@ -28,7 +29,12 @@ class NNUEModel(nn.Module):
         needs no engine change at all.
 
         hidden is the accumulator width H. Same story: the header carries it
-        and nnue.c sizes itself from it, up to HIDDEN_MAX."""
+        and nnue.c sizes itself from it, up to HIDDEN_MAX.
+
+        pairs adds the N8 pawn-pair rows (feature set 2) as a second
+        embedding summed into the same accumulator. It starts at ZERO, so a
+        pairs model warm-started from a plain checkpoint computes exactly
+        that checkpoint's function until training moves it."""
         super().__init__()
         self.d2, self.d3, self.hidden = int(d2), int(d3), int(hidden)
         if not 8 <= self.hidden <= HIDDEN_MAX:
@@ -38,15 +44,27 @@ class NNUEModel(nn.Module):
         with torch.no_grad():
             self.ft.weight[PAD_IDX].zero_()
         self.ft_bias = nn.Parameter(torch.zeros(self.hidden))
+        self.pairs = bool(pairs)
+        if self.pairs:
+            self.pp = nn.Embedding(PAIR_DIM + 1, self.hidden,
+                                   padding_idx=PAIR_PAD)
+            nn.init.zeros_(self.pp.weight)
         self.l2 = nn.Linear(2 * self.hidden + THREAT_DIM, self.d2)
         self.l3 = nn.Linear(self.d2, self.d3)
         self.out = nn.Linear(self.d3, 1)
 
-    def forward(self, idx_us, idx_them, threat_us_them):
-        """idx_*: [B, 32] int64 (PAD_IDX-padded); threat_us_them: [B, T]
-        float in [0,1] (already stm-ordered). Returns [B] in cp/OUT_CP."""
-        a_us = self.ft(idx_us).sum(dim=1) + self.ft_bias
-        a_th = self.ft(idx_them).sum(dim=1) + self.ft_bias
+    def forward(self, idx_us, idx_them, threat_us_them,
+                pair_us=None, pair_them=None):
+        """idx_*: [B, 32] integer (PAD_IDX-padded); threat_us_them: [B, T]
+        float in [0,1] (already stm-ordered); pair_*: [B, W] integer
+        (PAIR_PAD-padded), pairs models only. Returns [B] in cp/OUT_CP.
+        Indices may arrive as int16 (the trainer stores them that way to
+        halve RAM); they are widened here, which changes no value."""
+        a_us = self.ft(idx_us.long()).sum(dim=1) + self.ft_bias
+        a_th = self.ft(idx_them.long()).sum(dim=1) + self.ft_bias
+        if self.pairs:
+            a_us = a_us + self.pp(pair_us.long()).sum(dim=1)
+            a_th = a_th + self.pp(pair_them.long()).sum(dim=1)
         x = torch.cat([a_us.clamp(0, 1), a_th.clamp(0, 1)], dim=1)
         if THREAT_DIM:
             x = torch.cat([x, threat_us_them], dim=1)
@@ -59,5 +77,8 @@ class NNUEModel(nn.Module):
         self.ft.weight.clamp_(-FT_WEIGHT_CLIP, FT_WEIGHT_CLIP)
         self.ft.weight[PAD_IDX].zero_()
         self.ft_bias.clamp_(-FT_BIAS_CLIP, FT_BIAS_CLIP)
+        if self.pairs:
+            self.pp.weight.clamp_(-PAIR_WEIGHT_CLIP, PAIR_WEIGHT_CLIP)
+            self.pp.weight[PAIR_PAD].zero_()
         for lin in (self.l2, self.l3, self.out):
             lin.weight.clamp_(-TAIL_WEIGHT_CLIP, TAIL_WEIGHT_CLIP)

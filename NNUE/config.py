@@ -42,6 +42,19 @@ FT_WEIGHT_CLIP = 2.0     # |w1| <= 2.0  -> int16 |w| <= 254
 FT_BIAS_CLIP = 4.0       # |b1| <= 4.0  -> int16 |b| <= 508;  33*254+508 << 32767
 TAIL_WEIGHT_CLIP = QA / QB   # 1.984375 -> int8 range
 
+# --- N8 pawn-pair inputs (feature set 2 = KA8T + pairs, 21.12.2026) -------
+# One feature per pair of pawns on the same or adjacent files, in the
+# oriented+mirrored frame of the piece features, not king-bucketed. The rows
+# follow the IN_DIM piece rows in w1, so a pairs net has IN_DIM + PAIR_DIM
+# rows and writes FEATURE_SET_PAIRS in its header. nnue.c (NN_PAIR_DIM,
+# NN_PAIR_MAX) hard-codes the same values. Off unless train.py --pawn-pairs.
+FEATURE_SET_PAIRS = 2
+PAIR_DIM = 1536          # 8 x C(12,2) same-file + 7 x 12 x 12 adjacent-file
+PAIR_MAX = 96            # most pairs one perspective can hold (6/6/4 pawns
+                         # over three adjacent files)
+PAIR_WEIGHT_CLIP = 1.9   # int 241: 33*254 + 96*241 + 508 = 32,026 <= 32,767
+                         # (2.0 would give 33,274 and overflow int16)
+
 # --- file formats ---------------------------------------------------------
 NNUE_MAGIC = b"PYGINNUE"
 NNUE_VERSION = 1

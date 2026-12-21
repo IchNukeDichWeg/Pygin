@@ -308,6 +308,41 @@ Two perspectives (side to move first). For perspective P:
   `FEATURE_SET` constant (`NNUE/config.py`, trainer side). Not a parallel
   codebase.
 
+## Feature set 2: KA8T + pawn pairs (N8, added 21.12.2026)
+
+Engine survey item N8. Feature set 2 is KA8T plus one input for every pair
+of pawns that stand on the same file or on adjacent files. It is an
+addition to the frozen spec: feature-set-1 nets load and run exactly as
+before, and a net picks its feature set through its header.
+
+- **Pawn id** for perspective P: `(colour != P) * 48 + o'(sq) - 8`, in the
+  same oriented and mirrored frame as the piece features, so ids run 0..95
+  (ranks 2 to 7). `file(id) = id & 7`.
+- **Pair rows:** walk the unordered id pairs in `(hi, lo)` triangular order
+  and keep those with `|file(hi) - file(lo)| <= 1`. That gives
+  8 x C(12,2) + 7 x 12 x 12 = **1,536** rows. They are not king-bucketed.
+- **Rows in W1:** the 6,144 piece rows, then the 1,536 pair rows, so
+  `in_dim = 7680` and the header says `feature_set = 2`.
+- **Overflow bound:** at most 96 pairs are active at once (16 pawns on
+  three adjacent files, 6/6/4). The trainer clips pair weights to 1.9
+  (int 241), and the loader checks
+  `33 * max|piece w| + 96 * max|pair w| + max|b1| <= 32767`
+  (33 x 254 + 96 x 241 + 508 = 32,026).
+- **Inference:** a pawn move or pawn capture updates the changed pairs in
+  the same pass as the piece columns. A removed pawn first leaves the
+  working set and then subtracts its pairs with what is left; an added
+  pawn adds its pairs with the working set and then joins it, so each
+  changed pair is touched once. A refresh sums every pair. The code is
+  compiled only where `csearch.c` defines `NN_PAIRS`, so the Old Engine
+  snapshots reject a feature-set-2 net with load error 5.
+- **Trainer:** `train.py --pawn-pairs` adds the rows as a second embedding,
+  initialised to zero. `--pairs-only` with `--init` trains only those rows
+  and leaves the rest of the net bit for bit as loaded.
+- **Gates** (`NNUE/verify_c.py --pairs`, selftest 5m): C forward equals the
+  numpy reference, incremental equals a full refresh, and the shipped net
+  saved with zero pair rows searches the bench positions to the same node
+  count as the original.
+
 ## Threat encoding "T16" (16 int8 inputs; the documented design choice)
 
 Full per-piece-type attacked/defended planes (12 x 64 x 2 persp) were
@@ -387,8 +422,8 @@ Little-endian, flat binary:
 offset  size  field
 0       8     magic "PYGINNUE"
 8       4     u32 version        = 1
-12      4     u32 feature_set    (1 = KA8T, 0 = plain768)
-16      4     u32 in_dim         (6144 / 768)
+12      4     u32 feature_set    (1 = KA8T, 0 = plain768, 2 = KA8T + pawn pairs)
+16      4     u32 in_dim         (6144 / 768 / 7680)
 20      4     u32 hidden         (H, 256)
 24      4     u32 threat_dim     (16 / 0)
 28      4     u32 king_buckets   (8 / 1)
@@ -407,7 +442,8 @@ offset  size  field
               b4 int32 [1]
 ```
 Loader rejects: bad magic/version, dim mismatch vs compiled limits,
-CRC mismatch, or FT weights that could overflow int16 accumulation.
+CRC mismatch, or FT weights that could overflow int16 accumulation (for
+feature set 2, the bound above that counts the pair rows).
 
 ## Training-data format (.pygdata, version 1)
 

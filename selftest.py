@@ -1988,6 +1988,33 @@ if os.path.exists(os.path.join("NNUE", "verify_c.py")):
         except subprocess.TimeoutExpired:
             check(_label, False, "timeout")
 
+# --- 5m. NNUE pawn-pair inputs (N8, feature set 2) ---------------------- #
+# No shipped net has pair rows, so a seeded random pairs net runs both
+# Phase-4 gates (C forward == numpy reference with the pair features,
+# pawn-move pair deltas == full refresh), and the shipped net re-saved with
+# ZERO pair rows must search the bench positions node-for-node like the
+# original: every pair path runs and adds zeros. A dropped capture column in
+# the pairs push path read 163,146 nodes against 280,180 (planted, 21.12.2026).
+if os.path.exists(os.path.join("NNUE", "verify_c.py")):
+    for _gate, _extra, _label in (
+            ("forward", ["--pairs", "--positions", "2000"],
+             "NNUE pawn pairs: forward == numpy reference (2,000 pos)"),
+            ("increment", ["--pairs", "--pushes", "200000"],
+             "NNUE pawn pairs: incremental == full refresh"),
+            ("zeropairs", [],
+             "NNUE pawn pairs: zero pair rows == shipped net, node-exact")):
+        try:
+            r = subprocess.run(
+                [sys.executable, os.path.join("NNUE", "verify_c.py"), _gate]
+                + _extra, capture_output=True, text=True, timeout=300)
+            tail = (r.stdout.strip().splitlines() or ["(no output)"])[-1]
+            if r.returncode == 42:      # zeropairs on a net that has pairs
+                skip(_label + " (shipped net has pair rows)")
+                continue
+            check(_label, r.returncode == 0, tail[:90])
+        except subprocess.TimeoutExpired:
+            check(_label, False, "timeout")
+
 # --- 6. optional pieces: report, don't fail ------------------------------ #
 print("\noptional:")
 print(f"  {'ok  ' if os.path.exists('data/wdl_model.json') else 'none'}  data/wdl_model.json "

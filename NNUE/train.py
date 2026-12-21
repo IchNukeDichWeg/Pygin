@@ -66,7 +66,8 @@ if _quota is not None:
               f"(default was {_was})", flush=True)
 from data_format import read_pygdata
 from model import NNUEModel
-from nnue_ref import extract_features, QuantNet
+from nnue_ref import extract_features, extract_pairs, QuantNet, PAIR_PAD
+from config import IN_DIM
 
 VAL_BLOCK = 5000       # records per held-out block (see val_block_mask)
 LAMBDA = 0.75          # search-score vs game-WDL blend
@@ -92,7 +93,10 @@ PREP_MIN_ROWS = 50_000          # below this per thread, threads only cost
 
 
 def _prepare_into(recs, out):
-    """Fill out = (idx_us, idx_th, thr, target) numpy views for recs."""
+    """Fill out = (idx_us, idx_th, thr, target) numpy views for recs.
+    The index arrays are int16 (PAD_IDX 6144 fits): a quarter of int64's
+    RAM, which is what lets a cached 50M-position run with pawn pairs fit
+    in 64 GB. NNUEModel.forward widens them; no value changes."""
     idx_w, idx_b = extract_features(recs)
     stm = recs["stm"].astype(bool)
     score = np.clip(recs["score"].astype(np.float32),
@@ -109,24 +113,50 @@ def _prepare_into(recs, out):
     out[1][:] = np.where(stm[:, None], idx_b, idx_w)
 
 
+PAIRS = False          # --pawn-pairs sets it; prepare() reads it
+
+
+def _pairs_part(recs):
+    pw, pb = extract_pairs(recs)                 # one width for both
+    stm = recs["stm"].astype(bool)[:, None]
+    return np.where(stm, pw, pb), np.where(stm, pb, pw)
+
+
 def prepare(recs, log=print):
+    """Record rows -> tensors (idx_us, idx_th, thr, [pair_us, pair_th,]
+    target). The target is always LAST; the pair arrays exist only under
+    --pawn-pairs (int16, PAIR_PAD-padded to the widest row of this call)."""
     t0 = time.time()
     n = len(recs)
-    out = (np.empty((n, 32), dtype=np.int64), np.empty((n, 32), dtype=np.int64),
+    out = (np.empty((n, 32), dtype=np.int16), np.empty((n, 32), dtype=np.int16),
            np.empty((n, 16), dtype=np.float32), np.empty(n, dtype=np.float32))
     k = max(1, min(PREP_THREADS, os.cpu_count() or 1, n // PREP_MIN_ROWS))
     bounds = np.linspace(0, n, k + 1).astype(np.int64)
     parts = [(recs[lo:hi], tuple(a[lo:hi] for a in out))
              for lo, hi in zip(bounds[:-1], bounds[1:])]
+    pair_parts = []
     if k == 1:
         _prepare_into(*parts[0])
+        if PAIRS:
+            pair_parts = [_pairs_part(parts[0][0])]
     else:
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(k) as ex:
             for f in [ex.submit(_prepare_into, *p) for p in parts]:
                 f.result()                                 # re-raise errors
+            if PAIRS:
+                pair_parts = [f.result() for f in
+                              [ex.submit(_pairs_part, p[0]) for p in parts]]
+    res = list(out[:3])
+    if PAIRS:
+        w = max(a.shape[1] for pp in pair_parts for a in pp)
+        for side in (0, 1):
+            res.append(np.concatenate(
+                [np.pad(pp[side], ((0, 0), (0, w - pp[side].shape[1])),
+                        constant_values=PAIR_PAD) for pp in pair_parts]))
+    res.append(out[3])
     log(f"  prepared {n} positions in {time.time()-t0:.1f}s")
-    return tuple(torch.from_numpy(a) for a in out)
+    return tuple(torch.from_numpy(a) for a in res)
 
 
 DEVICE = torch.device("cpu")    # set once in main() from --device; the
@@ -150,8 +180,8 @@ def evaluate(model, tensors, bs):
     model.eval()
     tot, n = 0.0, 0
     with torch.no_grad():
-        for iu, it, th, y in batches(tensors, bs, shuffle=False):
-            pred = model(iu, it, th)
+        for *x, y in batches(tensors, bs, shuffle=False):
+            pred = model(*x)
             tot += torch.nn.functional.mse_loss(
                 pred, y, reduction="sum").item()
             n += len(y)
@@ -229,7 +259,9 @@ def eval_net(args, recs):
 
     q = QuantNet.load(args.eval_net)
     idx_w, idx_b = extract_features(val)
-    target = prepare(val, log=lambda *a: None)[3].numpy()
+    if q.pairs:
+        idx_w, idx_b = _with_pairs(val, idx_w, idx_b)
+    target = prepare(val, log=lambda *a: None)[-1].numpy()
     pad = len(q.w1)
     pred = np.empty(len(val), dtype=np.float32)
     for i in range(len(val)):
@@ -247,9 +279,24 @@ def eval_net(args, recs):
     print(f"  R^2            {1 - mse / base:+.4f}")
 
 
+def _with_pairs(recs, idx_w, idx_b):
+    """Append the pair rows (global w1 index IN_DIM + row) to the piece
+    index arrays, padded with the QuantNet pad (len(w1) = IN_DIM + PAIR_DIM)
+    -- the eval/quant-check paths drop that pad value."""
+    pw, pb = extract_pairs(recs)
+    pad = IN_DIM + PAIR_PAD
+    gw = np.where(pw == PAIR_PAD, pad, pw.astype(np.int64) + IN_DIM)
+    gb = np.where(pb == PAIR_PAD, pad, pb.astype(np.int64) + IN_DIM)
+    iw = np.where(idx_w == IN_DIM, pad, idx_w)
+    ib = np.where(idx_b == IN_DIM, pad, idx_b)
+    return np.concatenate([iw, gw], 1), np.concatenate([ib, gb], 1)
+
+
 def export_nnue(model, path):
     sd = {k: v.detach().cpu().numpy() for k, v in model.state_dict().items()}
     w1 = sd["ft.weight"][:-1]                    # drop the PAD row
+    if "pp.weight" in sd:                        # feature set 2: pair rows
+        w1 = np.concatenate([w1, sd["pp.weight"][:-1]])
     q = QuantNet.from_float(
         w1, sd["ft_bias"],
         sd["l2.weight"], sd["l2.bias"],
@@ -259,8 +306,33 @@ def export_nnue(model, path):
     return q
 
 
+def _ckpt_has_pairs(args):
+    """True when --init or a --resume checkpoint already carries pair rows.
+    Also stops a --resume of a --pairs-only run that forgot the flag, before
+    the dataset prepare rather than at the optimiser load after it."""
+    paths = [args.init] if args.init else []
+    if args.resume:
+        paths += [os.path.join(args.checkpoint_dir, n)
+                  for n in ("last.pt", "best.pt")]
+    found = False
+    for p in paths:
+        if p and os.path.isfile(p):
+            try:
+                sd = torch.load(p, weights_only=True, map_location="cpu")
+            except Exception:
+                continue
+            found |= "pp.weight" in sd.get("model", sd)
+            opt = sd.get("opt")
+            if (args.resume and opt and not args.pairs_only
+                    and sum(len(g["params"]) for g in opt["param_groups"]) == 1):
+                sys.exit(f"train --resume: {p} is from a --pairs-only run; "
+                         f"resume it with --pairs-only and its --init")
+    return found
+
+
 def main():
     global LAMBDA              # --lambda rebinds it; prepare() reads it.
+    global PAIRS               # --pawn-pairs, same reason
                                # Must be declared before the first read of
                                # LAMBDA below (argparse's default=), or
                                # Python rejects the function at compile time.
@@ -346,9 +418,10 @@ def main():
                          "time on an M2 before prepare got several times faster "
                          "(21.11.2026), so it buys far less now. Costs the "
                          "prepared-tensor footprint of the WHOLE train split "
-                         "in RAM (580 bytes/record: 2x int64[32] indices + "
-                         "16 float32 threat + target, so ~37 GB at 64M "
-                         "records) -- for the "
+                         "in RAM (196 bytes/record: 2x int16[32] indices + "
+                         "16 float32 threat + target, so ~12.5 GB at 64M "
+                         "records; --pawn-pairs adds 4 bytes per pair slot, "
+                         "~41 slots on real data) -- for the "
                          "96-core boxes, not the 16 GB Mac.")
     ap.add_argument("--init", metavar="CHECKPOINT.pt",
                     help="WARM START: begin from an existing net's float "
@@ -386,6 +459,17 @@ def main():
                     help="positions to score in --eval-net (default 50,000; "
                          "the reference forward is one position at a time)")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--pairs-only", action="store_true",
+                    help="with --pawn-pairs and --init: train ONLY the pair "
+                         "rows, the rest of the net stays the --init net "
+                         "exactly. Pass it and the same --init again on "
+                         "--resume.")
+    ap.add_argument("--pawn-pairs", action="store_true",
+                    help="N8: add the pawn-pair input rows (feature set 2, "
+                         "1,536 rows, zero-initialised). With --init from a "
+                         "plain checkpoint the run starts as exactly that "
+                         "net. Implied when --init/--resume/--export-only "
+                         "reads a checkpoint that already has them.")
     ap.add_argument("--limit", type=int, help="use only the first N records")
     ap.add_argument("--chunk", type=int, default=0,
                     help="stream the train split in chunks of N records "
@@ -393,6 +477,10 @@ def main():
     args = ap.parse_args()
 
     LAMBDA = args.lam          # prepare() reads the module global
+    # A checkpoint that already carries pair rows implies --pawn-pairs:
+    # resuming a pairs run without the flag would otherwise die on a shape
+    # mismatch after the dataset read. Decided here because prepare() needs it.
+    PAIRS = _ckpt_has_pairs(args) or args.pawn_pairs   # always run the check
 
     torch.manual_seed(args.seed)
     if args.export_only:
@@ -411,7 +499,8 @@ def main():
         # get wrong -- and getting it wrong is a shape mismatch at best.
         model = NNUEModel(d2=sd["l2.weight"].shape[0],
                           d3=sd["l3.weight"].shape[0],
-                          hidden=sd["ft.weight"].shape[1])
+                          hidden=sd["ft.weight"].shape[1],
+                          pairs="pp.weight" in sd)
         model.load_state_dict(sd)
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
         export_nnue(model, args.out)
@@ -487,15 +576,25 @@ def main():
                 if args.hidden is None:
                     args.hidden = int(_sd["ft.weight"].shape[1])
                 break
-    model = NNUEModel(d2=args.d2 or D2, hidden=args.hidden or HIDDEN).to(DEVICE)
+    model = NNUEModel(d2=args.d2 or D2, hidden=args.hidden or HIDDEN,
+                      pairs=PAIRS).to(DEVICE)
     print(f"net: H={model.hidden} x2 + T{THREAT_DIM} -> {model.d2} -> "
-          f"{model.d3} -> 1", flush=True)
+          f"{model.d3} -> 1{' + pawn pairs' if PAIRS else ''}", flush=True)
     if args.init:
         # Weights only, no optimiser state: a warm start is a new run with a
         # head start, not the continuation of an old one. Loud about what it
         # loaded -- a silently-ignored --init would look exactly like a
         # from-scratch run and quietly answer a different question.
-        model.load_state_dict(_init_sd)
+        if PAIRS and "pp.weight" not in _init_sd:
+            # plain checkpoint into a pairs model: the pair rows stay at
+            # their zero init, so the run starts as exactly that net
+            missing, unexpected = model.load_state_dict(_init_sd,
+                                                        strict=False)
+            assert missing == ["pp.weight"] and not unexpected, \
+                (missing, unexpected)
+            print("warm start: pawn-pair rows start at zero", flush=True)
+        else:
+            model.load_state_dict(_init_sd)
         print(f"warm start: loaded weights from {args.init}", flush=True)
     # --wd: decoupled weight decay (AdamW) to fight int8 saturation. Measured
     # on the gen200m nets 2026-08-26: 7.3% of feature-transformer weights
@@ -503,10 +602,22 @@ def main():
     # growing weights at the boundary every step, and a pinned weight has
     # lost its gradient. Decay pulls them back inside the representable
     # range. 0 (the default) is byte-identical to the old Adam path.
-    opt = (torch.optim.AdamW(model.parameters(), lr=args.lr,
-                             weight_decay=args.wd)
+    if args.pairs_only:
+        # Only the pair rows learn; every other weight stays the --init net
+        # bit for bit (checked again before export). The screen then
+        # measures the pairs alone, with no seed noise from a retrained base.
+        if not (PAIRS and args.init):
+            sys.exit("train --pairs-only needs --pawn-pairs and --init")
+        for name, prm in model.named_parameters():
+            prm.requires_grad_(name == "pp.weight")
+        _frozen = {k: v.detach().cpu().clone()
+                   for k, v in model.state_dict().items() if k != "pp.weight"}
+        print("pairs only: every weight but the pair rows is frozen",
+              flush=True)
+    params = [prm for prm in model.parameters() if prm.requires_grad]
+    opt = (torch.optim.AdamW(params, lr=args.lr, weight_decay=args.wd)
            if args.wd > 0 else
-           torch.optim.Adam(model.parameters(), lr=args.lr))
+           torch.optim.Adam(params, lr=args.lr))
     if args.device != "cpu":
         print(f"training on {args.device}", flush=True)
     # Only the directories this run writes: the default checkpoints dir was
@@ -612,9 +723,9 @@ def main():
         nchunk = len(starts) if args.chunk else 1
         t_ep = time.time()
         for ci, (tensors, bseed) in enumerate(sources, 1):
-            for iu, it, th, y in batches(tensors, args.batch, seed=bseed):
+            for *x, y in batches(tensors, args.batch, seed=bseed):
                 opt.zero_grad()
-                loss = torch.nn.functional.mse_loss(model(iu, it, th), y)
+                loss = torch.nn.functional.mse_loss(model(*x), y)
                 loss.backward()
                 opt.step()
                 model.clip_weights()          # QAT: stay in-range always
@@ -710,6 +821,10 @@ def main():
     else:                                      # --export-only path
         model.load_state_dict(torch.load(ckpt_path, weights_only=True,
                                          map_location="cpu"))
+    if args.pairs_only:
+        for k, v in model.state_dict().items():
+            if k != "pp.weight" and not torch.equal(v, _frozen[k]):
+                sys.exit(f"train --pairs-only: {k} moved; not exporting")
     q = export_nnue(model, args.out)
     args.out = stamp_net_hash(args.out)     # -> nnue_v1_<12 hex>.nnue
     print(f"exported best (epoch {best_epoch}, val {best_val:.6f}"
@@ -732,10 +847,12 @@ def main():
     # quantization sanity: float vs quantized-reference on a sample (cp MAE)
     model.eval()
     sample = val[:256]
-    iu, it, th, _ = prepare(sample, log=lambda *a: None)
+    *x, _ = prepare(sample, log=lambda *a: None)
     with torch.no_grad():
-        fl = model(iu, it, th).numpy() * OUT_CP
+        fl = model(*x).numpy() * OUT_CP
     idx_w, idx_b = extract_features(sample)
+    if q.pairs:
+        idx_w, idx_b = _with_pairs(sample, idx_w, idx_b)
     qs = []
     for i, r in enumerate(sample):
         iw = [x for x in idx_w[i] if x != len(q.w1)]
