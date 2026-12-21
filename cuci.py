@@ -1539,6 +1539,10 @@ def main():
                             movestogo=p.get("movestogo")) / 1000.0
                     else:
                         pbudget = None   # clockless go ponder: hold to stop
+                        if ("infinite" not in p and any(
+                                x in p for x in ("depth", "nodes", "mate"))):
+                            pbudget = float("inf")   # the search's own limit
+                                                     # ends it; then release
                     if pbudget is not None:
                         def _release(th=search_thread, budget=pbudget):
                             # HOST-01: apply the P-35/U-06 soft-stop that the

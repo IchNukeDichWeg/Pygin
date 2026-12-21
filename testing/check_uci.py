@@ -143,6 +143,17 @@ def dialog():
         yield from go(f"go depth 4 searchmoves {ms}")
         check(f"searchmoves {ms}, UCI_Chess960 {v}: castles", best() == want, best())
     yield "setoption name UCI_Chess960 value false"
+    # 4d. ponderhit releases a go with a limit of its own; without a limit it holds
+    yield "position startpos"
+    for lim in ("depth 5", "nodes 20000", "mate 1"):
+        n = len(lines); yield f"go ponder {lim}"; yield "ponderhit"
+        with cv: ok = cv.wait_for(lambda: any(l.startswith("bestmove") for l in lines[n:]), 20)
+        check(f"go ponder {lim} + ponderhit answers", ok)
+        if not ok: yield "stop"
+    n = len(lines); yield "position fen 6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1"; yield "go ponder"; yield "ponderhit"
+    with cv: early = cv.wait_for(lambda: any(l.startswith("bestmove") for l in lines[n:]), 0.7)
+    yield from go("stop")
+    check("bare go ponder + ponderhit holds until stop", not early and best() == "d1d8", (early, best()))
     # 4e. premove certification: every sub-search starts with a stop still live
     pend, real_t = [], eng[0].get_best_move_timed
     def timed(*a, **k): pend.append(eng[0]._go_pending); return real_t(*a, **k)
