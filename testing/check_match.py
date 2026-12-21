@@ -1,0 +1,71 @@
+"""python3 testing/check_match.py <repo> -- match.py's referee and book-keeping with
+scripted movers: no engine, no search, no clock reads. The last section plays
+2 x 2 one-move games between two 12-line stub engines through the real CLI."""
+import json, os, re, subprocess, sys, tempfile, types
+clone = os.path.abspath(sys.argv[1]); os.chdir(clone); sys.path.insert(0, clone); sys.path.insert(0, clone + "/testing")
+sys.dont_write_bytecode = True
+import chess, match
+bad = []
+def check(label, ok, detail=""):
+    print(("PASS  " if ok else "FAIL  ") + label + (f"  ({detail})" if not ok else ""), flush=True)
+    if not ok: bad.append(label)
+class Mover:                                 # plays a script; reports a fixed time and score
+    def __init__(s, name, moves, ms=0, cp=0): s.name, s.moves, s.ms, s.cp, s.path = name, list(moves), ms, cp, "cengine.py"; s.seen = []
+    def request_move(s, pos, mode, value, timeout):
+        s.seen.append(value); return {"uci": s.moves.pop(0), "time_ms": s.ms, "score_cp": s.cp, "mate": None, "wdl": None, "pv": "", "info": ""}
+CLOCK = {"mode": "clock", "tc_seconds": 10, "tc_increment": 1, "adjudicate": False}
+def shuffle(n): return ["g1f3", "f3g1"] * n, ["g8f6", "f6g8"] * n
+START = chess.STARTING_FEN
+# 1. checkmate goes to the side that mated, for both seatings of engine 1
+for e1w in (True, False):
+    w, b = Mover("W", ["f2f3", "g2g4"]), Mover("B", ["e7e5", "d8h4"]); e1 = w if e1w else b
+    g = match.play_game(1, START, w, b, e1, dict(CLOCK))
+    check(f"fool's mate: Black wins, E1 is {'White' if e1w else 'Black'}", g["result"] == "0-1" and match.game_score_e1(g, e1) == (0.0 if e1w else 1.0), (g["result"], g["error"]))
+    r = match._unpack_result(match._pack_result(g, e1), "E1", "E2")
+    check("  ... and survives the worker queue", (r["white"], r["black"], r["winner"], r["result"]) == (("E1", "E2", "E2", "0-1") if e1w else ("E2", "E1", "E1", "0-1")), (r["white"], r["winner"]))
+# 2. the side that oversteps loses; the first move is not charged
+wm, bm = shuffle(5)
+w, b = Mover("W", wm, ms=20000), Mover("B", bm, ms=1)
+g = match.play_game(1, START, w, b, w, dict(CLOCK))
+check("White oversteps: 0-1 by TIME_FORFEIT", (g["result"], g["reason"]) == ("0-1", "TIME_FORFEIT"), (g["result"], g["reason"]))
+wm, bm = shuffle(5)
+w, b = Mover("W", wm, ms=1), Mover("B", bm, ms=20000)
+g = match.play_game(1, START, w, b, w, dict(CLOCK))
+check("Black oversteps: 1-0 by TIME_FORFEIT", (g["result"], g["reason"]) == ("1-0", "TIME_FORFEIT"), (g["result"], g["reason"]))
+# 3. the increment is paid: 10 s + 1 s, 3 s per move, White's 3rd request sees 10 - 3 + 1
+wm, bm = shuffle(5)
+w, b = Mover("W", wm, ms=3000), Mover("B", bm, ms=3000)
+match.play_game(1, START, w, b, w, dict(CLOCK))
+check("clock after one charged move = start - used + increment", w.seen[2][1] == 8000, w.seen[2])
+# 4. adjudication: both sides agree White is winning
+cfg = dict(CLOCK, adjudicate=True); wm, bm = shuffle(20)
+match._wdl_win_threshold = lambda *a, **k: 300
+w, b = Mover("W", wm, cp=900), Mover("B", bm, cp=-900)
+br = chess.Board.is_repetition; chess.Board.is_repetition = lambda s, c=3: False; chess.Board.outcome = lambda s, **k: None
+g = match.play_game(1, START, w, b, w, cfg); chess.Board.is_repetition = br
+check("adjudicated win goes to the side both engines call winning", (g["result"], g["reason"]) == ("1-0", "ADJUDICATION_WIN"), (g["result"], g["reason"]))
+# 5. pentanomial buckets
+check("buckets: LL LD DD WL WD WW = 0 1 2 2 3 4", [match.pentanomial_bucket(*p) for p in ((0, 0), (0, .5), (.5, .5), (1, 0), (1, .5), (1, 1))] == [0, 1, 2, 2, 3, 4])
+# 6. end to end: White mates in one, so colour-swapped pairs must all be WL
+STUB = '''import chess
+class Engine:
+    MATE_SCORE = 1000000; nodes_searched = 1; last_score = 0; last_depth = 1; last_pv = ""; node_limit = None
+    def get_best_move(self, b, depth):
+        for m in b.legal_moves:
+            b.push(m); x = b.is_checkmate(); b.pop()
+            if x: return m
+        return next(iter(b.legal_moves))
+    def get_best_move_timed(self, b, t, d=1): return self.get_best_move(b, d)
+'''
+with tempfile.TemporaryDirectory() as d:
+    for n in ("stub_a.py", "stub_b.py"): open(f"{d}/{n}", "w").write(STUB)
+    open(f"{d}/o.epd", "w").write("6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1\n7k/6pp/8/8/8/8/6PP/4R1K1 w - - 0 1\n")
+    def play(prior, state):
+        json.dump({"penta": prior, "next_offset": 0, "runs": []}, open(state, "w"))
+        r = subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), f"{d}/stub_a.py", f"{d}/stub_b.py", "2", "0", "--fixed-depth", "1", "--workers", "1", "--fen-file", f"{d}/o.epd", "--sprt", "--sprt-min-pairs", "1", "--sprt-resume", state], capture_output=True, text=True, timeout=120, cwd=d)   # its log and PGN land in d
+        return json.load(open(state)), r.stdout[-2500:] + r.stderr[-300:]
+    st, tail = play([0] * 5, f"{d}/s1.json")
+    check("end to end: both colour-swapped pairs are one win each", st["penta"] == [0, 0, 2, 0, 0], (st["penta"], tail))
+    st, tail = play([100, 1000, 2000, 1400, 400], f"{d}/s2.json")
+    check("end to end: the LLR pools the resumed pairs (H1 at once)", st["decision"] == "H1" and st["llr"] > 2.9, (st["decision"], st["llr"]))
+print("== OK ==" if not bad else f"== {len(bad)} FAILED =="); sys.exit(1 if bad else 0)

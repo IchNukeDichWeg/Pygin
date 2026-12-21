@@ -1,0 +1,104 @@
+"""python3 testing/check_uci.py <repo> -- drives cuci.main() in-process through a fake
+stdin and checks what `go` really hands to the search. Reads state, no timing:
+calculate_move_time and cs_search_begin are wrapped to record their arguments."""
+import os, re, sys, threading, time
+clone = os.path.abspath(sys.argv[1]); os.chdir(clone); sys.path.insert(0, clone)
+sys.dont_write_bytecode = True
+import chess, cuci, cengine
+bad = []
+def check(label, ok, detail=""):
+    print(("PASS  " if ok else "FAIL  ") + label + (f"  ({detail})" if detail and not ok else ""), flush=True)
+    if not ok: bad.append(label)
+lines, cv = [], threading.Condition()
+def out(line):
+    with cv: lines.append(line); cv.notify_all()
+cuci.out = out
+tm_calls, begins, eng = [], [], []
+_ctm = cuci.calculate_move_time
+def ctm(board, my, opp, inc=0, overhead_ms=None, movestogo=None):
+    kw = {} if overhead_ms is None else {"overhead_ms": overhead_ms}
+    r = _ctm(board, my, opp, inc, movestogo=movestogo, **kw)
+    tm_calls.append((my, opp, inc, overhead_ms, movestogo, r)); return r
+cuci.calculate_move_time = ctm
+class LibProxy:                                   # records cs_search_begin
+    def __init__(s, lib): s.__dict__["_l"] = lib
+    def __getattr__(s, k):
+        f = getattr(s._l, k)
+        if k == "cs_search_begin":
+            def g(a, n, sec): begins.append((n, float(sec))); return f(a, n, sec)
+            return g
+        return f
+_E = cengine.Engine
+class Eng(_E):
+    def __init__(s, *a, **k):
+        super().__init__(*a, **k); s._lib = LibProxy(s._lib); eng.append(s)
+cuci.cengine.Engine = Eng
+def go(cmd, limit=90):
+    """send `cmd`, wait for its bestmove, return the lines it produced"""
+    n = len(lines); yield cmd
+    with cv:
+        cv.wait_for(lambda: any(l.startswith("bestmove") for l in lines[n:]), limit)
+    go.out = lines[n:]
+def best(): return next((l.split()[1] for l in go.out if l.startswith("bestmove")), None)
+def scores(): return [l for l in go.out if " score " in l]
+def dialog():
+    yield "setoption name OwnBook value false"
+    # 1. clock plumbing, Black to move, every field different
+    yield "position startpos moves e2e4"
+    yield "setoption name Move Overhead value 77"
+    yield from go("go wtime 60000 btime 2000 winc 900 binc 30 movestogo 7")
+    c = tm_calls[-1][:5] if tm_calls else None
+    check("go clock (Black): my/opp/inc/overhead/movestogo reach the time manager",
+          c == (2000, 60000, 30, 77, 7), f"got {c}")
+    b = begins[-1][1] if begins else None
+    want = tm_calls[-1][5] / 1000.0
+    check("go clock: the C deadline is the time manager's budget",
+          b is not None and 0 < b <= want + 1e-9, f"deadline {b}, budget {want}")
+    # 2. score sign: side to move is a queen up / down, both colours
+    for fen, sg in (("4k3/8/8/8/8/8/PPP5/3QK3 w - - 0 1", 1), ("4k3/8/8/8/8/8/PPP5/3QK3 b - - 0 1", -1),
+                    ("3qk3/ppp5/8/8/8/8/8/4K3 b - - 0 1", 1), ("3qk3/ppp5/8/8/8/8/8/4K3 w - - 0 1", -1)):
+        yield f"position fen {fen}"
+        yield from go("go depth 6")
+        m = re.search(r"score (cp|mate) (-?\d+)", scores()[-1])
+        check(f"info score is side-to-move POV: {fen.split()[0][:12]} {fen.split()[1]}",
+              m and int(m[2]) * sg > 0, scores()[-1][:80])
+    # 3. searchmoves
+    yield "position startpos"
+    yield from go("go depth 6 searchmoves a2a3 h2h3")
+    check("searchmoves: bestmove is in the list", best() in ("a2a3", "h2h3"), best())
+    # 4. MultiPV
+    yield "setoption name MultiPV value 3"
+    yield "position startpos moves e2e4 e7e5"
+    yield from go("go depth 8")
+    last = {}
+    for l in go.out:
+        m = re.search(r"info depth 8 .*multipv (\d+) score cp (-?\d+) .* pv (\S+)", l)
+        if m: last[int(m[1])] = (int(m[2]), m[3])
+    fm = [last[i][1] for i in sorted(last)]
+    check("MultiPV 3: three different first moves", len(set(fm)) == 3, fm)
+    check("MultiPV 3: bestmove is line 1's move", fm and best() == fm[0], f"{best()} vs {fm}")
+    yield "setoption name MultiPV value 1"
+    # 5. go nodes: honoured, and not leaked into the next go
+    yield "position startpos"
+    yield from go("go nodes 20000")
+    n = eng[0].nodes_searched
+    check("go nodes 20000 stops within one 4,096-node poll", 0 < n <= 20000 + 4096, n)
+    check("go nodes is cleared after the go", eng[0].node_limit is None, eng[0].node_limit)
+    # 6. options reach the engine
+    yield "setoption name Threads value 3"
+    for _ in range(100):            # sent while the last go is still winding
+        if eng[0].smp_workers == 3: break   # down it is applied at the next
+        time.sleep(0.01); yield "isready"   # idle command, by design
+    check("Threads option reaches the engine", eng[0].smp_workers == 3, eng[0].smp_workers)
+    yield "setoption name Threads value 1"
+    # 7. a rejected position is not searched
+    yield "position startpos moves e2e5"
+    yield from go("go depth 4")
+    check("rejected position answers bestmove 0000", best() == "0000", best())
+    yield "quit"
+class In:
+    def __iter__(s): return dialog()
+sys.stdin = In(); sys.argv = ["cuci.py"]
+cuci.main()
+print("== OK ==" if not bad else f"== {len(bad)} FAILED ==", flush=True)
+os._exit(1 if bad else 0)
