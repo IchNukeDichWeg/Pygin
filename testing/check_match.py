@@ -46,7 +46,16 @@ g = match.play_game(1, START, w, b, w, cfg); chess.Board.is_repetition = br
 check("adjudicated win goes to the side both engines call winning", (g["result"], g["reason"]) == ("1-0", "ADJUDICATION_WIN"), (g["result"], g["reason"]))
 # 5. pentanomial buckets
 check("buckets: LL LD DD WL WD WW = 0 1 2 2 3 4", [match.pentanomial_bucket(*p) for p in ((0, 0), (0, .5), (.5, .5), (1, 0), (1, .5), (1, 1))] == [0, 1, 2, 2, 3, 4])
-# 6. end to end: White mates in one, so colour-swapped pairs must all be WL
+# 6. the promote rule at the cap: speaks on a finished default screen only
+def cap(llr, pairs=5000, stopped=False, tc=None, decided=None, **c):
+    cfg = dict({"elo0": 0.0, "elo1": 4.0, "alpha": 0.05, "beta": 0.05, "model": "normalized"}, **c)
+    r = match.cap_rule_line({"cfg": cfg, "llr": llr, "decided": decided, "tc_base": tc}, pairs, stopped)
+    return r and ("EXTEND" if "EXTEND" in r else "PROMOTE" if "PROMOTE" in r else "NULL" if "NULL" in r else r)
+got = [cap(1.3), cap(1.29), cap(-0.5), cap(1.5, pairs=4990), cap(1.5, tc=10), cap(2.0), cap(0.0), cap(2.2), cap(-2.2)]
+check("cap rule: promote at LLR 1.30, NULL below, extend once near a bound, 10+0.1 is a screen", got == ["PROMOTE", "NULL", "NULL", "PROMOTE", "PROMOTE", "PROMOTE", "NULL", "EXTEND", "EXTEND"], got)
+got = [cap(1.5, pairs=3000), cap(1.5, pairs=7000), cap(1.5, stopped=True), cap(1.5, tc=50), cap(2.95, decided="H1"), cap(1.5, elo1=5.0), cap(None), match.cap_rule_line(None, 5000), match.cap_rule_line({"cfg": {"elo0": 0.0, "elo1": 4.0, "alpha": 0.05, "beta": 0.05, "model": "normalized"}, "llr": 1.5}, 5000)]
+check("cap rule: silent below or past the cap, when stopped, at 50+0.5, when decided, off the default bounds, for uci_match", got == [None] * 9, got)
+# 7. end to end: White mates in one, so colour-swapped pairs must all be WL
 STUB = '''import chess
 class Engine:
     MATE_SCORE = 1000000; nodes_searched = 1; last_score = 0; last_depth = 1; last_pv = ""; node_limit = None
@@ -68,4 +77,6 @@ with tempfile.TemporaryDirectory() as d:
     check("end to end: both colour-swapped pairs are one win each", st["penta"] == [0, 0, 2, 0, 0], (st["penta"], tail))
     st, tail = play([100, 1000, 2000, 1400, 400], f"{d}/s2.json")
     check("end to end: the LLR pools the resumed pairs (H1 at once)", st["decision"] == "H1" and st["llr"] > 2.9, (st["decision"], st["llr"]))
+    st, tail = play([283, 1155, 2020, 1225, 315], f"{d}/s3.json")     # 4,998 + 2 pairs, LLR about +1.6
+    check("end to end: an undecided screen at 5,000 pairs prints PROMOTE", st["decision"] is None and "CAP RULE" in tail and "PROMOTE" in tail, (st["decision"], st["llr"], tail[-200:]))
 print("== OK ==" if not bad else f"== {len(bad)} FAILED =="); sys.exit(1 if bad else 0)

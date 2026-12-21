@@ -4,11 +4,21 @@ Settings that screened POSITIVE but did not cross a bound at the 10,000-game
 cap. House rule (owner call 2026-09-12): **one screen per idea, plus at most
 one extension when the bound is close.** At the cap, read match.py's own
 "approx. N more games to accept/reject" line: if N <= 4,000 (about 14,000 games
-total), run ONE extension tranche and let it decide; if N is larger, the screen
-is a NULL. A NULL is not swept across more points and never gets a second
-extension -- it lands here instead. When the list is long
-enough, every independent entry is armed together as ONE arm and measured in a
-single run that goes all the way.
+total), run ONE extension tranche and let it decide. If N is larger, match.py's
+`CAP RULE` line decides (added 21.12.2026): LLR +1.30 or more at 5,000 pairs
+goes to the timed 50+0.5 run, anything lower is a NULL. A NULL is not swept
+across more points and never gets a second extension -- it lands here instead.
+When the list is long enough, every independent entry is armed together as ONE
+arm and measured in a single run that goes all the way.
+
+Why +1.30: with a true gain of +3.6 Elo, a screen crosses the +2.944 bound inside
+the cap only 11.5% of the time. With the cap rule it moves on 50.5% of the time,
+and a change worth nothing moves on 4.4% of the time. Both numbers are
+simulated from the pentanomial shape of recent screens and count an extension as
+moving on. The `CAP RULE` line also says when an extension is due (EXTEND). A
+promoted change gets a confirm run. It is not accepted yet, and its screen Elo
+stays out of the ledger. The rule is not applied to lists 1 and 2, which are
+older.
 
 Why a bundle at all: each of these is inside its own error bar, so no single
 one can be resolved without spending a full campaign on a sub-1-Elo effect.

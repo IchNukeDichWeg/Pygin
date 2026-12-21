@@ -54,7 +54,9 @@ Usage::
                      [--sprt] [--sprt-min-pairs N]            (SPRT early-stop: quit as soon as the result is
                                                                provably good/bad instead of playing the whole
                                                                budget -- default [0, 4] normalized, a=b=0.05;
-                                                               override --sprt-elo0/elo1/alpha/beta/model)
+                                                               override --sprt-elo0/elo1/alpha/beta/model.
+                                                               A screen still undecided at 5,000 pairs
+                                                               prints CAP RULE: extend, promote or NULL)
                      [--sprt-resume state.json]               (pool this tranche with the earlier ones in that
                                                                file: the LLR continues instead of restarting.
                                                                WARNS (does not refuse) on a changed config
@@ -293,6 +295,49 @@ except Exception:
 # than a verdict -- and where the point is to kill the clearly-bad cheaply
 # rather than to measure anything precisely.
 SPRT_MIN_PAIRS = 250
+
+# What an UNDECIDED screen means at its cap (docs/null_bundle.md). Filing every
+# one as NULL threw away most real gains: at a true +3.6 Elo a [0,4] screen
+# reaches the +2.944 bound inside 5,000 pairs only 11.5% of the time. Promoting
+# at LLR >= +1.30 raises that to 50.5%; a change worth 0 Elo gets through 4.4%
+# of the time (counting an extension as passed; simulated 21.12.2026 with testing/sprt.py on the pentanomial
+# shape of recent screens). It buys a timed confirm run, nothing else: it is
+# not an accept and never a ledger number. Calibrated for this cap and these
+# default bounds only, so cap_rule_line() stays silent on anything else.
+SPRT_CAP_PROMOTE_LLR = 1.3
+SPRT_CAP_PAIRS = 5000
+SPRT_CAP_EXTEND_GAMES = 4000    # owner's rule 12.09.2026: bound this close = extend once
+SPRT_CAP_CONFIRM_TC = 50.0      # at this base clock a run IS the confirm
+
+
+def cap_rule_line(si, n_pairs, stopped=False):
+    """The extend / promote / NULL line for a screen that ended undecided at the
+    cap, or None when the rule does not apply. `n_pairs` = all pairs behind the LLR."""
+    cfg = (si or {}).get("cfg")
+    if not cfg or stopped or si.get("decided") or si.get("llr") is None:
+        return None
+    if (cfg["elo0"], cfg["elo1"], cfg["alpha"], cfg["beta"], cfg["model"]) \
+            != (0.0, 4.0, 0.05, 0.05, "normalized"):
+        return None
+    # uci/uci_match.py shares write_summary and sets no "tc_base": no rule there.
+    if "tc_base" not in si or (si["tc_base"] or 0) >= SPRT_CAP_CONFIRM_TC:
+        return None
+    # 2% slack below: voided games lose a few pairs. None above: past the cap
+    # it is an extension, which has its own rule.
+    if not 0.98 * SPRT_CAP_PAIRS <= n_pairs <= SPRT_CAP_PAIRS:
+        return None
+    lo, hi = _sprt.bounds(cfg["alpha"], cfg["beta"])
+    bound = hi if si["llr"] > 0 else lo
+    # the LLR grows about linearly with games
+    more = 2 * n_pairs * (bound / si["llr"] - 1) if si["llr"] else float("inf")
+    if more <= SPRT_CAP_EXTEND_GAMES:
+        return (f"CAP RULE: LLR {si['llr']:+.3f}, bound about {more:,.0f} games"
+                f" away -> EXTEND once (docs/null_bundle.md)")
+    if si["llr"] >= SPRT_CAP_PROMOTE_LLR:
+        return (f"CAP RULE: LLR {si['llr']:+.3f} >= {SPRT_CAP_PROMOTE_LLR:+.3f}"
+                f" -> PROMOTE to the 50+0.5 run (not an accept; docs/null_bundle.md)")
+    return (f"CAP RULE: LLR {si['llr']:+.3f} < {SPRT_CAP_PROMOTE_LLR:+.3f}"
+            f" -> NULL")
 
 
 # ---------------------------------------------------------------------- #
@@ -1524,6 +1569,10 @@ def write_summary(fh, e1, e2, tally, total_games, start_t, stopped,
         else:
             lines.append("SPRT verdict: no decision within the game budget "
                          "(inconclusive -- read the Elo / ptnml above).")
+            _cap = cap_rule_line(si, sum(tally["penta"].values())
+                                 + (si.get("base_pairs") or 0), stopped)
+            if _cap:
+                lines.append(_cap)
     # FI-103: outside the llr-is-not-None branch on purpose -- a tranche that
     # ended before SPRT_MIN_PAIRS still wrote a state file, and that is exactly
     # the run whose ptnml would otherwise be stranded.
@@ -2675,6 +2724,9 @@ def main():
     sprt_state = {"cfg": sprt_cfg, "llr": None, "lower": None, "upper": None,
                   "decision": None, "decided": None, "last_n": 0,
                   "base_pairs": sum(base_penta),
+                  # base clock in seconds, None off the clock: the cap rule is
+                  # for screens and must not speak on the 50+0.5 confirm.
+                  "tc_base": TC_SECONDS if MODE == "clock" else None,
                   "resume_path": sprt_resume_path, "resume_auto": sprt_resume_auto}
 
     # Build schedule of (round_no, fen, white_is_e1) tuples once -- same in both
