@@ -1435,7 +1435,6 @@ int nnue_load(const char* path)
 #ifdef NN_PAIRS
     n.has_pairs = n.feature_set == 2;
 #endif
-    n.pair_base = n.kb * 768;
     if ((n.feature_set != 0 && n.feature_set != 1 && !n.has_pairs)
         || n.h < 8 || n.h > NN_H_MAX
         || n.tdim < 0 || n.tdim > NN_T_MAX
@@ -1447,6 +1446,7 @@ int nnue_load(const char* path)
         || qa != NN_QA || qb != NN_QB || ocp != 400) {
         fclose(f); return 5;
     }
+    n.pair_base = n.kb * 768;      /* after the range test: kb is file data */
     n.in2 = 2 * n.h + n.tdim;
     n.in2p = (n.in2 + 15) & ~15;
     n.d2p = (n.d2 + 15) & ~15;
