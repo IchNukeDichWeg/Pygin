@@ -3136,7 +3136,8 @@ void set_probcut_store(int v) { g_probcut_store = v ? 1 : 0; }
 static int g_eval_swing_hist = 0;
 void set_eval_swing_hist(int v) { g_eval_swing_hist = v ? 1 : 0; }
 
-/* ALPHA_RAISE (22.12.2026, PENDING --nodes screen vs v70; v70 audit I-02):
+/* ALPHA_RAISE (22.12.2026, NULL the same day: +0.90 +/- 4.0 over 10,000 games
+ * at 1.75M nodes vs v70, LLR -0.16, null bundle list 2; v70 audit I-02):
  * once a move raises alpha at a PV node (depth 3 to 11), the moves after it
  * are searched one ply shallower, because a second raise in the same node is
  * rare. Each further raise takes another ply. negamax only, not the root.

@@ -47,6 +47,7 @@ Measured at 1.75M nodes on the AWS box (2x c5a.24xlarge, run 2), full
 | `NNUE_FINNY` | False | True | v69, 10+0.1 | +1.11 +/- 4.3 | -0.084 | `NNUE/campaigns/box_2026-12-20/sprt_engine_finny_vs_cengine_tc10+0.1.json` |
 | `RESEARCH_ADJ` | False | True | v69 | +3.09 +/- 4.1 | +1.058 | `NNUE/campaigns/box_2026-12-20/sprt_engine_researchadj_vs_cengine_n1750000.json` |
 | `FUT_IMPROVING` | 0 | 1 | v70 | +0.49 +/- 4.0 | -0.424 | `NNUE/campaigns/box_2026-12-22/sprt_fut_improving_v70.json` |
+| `ALPHA_RAISE` | False | True | v70 | +0.90 +/- 4.0 | -0.155 | `NNUE/campaigns/box_2026-12-22/sprt_engine_alpharaise_vs_cengine_n1750000.json` |
 
 SINGEXT_MARGIN 1 estimated about 11,300 more games to accept at the cap and
 SINGEXT_MIN_DEPTH 6 about 9,600, so neither got an extension.
@@ -63,7 +64,8 @@ The two SINGEXT entries were measured together as `bundle2` in box run 4
 RESEARCH_ADJ (box run 4) estimated about 17,800 more games at the cap, so it
 got no extension.
 FUT_IMPROVING (box runs 4 and 5) played 9,958 games in two tranches. Its LLR is
-below the +1.30 of the cap rule, so it is a NULL.
+below the +1.30 of the cap rule, so it is a NULL. The same holds for ALPHA_RAISE
+(box run 5, 10,000 games).
 
 Every entry measured at 10+0.1, 48 workers, 2x EPYC 7443, against the v63 tree,
 full 10,000-game budget, no bound crossed.

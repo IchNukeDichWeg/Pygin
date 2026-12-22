@@ -1823,7 +1823,8 @@ class Engine:
     # grandparent's killers. False = v69 node-exact.
     KILLER_CLEAR = False
     # MALUS_SHRINK (18.12.2026, REJECTED 22.12.2026 vs v70: ACCEPT H0 after
-    # 3,636 games at 1.75M nodes, -13.10 +/- 6.6, LLR -2.97; survey small items): at a quiet cutoff the quiets tried before the cutter get
+    # 3,636 games at 1.75M nodes, -13.10 +/- 6.6, LLR -2.97; survey
+    # small items): at a quiet cutoff the quiets tried before the cutter get
     # bonus * 8 / (8 + q) as malus by their place q in the order, not a flat
     # one. Main history and continuation rows. False = v69 node-exact.
     MALUS_SHRINK = False
@@ -1853,7 +1854,8 @@ class Engine:
     # re-searched one ply deeper when it beat the best score by more than
     # 50 cp, one ply shallower when by less than 8 cp. False = v69.
     RESEARCH_ADJ = False
-    # ALPHA_RAISE (22.12.2026, PENDING --nodes screen vs v70; v70 audit I-02):
+    # ALPHA_RAISE (22.12.2026, NULL the same day: +0.90 +/- 4.0 over 10,000
+    # games at 1.75M nodes vs v70, LLR -0.16, null bundle list 2; v70 audit I-02):
     # each time a move raises alpha at a PV node (depth 3 to 11), the moves
     # after it are searched one ply shallower. False = v70.
     ALPHA_RAISE = False
@@ -1874,7 +1876,8 @@ class Engine:
     # same entry lost 5.42, so the prior is mixed. False = v69 node-exact.
     EVAL_SWING_HIST = False
     # FUT_IMPROVING (21.12.2026, NULL 22.12.2026 vs v70: +0.49 +/- 4.0 over
-    # 9,958 games at 1.75M nodes, LLR -0.42, null bundle list 2; v70 audit B-01): the IMPROVING term of frontier futility has the wrong sign, so a
+    # 9,958 games at 1.75M nodes, LLR -0.42, null bundle list 2; v70 audit
+    # B-01): the IMPROVING term of frontier futility has the wrong sign, so a
     # node whose eval declines cuts FEWER quiets. 1 = the documented rule
     # (margin 110), 2 = no term (150), 0 = v70 node-exact (190).
     FUT_IMPROVING = 0
