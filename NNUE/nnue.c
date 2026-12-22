@@ -275,10 +275,53 @@ static inline const int16_t* nn_pair_col(int a, int b)
 #ifndef NN_TILE
 #define NN_TILE 64              /* int16 lanes held in registers per pass */
 #endif
+#ifdef __AVX2__
+#include <immintrin.h>
+/* The same pass with the sums in eight named registers. gcc keeps the array
+ * v[] of the portable loop below in memory, a load and a store per column.
+ * On an EPYC 7R32 (gcc 13) a pairs net ran at 1.09M nps through that loop and
+ * runs at 1.72M through this one; the shipped net without pairs, 1.87M. */
+static inline void nn_apply_cols_avx2(int16_t* restrict d,
+                                      const int16_t* restrict s,
+                                      const int16_t* const* add, int na,
+                                      const int16_t* const* sub, int ns, int h)
+{
+#define NN_V(p, j) _mm256_loadu_si256((const __m256i*)(p) + (j))
+#define NN_EACH8(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7)
+#define NN_LD(j) __m256i v##j = NN_V(s + t, j);
+#define NN_AD(j) v##j = _mm256_add_epi16(v##j, NN_V(c, j));
+#define NN_SB(j) v##j = _mm256_sub_epi16(v##j, NN_V(c, j));
+#define NN_ST(j) _mm256_storeu_si256((__m256i*)(d + t) + (j), v##j);
+    for (int t = 0; t < h; t += 128) {
+        NN_EACH8(NN_LD)
+        for (int k = 0; k < na; k++) {
+            const int16_t* c = add[k] + t;
+            NN_EACH8(NN_AD)
+        }
+        for (int k = 0; k < ns; k++) {
+            const int16_t* c = sub[k] + t;
+            NN_EACH8(NN_SB)
+        }
+        NN_EACH8(NN_ST)
+    }
+#undef NN_ST
+#undef NN_SB
+#undef NN_AD
+#undef NN_LD
+#undef NN_EACH8
+#undef NN_V
+}
+#endif
 static void nn_apply_cols(int16_t* restrict d, const int16_t* restrict s,
                           const int16_t* const* add, int na,
                           const int16_t* const* sub, int ns, int h)
 {
+#ifdef __AVX2__
+    if ((h & 127) == 0) {
+        nn_apply_cols_avx2(d, s, add, na, sub, ns, h);
+        return;
+    }
+#endif
     if ((h & (NN_TILE - 1)) == 0) {
         for (int t = 0; t < h; t += NN_TILE) {
             int16_t v[NN_TILE];
@@ -480,11 +523,13 @@ static void nn_acc_refresh_persp(const Board* b, NNAccum* a, int persp)
         nn_refresh_pairs_net(b, acc, persp, mirror, bucket, h);
         return;
     }
-#ifdef __aarch64__
+#if defined(__aarch64__) || defined(__AVX2__)
     /* one fused pass over all pieces: the sums stay in registers, so each
      * piece costs one load per vector instead of load + load + store.
-     * arm64 only: on an EPYC 7R32 (gcc 13, AVX2) the same pass cost about 9%
-     * of the whole NPS, so x86 keeps the piece-by-piece loop below. */
+     * x86 needs nn_apply_cols_avx2 for that: through the portable loop this
+     * pass cost about 9% of the whole NPS on an EPYC 7R32 (gcc 13). With it,
+     * +1.8% +/- 0.6 against the piece-by-piece loop below (12 pairs, bench 13,
+     * same CPU, other jobs running). */
     const int16_t* cols[32];       /* a legal board has at most 32 pieces;
                                     * a direct caller's extra ones are not
                                     * summed (cuci rejects such a position) */
