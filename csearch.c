@@ -3135,6 +3135,16 @@ void set_probcut_store(int v) { g_probcut_store = v ? 1 : 0; }
 static int g_eval_swing_hist = 0;
 void set_eval_swing_hist(int v) { g_eval_swing_hist = v ? 1 : 0; }
 
+/* ALPHA_RAISE (22.12.2026, PENDING --nodes screen vs v70; v70 audit I-02):
+ * once a move raises alpha at a PV node (depth 3 to 11), the moves after it
+ * are searched one ply shallower, because a second raise in the same node is
+ * rare. Each further raise takes another ply. negamax only, not the root.
+ * The TT entry carries the lower depth and may still replace the entry the
+ * null-window scout left at the full depth: without that the depth rule
+ * dropped the exact result and kept the scout's bound. 0 = v70 node-exact. */
+static int g_alpha_raise = 0;
+void set_alpha_raise(int v) { g_alpha_raise = v ? 1 : 0; }
+
 /* gravity update toward +-HIST_MAX (same shape as the Python history tables) */
 static inline void hist_update(int color, int fromto, int bonus, uint64_t thr)
 {
@@ -5591,6 +5601,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         }
     }
     int alpha_orig = alpha;                          /* AFTER the TT narrowing */
+    int ar_cut = 0;                    /* ALPHA_RAISE: plies taken off depth */
     int is_pv = (beta - alpha) > 1;
 
     /* P-03: IIR -- no TT move here, so ordering is blind; go shallower.
@@ -6236,6 +6247,11 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             pv_store(ply, m);
 
         if (v > best) { best = v; best_move = m; }
+        if (g_alpha_raise && is_pv && v > alpha && v < beta && depth > 2
+                && depth < 12 && v > -MATE_THRESH && v < MATE_THRESH) {
+            depth--;                                 /* ALPHA_RAISE */
+            ar_cut++;
+        }
         if (v > alpha) alpha = v;
         if (alpha >= beta) {                         /* fail-hard cutoff */
             if (g_capt_hist) {                       /* CAPT_HIST: the cutter
@@ -6377,7 +6393,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                     || (best > static_eval && flag != TT_UPPER)))
             corr_full_update(b, best - static_eval, depth);
         int replace = (cur_key == key)
-                    ? (TT_DEPTH(cur) <= depth
+                    ? (TT_DEPTH(cur) <= depth + ar_cut
                        && !tt_exact_shield(cur, depth, flag))   /* FI-48 */
                     : (TT_GEN(cur) != (int)(uint16_t)g_gen
                        || TT_DEPTH(cur) + tt_exact_bonus(cur) <= depth);
@@ -7013,7 +7029,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 81; }  /* 81 = set_threat_hist_qs;
+int csearch_abi(void) { return 82; }  /* 82 = set_alpha_raise;
+                                       * 81 = set_threat_hist_qs;
                                        * 80 = set_qs_lazy_bound;
                                        * 79 = set_fut_improving;
                                        * 78 = cs_pv_walk; 77 = set_eval_swing_hist;
