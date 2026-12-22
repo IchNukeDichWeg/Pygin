@@ -3038,7 +3038,7 @@ static inline uint32_t pick_next(uint32_t* mv, int* sc, int i, int n)
 static int g_tt_cut_bonus = 0;
 void set_tt_cut_bonus(int v) { g_tt_cut_bonus = v ? 1 : 0; }
 
-/* KILLER_CLEAR (18.12.2026, PENDING --nodes screen vs v69; engine survey
+/* KILLER_CLEAR (18.12.2026, PENDING --nodes screen vs v70; engine survey
  * small items): every negamax node clears the killers of ply+2, its
  * grandchildren (same side to move), on entry, as Stockfish did for years.
  * Killers are ply-indexed, so without this a node inherits the killers a
@@ -3047,7 +3047,7 @@ void set_tt_cut_bonus(int v) { g_tt_cut_bonus = v ? 1 : 0; }
 static int g_killer_clear = 0;
 void set_killer_clear(int v) { g_killer_clear = v ? 1 : 0; }
 
-/* MALUS_SHRINK (18.12.2026, PENDING --nodes screen vs v69; engine survey
+/* MALUS_SHRINK (18.12.2026, PENDING --nodes screen vs v70; engine survey
  * small items): at a quiet cutoff the quiets tried before the cutter get a
  * malus that shrinks with their place in the order, bonus * 8 / (8 + q):
  * full for the first, half at the 9th, a quarter at the 25th. Moves the
@@ -3101,7 +3101,7 @@ void set_fut_best(int v) { g_fut_best = v ? 1 : 0; }
 static int g_research_adj = 0;
 void set_research_adj(int v) { g_research_adj = v ? 1 : 0; }
 
-/* MULTICUT_SCORE (20.12.2026, PENDING --nodes screen vs v69; engine survey
+/* MULTICUT_SCORE (20.12.2026, PENDING --nodes screen vs v70; engine survey
  * 4.17, Hobbes PR 454: +5.36 STC, +4.62 LTC): the multicut reads the
  * exclusion search's own score. v69 cuts when the singular BOUND reaches
  * beta and returns that bound; this cuts when the SCORE reaches beta (the
@@ -3110,7 +3110,7 @@ void set_research_adj(int v) { g_research_adj = v ? 1 : 0; }
 static int g_multicut_score = 0;
 void set_multicut_score(int v) { g_multicut_score = v ? 1 : 0; }
 
-/* PROBCUT_STORE (20.12.2026, PENDING --nodes screen vs v69; engine survey
+/* PROBCUT_STORE (20.12.2026, PENDING --nodes screen vs v70; engine survey
  * 4.17, JustBot PR 169: +4.32): a ProbCut cut stores what it proved, a
  * LOWER bound at the verified depth (depth - red + 1) with the capture as
  * TT move. v69 returned without a store, so a later visit had neither the
@@ -3119,7 +3119,7 @@ void set_multicut_score(int v) { g_multicut_score = v ? 1 : 0; }
 static int g_probcut_store = 0;
 void set_probcut_store(int v) { g_probcut_store = v ? 1 : 0; }
 
-/* EVAL_SWING_HIST (20.12.2026, PENDING --nodes screen vs v69; spec in
+/* EVAL_SWING_HIST (20.12.2026, PENDING --nodes screen vs v70; spec in
  * docs/engine_survey_ports.md section 2, JustBot PR 196: +8.44 at 40+0.4,
  * Hobbes +1.63): the parent's quiet move is judged by how the static eval
  * moved. v = -(our eval + the parent's eval) is what the move gained for

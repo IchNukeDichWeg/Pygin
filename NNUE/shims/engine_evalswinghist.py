@@ -1,6 +1,6 @@
 """NNUE/shims/engine_evalswinghist.py -- quiet history from the static-eval swing.
 
-v69 exactly (cengine defaults), with EVAL_SWING_HIST = True. One variable.
+v70 exactly (cengine defaults), with EVAL_SWING_HIST = True. One variable.
 
 WHAT IT DOES. The quiet move that led to a node gains or loses butterfly history by how
 far it moved the static eval, clamped to [-3, 9] (a depth-6 cutoff is worth
@@ -13,7 +13,7 @@ is mixed.
 Search decisions only, so the screen is fixed-node:
 
     python3 match.py NNUE/shims/engine_evalswinghist.py cengine.py 5000 0 \\
-        --nodes 1750000 --workers 0 --seed 69 \\
+        --nodes 1750000 --workers 0 --seed 70 \\
         --sprt --sprt-min-pairs 1500
 
 A screen ACCEPT is confirmed timed on the fixed 50+0.5 budget.
@@ -23,4 +23,4 @@ import cengine
 
 
 class Engine(cengine.Engine):
-    EVAL_SWING_HIST = True      # the one variable (v69: False)
+    EVAL_SWING_HIST = True      # the one variable (v70: False)

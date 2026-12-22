@@ -1815,13 +1815,13 @@ class Engine:
     # 12,211 games, LLR +2.947. Timed 50+0.5 confirm OWED (next box run): a TT cutoff that fails high on a quiet TT move gives that move
     # the usual depth^2 main-history bonus. False = v69 node-exact.
     TT_CUT_BONUS = False
-    # KILLER_CLEAR (18.12.2026, PENDING --nodes screen vs v69; survey small
+    # KILLER_CLEAR (18.12.2026, PENDING --nodes screen vs v70; survey small
     # items): every negamax node clears the killers of ply+2 on entry, so
     # grandchildren start from this subtree's cutoffs, not a sibling's.
     # Overlaps KILLER_INHERIT (off), which would then always copy the
     # grandparent's killers. False = v69 node-exact.
     KILLER_CLEAR = False
-    # MALUS_SHRINK (18.12.2026, PENDING --nodes screen vs v69; survey small
+    # MALUS_SHRINK (18.12.2026, PENDING --nodes screen vs v70; survey small
     # items): at a quiet cutoff the quiets tried before the cutter get
     # bonus * 8 / (8 + q) as malus by their place q in the order, not a flat
     # one. Main history and continuation rows. False = v69 node-exact.
@@ -1856,17 +1856,17 @@ class Engine:
     # each time a move raises alpha at a PV node (depth 3 to 11), the moves
     # after it are searched one ply shallower. False = v70.
     ALPHA_RAISE = False
-    # MULTICUT_SCORE (20.12.2026, PENDING --nodes screen vs v69; engine
+    # MULTICUT_SCORE (20.12.2026, PENDING --nodes screen vs v70; engine
     # survey 4.17, Hobbes +5.36 / +4.62): multicut when the exclusion
     # search's score (not only its bound) reaches beta, returning the
     # midpoint of that score and beta. False = v69 node-exact.
     MULTICUT_SCORE = False
-    # PROBCUT_STORE (20.12.2026, PENDING --nodes screen vs v69; engine
+    # PROBCUT_STORE (20.12.2026, PENDING --nodes screen vs v70; engine
     # survey 4.17, JustBot +4.32): a ProbCut cut stores its verified LOWER
     # bound and the capture in the TT instead of leaving no entry.
     # False = v69 node-exact.
     PROBCUT_STORE = False
-    # EVAL_SWING_HIST (20.12.2026, PENDING --nodes screen vs v69; engine
+    # EVAL_SWING_HIST (20.12.2026, PENDING --nodes screen vs v70; engine
     # survey 4.17, JustBot +8.44 at 40+0.4, Hobbes +1.63): the quiet move
     # that led to a node gains or loses butterfly history by the static-eval
     # swing it caused, clamped to [-3, 9]. Needs IMPROVING. PRIOR_CM on the
