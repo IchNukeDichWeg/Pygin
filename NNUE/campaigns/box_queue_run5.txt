@@ -1,0 +1,36 @@
+# Run 5, box A: the job queue scripts/box_queue.py reads before EVERY job
+# (--queue NNUE/campaigns/box_queue_run5.txt), so a line pushed to main while
+# the box runs is picked up at the next job. Box B reads
+# box_queue_run5_b.txt. A job sits in ONE of the two files, never in both.
+# Format: `name: <match.py arguments>`. HALF becomes cores/2 on the box.
+# `name@9h: ...` = the job needs 9 h; it waits while less is left before the
+# deadline, and a shorter job behind it runs instead. Order is priority. A
+# name already in ~/box_results/done.txt is skipped, so never reuse a name.
+#
+# Base: main after v70 (cengine.py, bench 683,814, the same tree as v70).
+# Every arm is one default-off toggle; its shim docstring carries the WHY.
+#
+# Instruments (stated here, before the run):
+#   nodes    --nodes 1750000, workers 0, SPRT [0,4] normalized, min 1,500
+#            pairs, seed 70, openings 0-4999. For search-decision changes.
+#   timed    10+0.1, workers cores/2, same SPRT, seed and openings. For the
+#            pawn-pair net, which costs NPS.
+#   confirm  50+0.5, workers cores/2, openings 5000-9999, no SPRT.
+#   ladder   120+1, 480 games against one rated engine, seed 62, no SPRT.
+# A screen ACCEPT is a verdict, not a number. All accepts of this run share
+# one 50+0.5 confirm with TT_CUT_BONUS (docs/null_bundle.md).
+bench: 683814
+# Continues job 19 of run 4 (+1.15 +/- 6.9 at 3,326 games, undecided). The
+# state file is a COPY outside the checkout, because the runner resets the
+# checkout before every job:
+#   mkdir -p /root/run5 && cp NNUE/campaigns/box_2026-12-20/sprt_fut_improving_v70.json /root/run5/
+# Copy the original again before any rerun of this job, or the games already
+# played count twice. The result stays in /root/run5, not in ~/box_results.
+futimproving-resume: NNUE/shims/engine_fut_improving.py cengine.py 3316 0 --nodes 1750000 --workers 0 --seed 70 --sprt --sprt-min-pairs 1500 --offset 1684 --sprt-resume /root/run5/sprt_fut_improving_v70.json
+alpharaise-screen: NNUE/shims/engine_alpharaise.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 70 --sprt --sprt-min-pairs 1500
+qslazybound-screen: NNUE/shims/engine_qslazybound.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 70 --sprt --sprt-min-pairs 1500
+threathistqs-screen: NNUE/shims/engine_threathistqs.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 70 --sprt --sprt-min-pairs 1500
+probcutstore-screen: NNUE/shims/engine_probcutstore.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 70 --sprt --sprt-min-pairs 1500
+# The shared confirm. It waits for the last screen of BOTH boxes, then gets its
+# line here (engine_accepts5.py holds TT_CUT_BONUS and every accept):
+# accepts5-confirm@7.2h: NNUE/shims/engine_accepts5.py cengine.py 5000 5000 --workers HALF --tc 50+0.5 --seed 70
