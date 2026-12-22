@@ -3047,8 +3047,8 @@ void set_tt_cut_bonus(int v) { g_tt_cut_bonus = v ? 1 : 0; }
 static int g_killer_clear = 0;
 void set_killer_clear(int v) { g_killer_clear = v ? 1 : 0; }
 
-/* MALUS_SHRINK (18.12.2026, PENDING --nodes screen vs v70; engine survey
- * small items): at a quiet cutoff the quiets tried before the cutter get a
+/* MALUS_SHRINK (18.12.2026, REJECTED 22.12.2026 vs v70: ACCEPT H0 after 3,636
+ * games at 1.75M nodes, -13.10 +/- 6.6, LLR -2.97; engine survey small items): at a quiet cutoff the quiets tried before the cutter get a
  * malus that shrinks with their place in the order, bonus * 8 / (8 + q):
  * full for the first, half at the 9th, a quarter at the 25th. Moves the
  * ordering put first were the confident guesses, so their failure says

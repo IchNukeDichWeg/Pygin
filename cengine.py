@@ -1821,8 +1821,8 @@ class Engine:
     # Overlaps KILLER_INHERIT (off), which would then always copy the
     # grandparent's killers. False = v69 node-exact.
     KILLER_CLEAR = False
-    # MALUS_SHRINK (18.12.2026, PENDING --nodes screen vs v70; survey small
-    # items): at a quiet cutoff the quiets tried before the cutter get
+    # MALUS_SHRINK (18.12.2026, REJECTED 22.12.2026 vs v70: ACCEPT H0 after
+    # 3,636 games at 1.75M nodes, -13.10 +/- 6.6, LLR -2.97; survey small items): at a quiet cutoff the quiets tried before the cutter get
     # bonus * 8 / (8 + q) as malus by their place q in the order, not a flat
     # one. Main history and continuation rows. False = v69 node-exact.
     MALUS_SHRINK = False

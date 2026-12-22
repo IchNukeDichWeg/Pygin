@@ -10,13 +10,14 @@ and the continuation rows alike; the cutter's bonus is unchanged.
 WHY. Engine survey, small items: the early quiets were the ordering's confident guesses, so
 their failure carries more information than a late move's.
 
-Search decisions only, so the screen is fixed-node:
+RESULT. REJECTED 22.12.2026: ACCEPT H0 after 3,636 games, -13.10 +/- 6.6
+(stopped early), LLR -2.97. The toggle stays off.
+
+Search decisions only, so the screen was fixed-node:
 
     python3 match.py NNUE/shims/engine_malusshrink.py cengine.py 5000 0 \\
         --nodes 1750000 --workers 0 --seed 70 \\
         --sprt --sprt-min-pairs 1500
-
-A screen ACCEPT is confirmed timed on the fixed 50+0.5 budget.
 """
 
 import cengine
