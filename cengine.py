@@ -1872,8 +1872,8 @@ class Engine:
     # swing it caused, clamped to [-3, 9]. Needs IMPROVING. PRIOR_CM on the
     # same entry lost 5.42, so the prior is mixed. False = v69 node-exact.
     EVAL_SWING_HIST = False
-    # FUT_IMPROVING (21.12.2026, PENDING --nodes screen vs v70; v70 audit
-    # B-01): the IMPROVING term of frontier futility has the wrong sign, so a
+    # FUT_IMPROVING (21.12.2026, NULL 22.12.2026 vs v70: +0.49 +/- 4.0 over
+    # 9,958 games at 1.75M nodes, LLR -0.42, null bundle list 2; v70 audit B-01): the IMPROVING term of frontier futility has the wrong sign, so a
     # node whose eval declines cuts FEWER quiets. 1 = the documented rule
     # (margin 110), 2 = no term (150), 0 = v70 node-exact (190).
     FUT_IMPROVING = 0

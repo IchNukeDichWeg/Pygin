@@ -4289,7 +4289,8 @@ static int g_improving = 0;
 void set_improving(int v) { g_improving = v; }
 #define SEVAL_NONE INT32_MIN
 
-/* FUT_IMPROVING (21.12.2026, PENDING --nodes screen vs v70): what a
+/* FUT_IMPROVING (21.12.2026; value 1 NULL 22.12.2026 vs v70: +0.49 +/- 4.0
+ * over 9,958 games at 1.75M nodes, LLR -0.42; 2 not screened): what a
  * not-improving node does to the frontier futility margin.
  *   0 = v70 node-exact: + RFP_MARGIN/2, so 190 instead of 150 and FEWER
  *       quiets are cut -- the opposite of what P-04 was written to do.

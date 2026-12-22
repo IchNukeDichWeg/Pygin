@@ -11,13 +11,14 @@ declining node, but the term was added with the wrong sign and does the
 opposite. The wrong sign shipped inside the confirmed v68 bundle, so the fix
 is a search trade: -3.6% nodes at depth 12 over 60 positions, Elo unknown.
 
-Search decisions only, so the screen is fixed-node:
+RESULT. NULL 22.12.2026: +0.49 +/- 4.0 over 9,958 games in two tranches,
+LLR -0.42. In null bundle list 2; the toggle stays off.
+
+Search decisions only, so the screen was fixed-node:
 
     python3 match.py NNUE/shims/engine_fut_improving.py cengine.py 5000 0 \\
         --nodes 1750000 --workers 0 --seed 70 \\
         --sprt --sprt-min-pairs 1500
-
-A screen ACCEPT is confirmed timed on the fixed 50+0.5 budget.
 """
 
 import cengine
