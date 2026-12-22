@@ -1,12 +1,13 @@
 """NNUE/shims/engine_accepts5.py -- the accepted run-5 changes together.
 
 v70 exactly (cengine defaults), with TT_CUT_BONUS and every run-5 screen that
-accepts. The rule is in docs/null_bundle.md: several accepts in one batch share
+accepts or that the cap rule promotes. The rule is in docs/null_bundle.md: several accepts in one batch share
 one 50+0.5 confirm.
 
 TT_CUT_BONUS accepted in run 4 (pooled +5.56 +/- 3.7 over 12,211 games at
-1.75M nodes, vs v69) and is the first member. Add the others here before the
-confirm gets its queue line.
+1.75M nodes, vs v69) and is the first member. KILLER_CLEAR crossed no bound but
+the cap rule promoted it (+3.93 +/- 4.0 over 10,000 games, LLR +1.56). Add the
+others here before the confirm gets its queue line.
 
     python3 match.py NNUE/shims/engine_accepts5.py cengine.py 5000 5000 \\
         --workers $(($(nproc)/2)) --tc 50+0.5 --seed 70
@@ -17,3 +18,4 @@ import cengine
 
 class Engine(cengine.Engine):
     TT_CUT_BONUS = True       # v70: False
+    KILLER_CLEAR = True       # v70: False

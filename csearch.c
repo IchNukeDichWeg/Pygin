@@ -3038,8 +3038,9 @@ static inline uint32_t pick_next(uint32_t* mv, int* sc, int i, int n)
 static int g_tt_cut_bonus = 0;
 void set_tt_cut_bonus(int v) { g_tt_cut_bonus = v ? 1 : 0; }
 
-/* KILLER_CLEAR (18.12.2026, PENDING --nodes screen vs v70; engine survey
- * small items): every negamax node clears the killers of ply+2, its
+/* KILLER_CLEAR (18.12.2026, PROMOTED 22.12.2026 by the cap rule, confirm owed:
+ * +3.93 +/- 4.0 over 10,000 games at 1.75M nodes vs v70, LLR +1.56, no accept;
+ * engine survey small items): every negamax node clears the killers of ply+2, its
  * grandchildren (same side to move), on entry, as Stockfish did for years.
  * Killers are ply-indexed, so without this a node inherits the killers a
  * DIFFERENT subtree left at that ply; cleared, the grandchildren start

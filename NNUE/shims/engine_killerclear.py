@@ -8,13 +8,15 @@ inherits the killers a different subtree left at that ply.
 
 WHY. Engine survey, small items: Stockfish did this for years.
 
-Search decisions only, so the screen is fixed-node:
+RESULT. 22.12.2026: +3.93 +/- 4.0 over 10,000 games, LLR +1.56. No bound was
+crossed, but the cap rule (docs/null_bundle.md) promotes it to the 50+0.5
+confirm. It is not accepted yet.
+
+Search decisions only, so the screen was fixed-node:
 
     python3 match.py NNUE/shims/engine_killerclear.py cengine.py 5000 0 \\
         --nodes 1750000 --workers 0 --seed 70 \\
         --sprt --sprt-min-pairs 1500
-
-A screen ACCEPT is confirmed timed on the fixed 50+0.5 budget.
 """
 
 import cengine
