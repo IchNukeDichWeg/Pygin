@@ -3102,8 +3102,9 @@ void set_fut_best(int v) { g_fut_best = v ? 1 : 0; }
 static int g_research_adj = 0;
 void set_research_adj(int v) { g_research_adj = v ? 1 : 0; }
 
-/* MULTICUT_SCORE (20.12.2026, PENDING --nodes screen vs v70; engine survey
- * 4.17, Hobbes PR 454: +5.36 STC, +4.62 LTC): the multicut reads the
+/* MULTICUT_SCORE (20.12.2026, REJECTED 23.12.2026 vs v70: ACCEPT H0 after
+ * 5,879 games at 1.75M nodes, -8.22 +/- 5.3, LLR -2.96; engine survey 4.17,
+ * Hobbes PR 454: +5.36 STC, +4.62 LTC): the multicut reads the
  * exclusion search's own score. v69 cuts when the singular BOUND reaches
  * beta and returns that bound; this cuts when the SCORE reaches beta (the
  * search is fail-soft, so it can pass a bound below beta) and returns the

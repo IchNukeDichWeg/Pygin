@@ -1859,8 +1859,9 @@ class Engine:
     # each time a move raises alpha at a PV node (depth 3 to 11), the moves
     # after it are searched one ply shallower. False = v70.
     ALPHA_RAISE = False
-    # MULTICUT_SCORE (20.12.2026, PENDING --nodes screen vs v70; engine
-    # survey 4.17, Hobbes +5.36 / +4.62): multicut when the exclusion
+    # MULTICUT_SCORE (20.12.2026, REJECTED 23.12.2026 vs v70: ACCEPT H0 after
+    # 5,879 games at 1.75M nodes, -8.22 +/- 5.3, LLR -2.96; engine survey 4.17,
+    # Hobbes +5.36 / +4.62): multicut when the exclusion
     # search's score (not only its bound) reaches beta, returning the
     # midpoint of that score and beta. False = v69 node-exact.
     MULTICUT_SCORE = False

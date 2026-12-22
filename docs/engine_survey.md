@@ -131,7 +131,7 @@ main. The sections in 4 still describe the ideas as of the first pass.
 | 4.17 Futility raises the fail-soft best | FUT_BEST | NULL | −1.46 ±4.0, 10,000 games at 1.75M nodes, LLR −1.48 |
 | Check extension off | CHECK_EXT_BUDGET 0 | SHIPPED v70 | screen +15.71 ±6.7 at 1.75M nodes (stopped early); bundle confirm +24.60 ±4.0 at 50+0.5 |
 | 4.17 Re-search depth from the scout's score | RESEARCH_ADJ | NULL (null bundle) | +3.09 ±4.1, 10,000 games at 1.75M nodes, LLR +1.06 |
-| 4.17 Singular search score in multicut | MULTICUT_SCORE | built, `--nodes` screen pending | |
+| 4.17 Singular search score in multicut | MULTICUT_SCORE | REJECTED | −8.22 ±5.3 (stopped early), H0 at 5,879 games at 1.75M nodes |
 | 4.17 TT store on a ProbCut cut | PROBCUT_STORE | built, `--nodes` screen pending | |
 | 4.17 Quiet history from the eval swing | EVAL_SWING_HIST | built, `--nodes` screen pending | |
 
@@ -166,7 +166,7 @@ toggles on v69, each with a shim in `NNUE/shims/` and a line in
 | `FUT_BEST` | futility pruning raises the fail-soft best (4.17) | `--nodes 1.75M` |
 | `CHECK_EXT_BUDGET` 0 | no check extension | `--nodes 1.75M` |
 | `RESEARCH_ADJ` | the scout's score sets the re-search depth (4.17) | `--nodes 1.75M` |
-| `MULTICUT_SCORE` | multicut on the singular search's score (4.17) | `--nodes 1.75M` |
+| `MULTICUT_SCORE` | multicut on the singular search's score (4.17) | `--nodes 1.75M`: REJECTED −8.22 ±5.3 (5,879 games, stopped early) |
 | `PROBCUT_STORE` | TT store when ProbCut cuts (4.17) | `--nodes 1.75M` |
 | `EVAL_SWING_HIST` | quiet history from the eval swing (4.17) | `--nodes 1.75M` |
 
