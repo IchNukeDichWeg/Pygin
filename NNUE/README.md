@@ -27,7 +27,7 @@ so check an NNUE-side change by running `bench` before and after it (it must
 not move), never against a number copied from a doc. For reference, v70
 benches 683,814.
 
-## Pawn-pair inputs (N8, built 21.12.2026, not trained yet)
+## Pawn-pair inputs (N8, built 21.12.2026, screen accepted 22.12.2026)
 
 Feature set 2 adds one input for each pair of pawns on the same or adjacent
 files: 1,536 rows after the 6,144 piece rows (spec in docs/DESIGN_nnue.md).
@@ -39,7 +39,12 @@ A pairs net costs speed. Saved with zero pair rows, so the search is
 node-identical, v15 runs 10.6% to 11.1% slower on the Mac (nps13 d13). The
 cost is the pair columns that a pawn move changes, about 10 to 30 per
 perspective. At ~1.16 Elo per 1% NPS, the pairs must win about 12 Elo at
-fixed nodes to break even.
+fixed nodes to break even. On x86 (EPYC 7R32) a trained pairs net runs about
+8% slower.
+
+The first trained pairs net was accepted against v70 on the clock, so with its
+speed cost included: 7,729 games at 10+0.1, stopped early, LLR +2.947. The
+50+0.5 confirm is owed, and v70's net stays the default until then.
 
 Training: `train.py --pawn-pairs --pairs-only --init <checkpoint>` trains
 only the pair rows on top of a frozen net. One cached epoch over 4M

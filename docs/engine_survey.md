@@ -1408,9 +1408,12 @@ features.
 **Cost.** Smaller than N7 and a good first step toward it: the same incremental
 machinery on a small feature set. 2 to 4 days plus training.
 
-**Status (21.12.2026): built, not trained.** Pygin keeps only the reachable
+**Status (22.12.2026): screen ACCEPT, confirm owed.** The first trained pairs
+net passed the timed 10+0.1 screen against v70: +8.27 ±4.9 over 7,729 games
+(stopped early), LLR +2.947. Pygin keeps only the reachable
 pairs, 1,536 rows instead of 4,560 (786 KB in int16 at H=256). Measured
 price on the Mac: -10.6% to -11.1% NPS with a node-identical zero-pair net.
+On x86 (EPYC 7R32) the trained net is about 8% slower.
 Details in NNUE/README.md.
 
 ### N9. Training changes seen in other engines
