@@ -1865,8 +1865,10 @@ class Engine:
     # search's score (not only its bound) reaches beta, returning the
     # midpoint of that score and beta. False = v69 node-exact.
     MULTICUT_SCORE = False
-    # PROBCUT_STORE (20.12.2026, PENDING --nodes screen vs v70; engine
-    # survey 4.17, JustBot +4.32): a ProbCut cut stores its verified LOWER
+    # PROBCUT_STORE (20.12.2026, NULL 23.12.2026 vs v70: +3.40 +/- 4.0 over
+    # 10,000 games at 1.75M nodes, LLR +1.24, just under the +1.30 of the cap
+    # rule, null bundle list 2; engine survey 4.17,
+    # JustBot +4.32): a ProbCut cut stores its verified LOWER
     # bound and the capture in the TT instead of leaving no entry.
     # False = v69 node-exact.
     PROBCUT_STORE = False

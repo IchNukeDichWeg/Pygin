@@ -8,13 +8,15 @@ eval.
 
 WHY. Engine survey 4.17: JustBot PR 169, +4.32 at 8+0.08.
 
-Search decisions only, so the screen is fixed-node:
+RESULT. NULL 23.12.2026: +3.40 +/- 4.0 over 10,000 games, LLR +1.24. That is
+just under the +1.30 of the cap rule (docs/null_bundle.md), so it went to null
+bundle list 2 and not to the confirm. The toggle stays off.
+
+Search decisions only, so the screen was fixed-node:
 
     python3 match.py NNUE/shims/engine_probcutstore.py cengine.py 5000 0 \\
         --nodes 1750000 --workers 0 --seed 70 \\
         --sprt --sprt-min-pairs 1500
-
-A screen ACCEPT is confirmed timed on the fixed 50+0.5 budget.
 """
 
 import cengine

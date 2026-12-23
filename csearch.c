@@ -3113,8 +3113,9 @@ void set_research_adj(int v) { g_research_adj = v ? 1 : 0; }
 static int g_multicut_score = 0;
 void set_multicut_score(int v) { g_multicut_score = v ? 1 : 0; }
 
-/* PROBCUT_STORE (20.12.2026, PENDING --nodes screen vs v70; engine survey
- * 4.17, JustBot PR 169: +4.32): a ProbCut cut stores what it proved, a
+/* PROBCUT_STORE (20.12.2026, NULL 23.12.2026 vs v70: +3.40 +/- 4.0 over 10,000
+ * games at 1.75M nodes, LLR +1.24, null bundle list 2; engine survey 4.17,
+ * JustBot PR 169: +4.32): a ProbCut cut stores what it proved, a
  * LOWER bound at the verified depth (depth - red + 1) with the capture as
  * TT move. v69 returned without a store, so a later visit had neither the
  * move nor the eval. Same replacement rule as negamax's final store.

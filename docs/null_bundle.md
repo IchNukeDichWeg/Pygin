@@ -50,6 +50,7 @@ Measured at 1.75M nodes on the AWS box (2x c5a.24xlarge, run 2), full
 | `ALPHA_RAISE` | False | True | v70 | +0.90 +/- 4.0 | -0.155 | `NNUE/campaigns/box_2026-12-22/sprt_engine_alpharaise_vs_cengine_n1750000.json` |
 | `QS_LAZY_BOUND` | False | True | v70 | +1.32 +/- 3.9 | +0.100 | `NNUE/campaigns/box_2026-12-22/sprt_engine_qslazybound_vs_cengine_n1750000.json` |
 | `THREAT_HIST_QS` | False | True | v70 | +1.60 +/- 4.1 | +0.221 | `NNUE/campaigns/box_2026-12-22/sprt_engine_threathistqs_vs_cengine_n1750000.json` |
+| `PROBCUT_STORE` | False | True | v70 | +3.40 +/- 4.0 | +1.238 | `NNUE/campaigns/box_2026-12-22/sprt_engine_probcutstore_vs_cengine_n1750000.json` |
 
 SINGEXT_MARGIN 1 estimated about 11,300 more games to accept at the cap and
 SINGEXT_MIN_DEPTH 6 about 9,600, so neither got an extension.
@@ -68,6 +69,8 @@ got no extension.
 FUT_IMPROVING (box runs 4 and 5) played 9,958 games in two tranches. Its LLR is
 below the +1.30 of the cap rule, so it is a NULL. The same holds for
 ALPHA_RAISE, QS_LAZY_BOUND and THREAT_HIST_QS (box run 5, 10,000 games each).
+PROBCUT_STORE (same run) missed the rule by 0.06 and estimated about 13,800 more
+games to accept, so it got neither the confirm nor an extension.
 
 Every entry measured at 10+0.1, 48 workers, 2x EPYC 7443, against the v63 tree,
 full 10,000-game budget, no bound crossed.
