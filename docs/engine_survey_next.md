@@ -70,7 +70,7 @@ next null bundle if they are not there already.
 | Toggle | Read |
 |---|---|
 | FH_BLEND | confirm +1.53 ±4.1 at 50+0.5 (screen +9.26, bound-stopped) |
-| HINDSIGHT | +1.29 ±4.3; its eval sum ignores the net's side-to-move offset, so this may not be a fair test |
+| HINDSIGHT | +1.29 ±4.3; its eval sum ignores the net's side-to-move offset, so this may not be a fair test. `HINDSIGHT = 2` removes the offset (built 23.12.2026, screen pending) |
 | NODE_TM at scale 1.35 | +3.58 ±4.6 at 10+0.1 |
 | SE_DOUBLE | +1.63 ±3.9 |
 

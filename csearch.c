@@ -2115,7 +2115,8 @@ void set_fh_blend(int v) { g_fh_blend = v ? 1 : 0; }
 static int g_nmp_cut = 0;
 void set_nmp_cut(int v) { g_nmp_cut = v ? 1 : 0; }
 
-/* HINDSIGHT: 10.12.2026, PENDING screen vs v67 (engine survey 4.12).
+/* HINDSIGHT: 10.12.2026, NULL vs v67 in mode 1 (+1.29 +/- 4.3 over 10,000
+ * games at 1.75M nodes; engine survey 4.12).
  * Hindsight depth adjustment. When the parent searched the move into this
  * node with a reduced scout (R plies), the two static evals now say whether
  * the reduction was fair: child eval + parent eval is the child's gain over
@@ -2128,10 +2129,16 @@ void set_nmp_cut(int v) { g_nmp_cut = v ? 1 : 0; }
  * (not in check, not a PV node, not FI-106's lazy bound). The per-ply
  * reduction is set only around the reduced scout call and cleared after
  * it, so null-move, ProbCut, first-move and re-search children see 0.
- * 0 = v67 node-exact. */
+ * 0 = v67 node-exact.
+ * Mode 2 (23.12.2026, PENDING --nodes screen vs v70): the same rule with the
+ * sum centred. Both evals favour their own side to move, so after a neutral
+ * move the sum is about 161 and not 0 (see EVAL_SWING_HIST): in mode 1 the
+ * ply back needed a clearly bad move, and the extra ply off came after a
+ * nearly neutral one. */
+#define HS_OFFSET 161   /* 2 * (65.5 for the v15 net + NNUE_TEMPO 15) */
 static int g_hindsight = 0;
 static int g_hs_margin = 200;
-void set_hindsight(int v) { g_hindsight = v ? 1 : 0; }
+void set_hindsight(int v) { g_hindsight = v == 2 ? 2 : (v ? 1 : 0); }
 /* g_hs_red: in SearchTLS */
 /* g_hs_eval: in SearchTLS */
 
@@ -5736,7 +5743,8 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                                 * null verify) must not adjust twice */
         if (pr && ply >= 1 && hv != SEVAL_NONE
                 && g_hs_eval[ply - 1] != SEVAL_NONE) {
-            int sum = hv + g_hs_eval[ply - 1];
+            int sum = hv + g_hs_eval[ply - 1]
+                      - (g_hindsight == 2 ? HS_OFFSET : 0);
             if (pr >= 3 && sum <= 0) depth++;
             else if (pr >= 2 && depth >= 2 && sum >= g_hs_margin) depth--;
         }
@@ -7087,7 +7095,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 83; }  /* 83 = set_lmp_check;
+int csearch_abi(void) { return 84; }  /* 84 = set_hindsight(2);
+                                       * 83 = set_lmp_check;
                                        * 82 = set_alpha_raise;
                                        * 81 = set_threat_hist_qs;
                                        * 80 = set_qs_lazy_bound;
