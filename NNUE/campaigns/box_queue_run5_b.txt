@@ -13,5 +13,8 @@ evalswinghist-screen: NNUE/shims/engine_evalswinghist.py cengine.py 5000 0 --wor
 # CCRL Blitz placement of v70 against the three engines that placed v68, 50 min
 # each on the run-3 box. A different CPU than that run.
 ladder-v70-weiss20@1h: cengine.py opponents/anchor_weiss20.py 240 0 --tc 120+1 --workers HALF --seed 62
+# Moved from box A on 23.12.2026: box B is free first, and the confirm waits
+# for the last screen of both boxes.
+probcutstore-screen: NNUE/shims/engine_probcutstore.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 70 --sprt --sprt-min-pairs 1500
 ladder-v70-ethereal1275@1h: cengine.py opponents/anchor_ethereal1275.py 240 0 --tc 120+1 --workers HALF --seed 62
 ladder-v70-weiss14@1h: cengine.py opponents/anchor_weiss14.py 240 0 --tc 120+1 --workers HALF --seed 62
