@@ -29,3 +29,6 @@ lmpcheck-screen: NNUE/shims/engine_lmpcheck.py cengine.py 5000 0 --workers 0 --n
 # Copy the original again before any rerun, or games count twice.
 bundle3-ext: NNUE/shims/engine_bundle3.py cengine.py 2000 10000 --workers 0 --nodes 1750000 --seed 70 --sprt --sprt-min-pairs 1500 --sprt-resume /root/run5/sprt_engine_bundle3_vs_cengine_n1750000.json
 lmpdeep-screen: NNUE/shims/engine_lmpdeep.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 70 --sprt --sprt-min-pairs 1500
+# Fills the hours before the deadline, which will probably cut it. The state
+# file then goes into a later run with --sprt-resume.
+rfp8-screen: NNUE/shims/engine_rfp8.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 70 --sprt --sprt-min-pairs 1500
