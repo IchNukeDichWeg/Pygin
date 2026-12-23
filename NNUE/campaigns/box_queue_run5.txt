@@ -45,3 +45,5 @@ hindsight2-confirm@7.2h: /root/run5/engine_hindsight2net.py /root/run5/engine_ac
 # Fills the hours before the deadline, which will probably cut it. The state
 # file then goes into a later run with --sprt-resume.
 nullr50gate-screen: NNUE/shims/engine_null_r50_gate.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 70 --sprt --sprt-min-pairs 1500
+# Reserve, in case the jobs above end early.
+rfpm95-screen: NNUE/shims/engine_rfpm95.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 70 --sprt --sprt-min-pairs 1500
