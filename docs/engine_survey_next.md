@@ -61,6 +61,10 @@ this list; they are built now (section 1).
 N5 and N8 each need their own training run; one net change at a time. More
 measured candidates are in the 4.17 table.
 
+Also built on 23.12.2026, from survey item 4.10: `FUT_LMR` (futility on the
+reduced depth) and `LMP_DEEP` (late move pruning at depth 4 to 8). Both screens
+are queued in box run 5.
+
 ## 3. Positive NULLs: candidates for `docs/null_bundle.md`
 
 These read positive but inside the error bar on the v67 core. By the

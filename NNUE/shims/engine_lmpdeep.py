@@ -1,0 +1,29 @@
+"""NNUE/shims/engine_lmpdeep.py -- LMP_DEEP screen arm.
+
+v70 exactly (cengine defaults), with LMP_DEEP = True. One variable.
+
+WHAT. Late move pruning at depth 4 to 8 too: after 3 + depth^2 quiet moves
+the rest are dropped, or after half of that (at least 14) when the node is not
+improving. The limits at depth 1 to 3 stay as they are.
+
+WHY. Engine survey 4.10 item 3 (docs/engine_survey.md): Stash gained +2.99 and
++4.10 from a formula up to depth 10, and Sirius measures late move pruning at
+~23 Elo in its ablation. Pygin stops at depth 3.
+
+Tree size over the bench positions: 683,814 -> 889,899 nodes at depth 11 and
+3,207,814 -> 2,811,377 at depth 13.
+
+Search decisions only, so the screen is fixed-node:
+
+    python3 match.py NNUE/shims/engine_lmpdeep.py cengine.py 5000 0 \\
+        --nodes 1750000 --workers 0 --seed 70 \\
+        --sprt --sprt-min-pairs 1500
+
+A screen ACCEPT is confirmed timed on the fixed 50+0.5 budget.
+"""
+
+import cengine
+
+
+class Engine(cengine.Engine):
+    LMP_DEEP = True      # the one variable (v70: False)

@@ -4381,6 +4381,17 @@ void set_fut_improving(int v) { g_fut_imp = v; }
 #define FUTL_DEPTH  8
 static int g_fut_lmr = 0;
 void set_fut_lmr(int v) { g_fut_lmr = v ? 1 : 0; }
+
+/* LMP_DEEP (23.12.2026, PENDING --nodes screen vs v70; engine survey 4.10 item
+ * 3): late move pruning at depth 4 to 8 too. The table for depth 1 to 3 (6, 10,
+ * 14 quiets) stays, since tighter limits there were probed and lost. Past it
+ * the limit is 3 + depth^2, halved but never under 14 when the node is not
+ * improving (which includes nodes with no eval to compare, see FUT_IMPROVING).
+ * Stockfish used (3 + d*d) / (2 - improving) without the floor.
+ * Off = v70 node-exact. */
+#define LMPD_DEPTH 8
+static int g_lmp_deep = 0;
+void set_lmp_deep(int v) { g_lmp_deep = v ? 1 : 0; }
 /* g_seval: in SearchTLS */            /* FB-26 headroom */
 
 /* P-26: runtime-tunable selectivity constants. Defaults are the shipped v34
@@ -6128,6 +6139,12 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
     uint16_t quiets_ck[256];             /* CONT_HIST: their coloured pc */
     uint32_t caps_tried[64]; int nct = 0;    /* CAPT_HIST: searched captures */
     int lmp_lim = (g_prune && !is_pv && !in_chk && depth <= 3) ? g_lmp[depth] : 999;
+    if (g_lmp_deep && g_prune && !is_pv && !in_chk && depth > 3
+            && depth <= LMPD_DEPTH) {                /* LMP_DEEP */
+        lmp_lim = 3 + depth * depth;
+        if (g_improving && !improving)
+            lmp_lim = lmp_lim / 2 > 14 ? lmp_lim / 2 : 14;
+    }
     CheckInfo ci; int ci_state = 0;      /* XFUT: 0 not built, 1 built */
     for (int i = 0; ; i++) {
         uint32_t m;
@@ -7122,7 +7139,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 85; }  /* 85 = set_fut_lmr;
+int csearch_abi(void) { return 86; }  /* 86 = set_lmp_deep;
+                                       * 85 = set_fut_lmr;
                                        * 84 = set_hindsight(2);
                                        * 83 = set_lmp_check;
                                        * 82 = set_alpha_raise;
