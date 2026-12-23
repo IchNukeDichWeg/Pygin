@@ -429,6 +429,8 @@ for checks only when seeking a mate: `r += (givesCheck ? -r : r) / 4`
 
 ### Port sketch A: `LMP_CHECK` (default off), the JustBot guard
 
+Built 23.12.2026 along this sketch, screen pending.
+
 Direct checks only (JustBot's definition): pre-make test
 `ci.chk[mover] & (1ULL << to)` with `CheckInfo` built once per node (reuse
 `ci`/`ci_state` at 5689).

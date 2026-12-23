@@ -3242,6 +3242,20 @@ static void check_info(const Board* b, CheckInfo* ci)
     ci->ok = 1;
 }
 
+/* LMP_CHECK (23.12.2026, PENDING --nodes screen vs v70; engine survey port 3,
+ * JustBot PR 60: +2.18): late move pruning spares a quiet move that checks the
+ * king directly. The test is JustBot's: the piece lands on a square from which
+ * its type attacks the king, so discovered checks are still pruned. Wider than
+ * JustBot, whose picker emits no quiet at all after the first pruned one: here
+ * every late direct check is searched, and at full depth, since LMR spares
+ * checks. Off = v70 node-exact. */
+static int g_lmp_check = 0;
+void set_lmp_check(int v) { g_lmp_check = v ? 1 : 0; }
+static inline int direct_check(const CheckInfo* ci, uint32_t m)
+{
+    return ci->ok && ((ci->chk[(m >> MV_SHIFT_MOVER) & 7] >> ((m >> 6) & 63)) & 1);
+}
+
 typedef struct {
     const Board* b;
     int ply;
@@ -3268,6 +3282,7 @@ typedef struct {
     uint32_t qt[256];  int qsc[256]; int nqt, iqt;
     /* XTOPK: LMP-bounded partial sort of the quiet stage */
     int qlimit, sat, skipped, partial, qk, qpromo;
+    int lmpchk;                         /* LMP_CHECK: qt[] holds checks only */
     uint32_t tq[16]; int tsc[16];
 } Stager;
 
@@ -3288,6 +3303,7 @@ static void stager_init(Stager* st, const Board* b, int ply,
     else { st->hist = g_history[b->turn]; st->thr = 0; }   /* plane 0 only */
     st->ncap = st->icap = st->nbad = st->ibad = st->nqt = st->iqt = 0; st->fut = 0; st->futdrop = 0;
     st->qlimit = st->sat = st->skipped = st->partial = st->qk = st->qpromo = 0;
+    st->lmpchk = 0;
 }
 
 /* stable insertion sort of (mv, sc) pairs, score desc -- same comparator
@@ -3456,7 +3472,29 @@ static uint32_t stager_next(Stager* st)
                     st->partial = 0;
                 }
             }
-            if (st->sat && !st->qpromo) {    /* every remaining quiet would be
+            if (st->sat && !st->qpromo && g_lmp_check) {
+                if (!st->lmpchk) {           /* keep the direct checks, in the
+                                              * full sort's order */
+                    CheckInfo ci; check_info(b, &ci);
+                    int n = 0, drop = 0;
+                    for (int i = st->partial ? 0 : st->iqt; i < st->nqt; i++) {
+                        uint32_t m = st->qt[i];
+                        if (st->partial) {   /* tq[] went out already */
+                            int j = 0;
+                            while (j < st->qk && st->tq[j] != m) j++;
+                            if (j < st->qk) continue;
+                        }
+                        if (!direct_check(&ci, m)) { drop++; continue; }
+                        st->qsc[n] = st->qsc[i];
+                        st->qt[n++] = m;
+                    }
+                    if (st->partial) stager_sort(st->qt, st->qsc, n);
+                    st->skipped = drop;
+                    st->partial = 0; st->iqt = 0; st->nqt = n;
+                    st->lmpchk = 1;
+                }
+            } else if (st->sat && !st->qpromo) {
+                                             /* every remaining quiet would be
                                               * LMP-skipped: count, don't emit */
                 st->skipped = st->nqt - st->iqt;
                 st->iqt = st->nqt;
@@ -6099,8 +6137,11 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         int quiet  = !victim && !((m >> 12) & 7);    /* not capture/promo */
         int child_hmc = (victim || mover == PT_PAWN) ? 0 : hmc + 1;
 
-        if (quiet && best > -MATE_THRESH && nq >= lmp_lim)
-            continue;                                /* late-move pruning */
+        if (quiet && best > -MATE_THRESH && nq >= lmp_lim) {
+            if (!g_lmp_check) continue;              /* late-move pruning */
+            if (!ci_state) { check_info(b, &ci); ci_state = 1; }
+            if (!direct_check(&ci, m)) continue;     /* LMP_CHECK */
+        }
 
         /* FI-18: SEE-losing capture? (staged: stage 6 emits exactly the
          * SEE-negative captures; array path: FI-02.3 tag 2 = SEE < 0) */
@@ -7046,7 +7087,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 82; }  /* 82 = set_alpha_raise;
+int csearch_abi(void) { return 83; }  /* 83 = set_lmp_check;
+                                       * 82 = set_alpha_raise;
                                        * 81 = set_threat_hist_qs;
                                        * 80 = set_qs_lazy_bound;
                                        * 79 = set_fut_improving;
