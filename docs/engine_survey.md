@@ -32,12 +32,13 @@ correction history lost) and [engine_survey_ports.md](engine_survey_ports.md)
 
 ## 1. The short version
 
-Pygin's own placement is about 3258 ±11 on the CCRL Blitz scale, measured for
-v68 on 17.12.2026 in 1,440 games against three anchors at 2'+1" (see the
+Pygin's own placement is about 3352 ±11 on the CCRL Blitz scale, measured for
+v70 on 23.12.2026 in 1,440 games against three anchors at 2'+1" (see the
 README). This is a self-measured, single-thread placement, not a CCRL
-listing. v64 had placed at about 3164 ±15 in September, on another machine.
+listing. v68 had placed at about 3258 ±11 on 17.12.2026 and v64 at about
+3164 ±15 in September, both on other machines.
 
-The search is where most of the gap is. Three of these four engines with **no
+The search is where most of the gap is. Two of these four engines with **no
 net at all** are rated above that. The ratings below are the single-CPU
 entries on the lists of 12.12.2026, the same conditions as our placement.
 An earlier version of this table mixed in multi-CPU entries (Weiss 2.0 at
@@ -49,7 +50,7 @@ An earlier version of this table mixed in multi-CPU entries (Weiss 2.0 at
 | Stash 37.0 | hand-crafted | 3419 | 3372 |
 | Weiss 2.0 | hand-crafted | 3319 | 3263 |
 | Simbelmyne 1.10.0 | hand-crafted | 3237 | 3192 |
-| Pygin v68 (self-measured placement) | NNUE, 3.2 MB | ~3258 ±11 | n/a |
+| Pygin v70 (self-measured placement) | NNUE, 3.2 MB | ~3352 ±11 | n/a |
 
 And at the other end, two engines with nets far smaller than the current
 state of the art:
@@ -204,7 +205,7 @@ than the rated build, the matrix marks the cells that differ.
 | [Frozenight](https://github.com/MinusKelvin/frozenight) | 6.0.0 | 3361 (1) | 3336 (4) | Rust | tag `1b89891` | 768 -> 384, SCReLU, 16 out | ~0.6 | net in qsearch, tiny search |
 | [Svart](https://github.com/1337crisis/svart) | 6.0.0 | 3255 (1) | 3239 (1) | Rust | tag `f7fd183` | 768 -> 512, CReLU | 0.8 | no SE, no corrhist |
 | [Simbelmyne](https://github.com/sroelants/simbelmyne) | 1.10.0 | 3239 (1) | 3192 (1) | Rust | tag `025efdb` | none (hand-crafted) | n/a | every search PR has an Elo number |
-| **Pygin** | v68 placement | ~3258 | n/a | Python + C | `89e4fa6` | 8 kb x 768 + 16 threat scalars -> 256, 16-32-1, 1 out | 3.2 | see the matrix |
+| **Pygin** | v70 placement | ~3352 | n/a | Python + C | `89e4fa6` (read) | 8 kb x 768 + 16 threat scalars -> 256, 16-32-1, 1 out | 3.2 | the matrix shows `89e4fa6`, before v68; section 4 lists what shipped since |
 
 "kb" is king buckets. "out" is output buckets. Sizes are MB; "~" means
 inferred from the net's struct, not stated. Full commit hashes are in
@@ -1218,7 +1219,8 @@ mirror) plus 16 aggregate threat scalars, 256 per perspective, a 528 -> 32 ->
 and −12.4% NPS.
 
 Two facts matter here. First, a small net alone does not hold Pygin back:
-Svart (0.8 MB) and Frozenight (~0.6 MB) are rated above Pygin's placement.
+Frozenight (~0.6 MB) is rated 3361, level with Pygin's placement of ~3352, and
+Svart (0.8 MB) is rated 3255.
 Second, most of the top tier has threat inputs and 1024 widths, and every
 engine there trained on billions of positions. JustBot reached 3749 with no
 threat or pawn-pair inputs, on a 16-bucket 768-input net of about 25 MB.

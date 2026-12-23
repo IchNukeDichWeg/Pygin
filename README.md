@@ -10,7 +10,7 @@ another engine at runtime.<br/>
 [`python-chess`](https://pypi.org/project/chess/) is used *only* for board
 representation, move generation and legality.
 
-![Strength](https://img.shields.io/badge/placement-~3258_CCRL_Blitz-58a6ff)
+![Strength](https://img.shields.io/badge/placement-~3352_CCRL_Blitz-58a6ff)
 ![Speed](https://img.shields.io/badge/speed-6.0M_nps-58a6ff)
 ![Versions](https://img.shields.io/badge/versions-70-8b949e)
 ![C--era_gains](https://img.shields.io/badge/C--era_gains-%2B695_Elo-f0883e)
@@ -22,7 +22,7 @@ representation, move generation and legality.
 ### At a glance
 
 <table>
-<tr><td><b>~3258</b></td><td>CCRL Blitz placement of v68, &plusmn;11</td><td><b>5.98M nps</b></td><td>v68; the net costs ~28% of it</td></tr>
+<tr><td><b>~3352</b></td><td>CCRL Blitz placement of v70, &plusmn;11</td><td><b>5.98M nps</b></td><td>v68; the net costs ~28% of it</td></tr>
 <tr><td><b>~+695 Elo</b></td><td>A/B-confirmed, v31&rarr;v70</td><td><b>~19 ply</b></td><td>from startpos in 5 s</td></tr>
 <tr><td><b>+90.45 Elo</b></td><td>v67&rarr;v68, the largest C-era step</td><td><b>1.16&times;</b></td><td>v68 single-thread vs v31</td></tr>
 <tr><td><b>+93.87 Elo</b></td><td>v58&rarr;v64, measured directly</td><td><b>1 dependency</b></td><td><code>python-chess</code> only</td></tr>
@@ -62,18 +62,19 @@ in `NNUE/nets/`.
 
 ### Measured strength
 
-**~3258 ±11 on the CCRL Blitz scale**, from 1,440 games at 2'+1" on
-17.12.2026 with **v68** against three opponents rated on that list (list of
+**~3352 ±11 on the CCRL Blitz scale**, from 1,440 games at 2'+1" on
+23.12.2026 with **v70** against three opponents rated on that list (list of
 12.12.2026), 480 games each, on a 96-thread server with 48 games at a time:
 
 | Opponent | Games | Score | Result | Places us at |
 |---|---|---|---|---|
-| rated 3255 | 480 | 51.15% (125W/241D/114L) | **+7.96 ±19.1** | 3263 |
-| rated 3319 | 480 | 41.35% (91W/215D/174L) | **-60.69 ±19.3** | 3258 |
-| rated 3425 | 480 | 26.98% (31W/197D/252L) | **-172.97 ±20.5** | 3252 |
+| rated 3255 | 480 | 65.83% (209W/214D/57L) | **+113.94 ±20.5** | 3369 |
+| rated 3319 | 480 | 54.58% (152W/220D/108L) | **+31.94 ±19.5** | 3351 |
+| rated 3425 | 480 | 37.81% (71W/221D/188L) | **-86.43 ±19.1** | 3339 |
 
-With no early stop, the three placements, from opponents 170 points apart,
-fall within 11 Elo of each other; pooled by inverse variance they give 3258.
+None of the matches stopped early. The opponents are 170 points apart and the
+three placements fall within 30 Elo of each other; pooled by inverse variance
+they give 3352.
 The ±11 is the match error only; the opponents' own ratings carry ±7 to ±16
 on the list. This is a **placement on that list's scale under our
 conditions, not a rating from it** (our openings, our machine, opponents
@@ -81,8 +82,10 @@ built from source); reproduce with `scripts/rating_ladder.py`. The top
 opponent ran a build without AVX2 on this machine, which may make it a
 little weaker than the build the list rated; that cost is not measured.
 
-v64 placed at ~3164 ±15 in September, on a Mac with 7 games at a time, so
-the two numbers come from different machines and are not a clean gap.
+v68 placed at ~3258 ±11 on 17.12.2026 against the same three opponents, on a
+server with a different CPU. v64 placed at ~3164 ±15 in September, on a Mac
+with 7 games at a time. These numbers come from different machines, so the
+gaps between them are not clean measurements.
 
 The old ~2868 Elo was retracted 2026-09-05: the run's Elo cap never reached the
 engine subprocess (T-14), and everything before 2026-08-13 came from a harness
