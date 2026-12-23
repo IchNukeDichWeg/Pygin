@@ -3037,7 +3037,8 @@ static inline uint32_t pick_next(uint32_t* mv, int* sc, int i, int n)
 }
 
 /* TT_CUT_BONUS (18.12.2026, screen ACCEPT +5.56 +/- 3.7 at 1.75M nodes vs
- * v69 after one extension, timed confirm owed; engine survey
+ * v69 after one extension; CONFIRMED 23.12.2026 with KILLER_CLEAR and the
+ * pawn-pair net, +4.45 +/- 3.9 vs v70 over 10,000 games at 50+0.5; engine survey
  * small items): a TT cutoff that fails high on a quiet TT move credits that
  * move's main history with the usual depth^2 bonus, as Stockfish does. The
  * history otherwise only learns from cutoffs found by searching, so a move
@@ -3046,8 +3047,9 @@ static inline uint32_t pick_next(uint32_t* mv, int* sc, int i, int n)
 static int g_tt_cut_bonus = 0;
 void set_tt_cut_bonus(int v) { g_tt_cut_bonus = v ? 1 : 0; }
 
-/* KILLER_CLEAR (18.12.2026, PROMOTED 22.12.2026 by the cap rule, confirm owed:
+/* KILLER_CLEAR (18.12.2026, PROMOTED 22.12.2026 by the cap rule:
  * +3.93 +/- 4.0 over 10,000 games at 1.75M nodes vs v70, LLR +1.56, no accept;
+ * CONFIRMED 23.12.2026 in the same bundle as TT_CUT_BONUS;
  * engine survey small items): every negamax node clears the killers of ply+2, its
  * grandchildren (same side to move), on entry, as Stockfish did for years.
  * Killers are ply-indexed, so without this a node inherits the killers a

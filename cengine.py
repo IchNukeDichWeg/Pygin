@@ -1812,13 +1812,17 @@ class Engine:
     THREAT_HIST = True           # v70 default (+22.48 +/- 3.9 vs v69)
     # TT_CUT_BONUS (18.12.2026; survey small items). Screen ACCEPT 21.12.2026
     # at 1.75M nodes vs v69 after its one extension: +5.56 +/- 3.7 over
-    # 12,211 games, LLR +2.947. Timed 50+0.5 confirm OWED (next box run): a TT cutoff that fails high on a quiet TT move gives that move
-    # the usual depth^2 main-history bonus. False = v69 node-exact.
+    # 12,211 games, LLR +2.947. CONFIRMED 23.12.2026 together with KILLER_CLEAR
+    # and the pawn-pair net: +4.45 +/- 3.9 vs v70, fixed 10,000 games at
+    # 50+0.5. Goes on by default in the next release. A TT cutoff that fails
+    # high on a quiet TT move gives that move the usual depth^2 main-history
+    # bonus. False = v69 node-exact.
     TT_CUT_BONUS = False
-    # KILLER_CLEAR (18.12.2026, PROMOTED 22.12.2026 by the cap rule, confirm
-    # owed: +3.93 +/- 4.0 over 10,000 games at 1.75M nodes vs v70, LLR
-    # +1.56, no accept; survey small items): every negamax node clears the killers of ply+2 on entry, so
-    # grandchildren start from this subtree's cutoffs, not a sibling's.
+    # KILLER_CLEAR (18.12.2026, PROMOTED 22.12.2026 by the cap rule: +3.93
+    # +/- 4.0 over 10,000 games at 1.75M nodes vs v70, LLR +1.56, no accept;
+    # CONFIRMED 23.12.2026 in the same bundle as TT_CUT_BONUS, on by default
+    # in the next release; survey small items): every negamax node clears the
+    # killers of ply+2 on entry, so grandchildren start from this subtree's cutoffs, not a sibling's.
     # Overlaps KILLER_INHERIT (off), which would then always copy the
     # grandparent's killers. False = v69 node-exact.
     KILLER_CLEAR = False

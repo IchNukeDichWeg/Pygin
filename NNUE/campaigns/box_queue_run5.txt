@@ -35,10 +35,5 @@ threathistqs-screen: NNUE/shims/engine_threathistqs.py cengine.py 5000 0 --worke
 # pawn-pair net. That net is not in the repo, so the arm that adds it lies in
 # /root/run5 on box A.
 accepts5-confirm@7.2h: /root/run5/engine_accepts5net.py cengine.py 5000 5000 --workers HALF --tc 50+0.5 --seed 70
-# HINDSIGHT with the side-to-move offset removed. First, because it is worth
-# running whatever the shared confirm says.
+# HINDSIGHT with the side-to-move offset removed.
 hindsight2-screen: NNUE/shims/engine_hindsight2.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 70 --sprt --sprt-min-pairs 1500
-# If the shared confirm fails, the house rule gives its strongest member one
-# confirm alone. That is the pawn-pair net. Queued ahead so that box A does not
-# stand idle; if the shared confirm passes, this line is taken out.
-pairnet-confirm@7.2h: /root/run5/engine_ppo.py cengine.py 5000 5000 --workers HALF --tc 50+0.5 --seed 70
