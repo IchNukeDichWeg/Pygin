@@ -1912,8 +1912,8 @@ class Engine:
     # or half of that (at least 14) when the node is not improving. False =
     # v70 node-exact.
     LMP_DEEP = False
-    # FUT_LMR (23.12.2026, PENDING --nodes screen vs v70; engine survey 4.10
-    # item 4): futility pruning past depth 1, on the depth left after the
+    # FUT_LMR (23.12.2026, screen ACCEPT H1 vs v70: 8,034 games at 1.75M nodes,
+    # stopped early, LLR +2.953; 50+0.5 confirm owed; engine survey 4.10 item 4): futility pruning past depth 1, on the depth left after the
     # late-move reduction (up to 8), margin 100 + 120 per ply. False = v70
     # node-exact.
     FUT_LMR = False

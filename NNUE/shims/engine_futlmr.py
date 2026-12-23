@@ -21,6 +21,9 @@ Search decisions only, so the screen is fixed-node:
         --sprt --sprt-min-pairs 1500
 
 A screen ACCEPT is confirmed timed on the fixed 50+0.5 budget.
+
+RESULT. ACCEPT H1 23.12.2026: 8,034 games, stopped early at LLR +2.953 with
++7.66 +/- 4.4, a size that is biased upward. Confirm owed.
 """
 
 import cengine

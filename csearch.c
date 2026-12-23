@@ -4369,8 +4369,8 @@ void set_improving(int v) { g_improving = v; }
 static int g_fut_imp = 0;
 void set_fut_improving(int v) { g_fut_imp = v; }
 
-/* FUT_LMR (23.12.2026, PENDING --nodes screen vs v70; engine survey 4.10 item
- * 4): futility pruning past depth 1. A quiet move that would be searched at
+/* FUT_LMR (23.12.2026, screen ACCEPT H1 vs v70: 8,034 games at 1.75M nodes,
+ * stopped early, LLR +2.953; 50+0.5 confirm owed; engine survey 4.10 item 4): futility pruning past depth 1. A quiet move that would be searched at
  * lmrDepth = depth - R is skipped when prune_eval + 100 + 120 * lmrDepth still
  * does not reach alpha. Gate on the REDUCED depth, up to 8, so that deep nodes
  * lose only their late moves. Same guards as the depth-1 rule: non-PV, not in
