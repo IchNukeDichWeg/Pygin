@@ -29,6 +29,10 @@ the entries were picked on openings 0 to 4999:
         --sprt --sprt-min-pairs 1500
 
 A screen ACCEPT is confirmed timed on the fixed 50+0.5 budget.
+
+RESULT so far (23.12.2026). +4.90 +/- 4.0 over the full 10,000 games, LLR
++2.126, no accept. The bound was about 3,847 games away, so the bundle gets its
+one extension of 4,000 games, which decides.
 """
 
 import cengine
