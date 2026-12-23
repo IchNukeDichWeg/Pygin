@@ -69,6 +69,8 @@ got no extension.
 FUT_IMPROVING (box runs 4 and 5) played 9,958 games in two tranches. Its LLR is
 below the +1.30 of the cap rule, so it is a NULL. The same holds for
 ALPHA_RAISE, QS_LAZY_BOUND and THREAT_HIST_QS (box run 5, 10,000 games each).
+The seven search entries that are left run together as `bundle3` in box run 5
+(23.12.2026). NNUE_FINNY stays on the list, since a node screen cannot see speed.
 PROBCUT_STORE (same run) missed the rule by 0.06 and estimated about 13,800 more
 games to accept, so it got neither the confirm nor an extension.
 
