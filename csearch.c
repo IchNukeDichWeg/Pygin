@@ -4365,6 +4365,22 @@ void set_improving(int v) { g_improving = v; }
  * 14% that really decline. */
 static int g_fut_imp = 0;
 void set_fut_improving(int v) { g_fut_imp = v; }
+
+/* FUT_LMR (23.12.2026, PENDING --nodes screen vs v70; engine survey 4.10 item
+ * 4): futility pruning past depth 1. A quiet move that would be searched at
+ * lmrDepth = depth - R is skipped when prune_eval + 100 + 120 * lmrDepth still
+ * does not reach alpha. Gate on the REDUCED depth, up to 8, so that deep nodes
+ * lose only their late moves. Same guards as the depth-1 rule: non-PV, not in
+ * check, the move gives no check, a non-mated best already exists. A skip
+ * raises the fail-soft best to the margin's value, as Stockfish does: without
+ * it a node whose quiets are all skipped stores a far too low upper bound at
+ * full depth.
+ * Off = v70 node-exact. */
+#define FUTL_BASE   100
+#define FUTL_SLOPE  120
+#define FUTL_DEPTH  8
+static int g_fut_lmr = 0;
+void set_fut_lmr(int v) { g_fut_lmr = v ? 1 : 0; }
 /* g_seval: in SearchTLS */            /* FB-26 headroom */
 
 /* P-26: runtime-tunable selectivity constants. Defaults are the shipped v34
@@ -6271,6 +6287,15 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             if (R > depth - 2) R = depth - 2;
             if (R < 0) R = 0;
         }
+        if (g_fut_lmr && g_prune && quiet && !is_pv && !in_chk && !gives_check
+                && depth >= 2 && depth - R <= FUTL_DEPTH && best > -MATE_THRESH
+                && alpha < MATE_THRESH       /* keep looking for a shorter mate */
+                && prune_eval + FUTL_BASE + FUTL_SLOPE * (depth - R) <= alpha) {
+            int fv = prune_eval + FUTL_BASE + FUTL_SLOPE * (depth - R);
+            if (fv > best) best = fv;
+            nq--;            /* never searched: no malus, no LMP count */
+            continue;                                /* FUT_LMR */
+        }
 
         if (g_use_nnue)      /* FI-15: child accumulator (after every prune
                               * gate above -- pruned moves never pay) */
@@ -7097,7 +7122,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 84; }  /* 84 = set_hindsight(2);
+int csearch_abi(void) { return 85; }  /* 85 = set_fut_lmr;
+                                       * 84 = set_hindsight(2);
                                        * 83 = set_lmp_check;
                                        * 82 = set_alpha_raise;
                                        * 81 = set_threat_hist_qs;
