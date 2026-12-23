@@ -28,9 +28,11 @@ lmpcheck-screen: NNUE/shims/engine_lmpcheck.py cengine.py 5000 0 --workers 0 --n
 #   cp ~/box_results/bundle3-screen/sprt_engine_bundle3_vs_cengine_n1750000.json /root/run5/
 # Copy the original again before any rerun, or games count twice.
 bundle3-ext: NNUE/shims/engine_bundle3.py cengine.py 2000 10000 --workers 0 --nodes 1750000 --seed 70 --sprt --sprt-min-pairs 1500 --sprt-resume /root/run5/sprt_engine_bundle3_vs_cengine_n1750000.json
-# Confirm of FUT_LMR, base and reason as for hindsight2-confirm in box A's
-# file. Openings 15000-19999 are fresh.
-futlmr-confirm@7.2h: /root/run5/engine_futlmrnet.py /root/run5/engine_accepts5net.py 5000 15000 --workers HALF --tc 50+0.5 --seed 70
+# Shared confirm of FUT_LMR and the null bundle, base and reason as for
+# hindsight2-confirm in box A's file. Openings 15000-19999 are fresh. The
+# bundle belongs in it only if bundle3-ext accepts. If it does not, this line
+# goes back to FUT_LMR alone (engine_futlmrnet.py) before it starts.
+futlmrb3-confirm@7.2h: /root/run5/engine_futlmrb3net.py /root/run5/engine_accepts5net.py 5000 15000 --workers HALF --tc 50+0.5 --seed 70
 lmpdeep-screen: NNUE/shims/engine_lmpdeep.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 70 --sprt --sprt-min-pairs 1500
 # Fills the hours before the deadline, which will probably cut it. The state
 # file then goes into a later run with --sprt-resume.
