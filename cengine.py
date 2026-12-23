@@ -1254,6 +1254,11 @@ class Engine:
     # resolution; reverted to 200, sweep advances to the next lever.
     NULL_BASE = 2
     NULL_DIV = 6
+    # RFP_DEPTH (23.12.2026, 8 is PENDING --nodes screen vs v70; engine survey
+    # 4.10 item 2): the deepest node that reverse futility pruning may cut on
+    # its static eval, margin 80 cp per ply. Never measured with the net. Most
+    # surveyed engines go to 7 or deeper. 6 = v70 node-exact.
+    RFP_DEPTH = 6
     LMR_DIV = 170          # v64 bundle: 170 CONFIRMED 2026-09-13 as part of the
                            # four-setting bundle (+6.19 +/- 4.1 at 50+0.5 over
                            # 11,896 games). 230 (less reduction) was REJECTED at
@@ -2342,7 +2347,7 @@ class Engine:
               self.LAZY_NNUE, self.LAZY_NNUE_MARGIN,
               self.TT_DEADTAG, self.TT_GROW,
               self.IIR_WEAK, self.LMR_BADCAP,
-              self.NULL_BASE, self.NULL_DIV, self.LMR_DIV,
+              self.NULL_BASE, self.NULL_DIV, self.RFP_DEPTH, self.LMR_DIV,
               self.NULL_NODOUBLE, self.NULL_EVALR, self.QS_EVASION_CAP,
               self.SINGULAR, self.SE_MIN_DEPTH, self.SE_MARGIN, self.SE_BUDGET,
               self.KILLER_INHERIT, self.QUIET_MALUS_ALL, self.HIST_KEEP,
@@ -2531,7 +2536,7 @@ class Engine:
         # (values = the compiled defaults, so this is a node-identical no-op
         # TODAY; a drifted default or stale .so now fails the ladder instead
         # of silently changing every non-UCI campaign).
-        lib.set_rfp(80, 6)
+        lib.set_rfp(80, int(self.RFP_DEPTH))                       # RFP_DEPTH
         lib.set_null_move(int(self.NULL_BASE), int(self.NULL_DIV))  # P-26 sweep
         lib.set_fut_margin(150)
         lib.set_delta_margin(200)

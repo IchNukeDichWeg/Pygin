@@ -851,7 +851,8 @@ if os.path.exists("csearch.c"):
                 for i in range(ce._lib.cs_p26_count())}
         import cuci as _cuci                                # noqa: E402
         p26_bad = []
-        for name, pyval in (("null_base", cengine.Engine.NULL_BASE),
+        for name, pyval in (("rfp_depth", cengine.Engine.RFP_DEPTH),
+                            ("null_base", cengine.Engine.NULL_BASE),
                             ("null_div", cengine.Engine.NULL_DIV),
                             ("lmr_div_x100", cengine.Engine.LMR_DIV)):
             if cdef.get(name) != pyval:
@@ -1614,6 +1615,10 @@ check("HINDSIGHT = 2 (centred): its own tree, not off and not mode 1",
       None not in _hs + [_tg_off] and len({*_hs, _tg_off}) == 3,
       f"mode 2 {_hs[1]:,} vs mode 1 {_hs[0]:,} vs off {_tg_off:,} nodes"
       if None not in _hs + [_tg_off] else "run failed")
+
+_rd = _toggle_nodes("RFP_DEPTH", "8")
+check("RFP_DEPTH = 8: the tree moves", None not in (_rd, _tg_off) and _rd != _tg_off,
+      f"8: {_rd:,} vs 6: {_tg_off:,} nodes" if None not in (_rd, _tg_off) else "run failed")
 
 # CORR_FULL = 2 (the damped update) must be its own tree: neither the
 # default nor mode 1. A mode switch that fell through to mode 1 passes the
