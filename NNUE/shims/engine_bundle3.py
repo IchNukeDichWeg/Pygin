@@ -30,9 +30,9 @@ the entries were picked on openings 0 to 4999:
 
 A screen ACCEPT is confirmed timed on the fixed 50+0.5 budget.
 
-RESULT so far (23.12.2026). +4.90 +/- 4.0 over the full 10,000 games, LLR
-+2.126, no accept. The bound was about 3,847 games away, so the bundle gets its
-one extension of 4,000 games, which decides.
+RESULT. NULL 23.12.2026. The screen ended at +4.90 +/- 4.0 over 10,000 games,
+LLR +2.126, and its one extension at +3.56 +/- 6.3 over 4,000 more. Pooled:
++4.52 +/- 3.4 over 14,000 games, LLR +2.666, short of the +2.944 accept bound.
 """
 
 import cengine

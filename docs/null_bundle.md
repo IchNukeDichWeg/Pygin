@@ -71,8 +71,10 @@ below the +1.30 of the cap rule, so it is a NULL. The same holds for
 ALPHA_RAISE, QS_LAZY_BOUND and THREAT_HIST_QS (box run 5, 10,000 games each).
 The seven search entries that are left run together as `bundle3` in box run 5
 (23.12.2026): +4.90 +/- 4.0 over 10,000 games at 1.75M nodes vs v70, LLR
-+2.126. The accept bound was about 3,847 games away, so it gets its one
-extension of 4,000 games. NNUE_FINNY stays on the list, since a node screen cannot see speed.
++2.126. Its one extension added 4,000 games at +3.56 +/- 6.3. Pooled that is
++4.52 +/- 3.4 over 14,000 games, LLR +2.666, short of the +2.944 accept bound:
+NULL. The seven entries stay on the list, because a pooled gain of this size is
+worth an owner call on a 50+0.5 run. NNUE_FINNY stays on the list, since a node screen cannot see speed.
 PROBCUT_STORE (same run) missed the rule by 0.06 and estimated about 13,800 more
 games to accept, so it got neither the confirm nor an extension.
 
