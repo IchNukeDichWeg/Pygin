@@ -1888,9 +1888,10 @@ class Engine:
     # bound and the capture in the TT instead of leaving no entry.
     # False = v69 node-exact.
     PROBCUT_STORE = False
-    # LMP_CHECK (23.12.2026, PENDING --nodes screen vs v70; engine survey
-    # port 3, JustBot +2.18): late move pruning spares quiet moves that check
-    # the king directly. False = v70 node-exact.
+    # LMP_CHECK (REJECTED 23.12.2026 vs v70: ACCEPT H0 after 7,997 games at
+    # 1.75M nodes, -5.69 +/- 4.6, LLR -2.953; engine survey port 3, JustBot
+    # +2.18): late move pruning spares quiet moves that check the king
+    # directly. False = v70 node-exact.
     LMP_CHECK = False
     # EVAL_SWING_HIST (20.12.2026, REJECTED 23.12.2026 vs v70: ACCEPT H0 after
     # 3,021 games at 1.75M nodes, -49.67 +/- 7.3, LLR -7.55; the port misses

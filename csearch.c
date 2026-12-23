@@ -3253,8 +3253,9 @@ static void check_info(const Board* b, CheckInfo* ci)
     ci->ok = 1;
 }
 
-/* LMP_CHECK (23.12.2026, PENDING --nodes screen vs v70; engine survey port 3,
- * JustBot PR 60: +2.18): late move pruning spares a quiet move that checks the
+/* LMP_CHECK (REJECTED 23.12.2026 vs v70: ACCEPT H0 after 7,997 games at 1.75M
+ * nodes, -5.69 +/- 4.6, LLR -2.953; engine survey port 3, JustBot PR 60:
+ * +2.18): late move pruning spares a quiet move that checks the
  * king directly. The test is JustBot's: the piece lands on a square from which
  * its type attacks the king, so discovered checks are still pruned. Wider than
  * JustBot, whose picker emits no quiet at all after the first pruned one: here

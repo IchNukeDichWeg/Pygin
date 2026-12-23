@@ -52,7 +52,7 @@ this list; they are built now (section 1).
 | Rank | Idea | Evidence | Instrument | Build |
 |---|---|---|---|---|
 | 1 | `CORR_FULL = 3`: correction history, minimal consensus port | Pygin's two losses trace to three code differences from all nine engines read (see the corr file). Run the counting build first. | `--nodes 1.75M` | about a day with the counting build |
-| 2 | `LMP_CHECK`: exempt direct checks from LMP | JustBot +2.18, early engine. Pygin's futility and LMR already spare checks. | `--nodes 1.75M` | built 23.12.2026, screen pending |
+| 2 | `LMP_CHECK`: exempt direct checks from LMP | JustBot +2.18, early engine. Pygin's futility and LMR already spare checks. | `--nodes 1.75M` | built and REJECTED 23.12.2026 (−5.69 ±4.6 over 7,997 games) |
 | 3 | Pawn-pair net inputs (N8) | pawnocchio +30.32 at 40+0.4 on a 768-wide net; Hobbes +21.06; Alexandria, Integral, Coda and Cinder all positive | timed | 2 to 4 days + 1 training run |
 | 4 | 16 king buckets (N5) | Alexandria 16 -> 32 +10.58 LTC; JustBot to 16 +8.01 LTC; Cinder 32 +6.04 | timed | 1 day + 1 training run |
 | 5 | History pruning of quiets (4.8) | sign open: Coda lost 7 to 9 three times, JustBot and Hobbes gained | `--nodes 1.75M` | 4 h |
