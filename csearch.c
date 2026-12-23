@@ -2890,7 +2890,8 @@ void cs_qsm_reset(void) { g_qsm_seen = g_qsm_flip = 0; }
  * 0 = v69 node-exact. */
 static int g_threat_hist = 0;
 void set_threat_hist(int v) { g_threat_hist = v ? 1 : 0; }
-/* THREAT_HIST_QS (21.12.2026, PENDING --nodes screen vs v70): qsearch in
+/* THREAT_HIST_QS (21.12.2026, NULL 23.12.2026 vs v70: +1.60 +/- 4.1 over 10,000
+ * games at 1.75M nodes, LLR +0.22, null bundle list 2): qsearch in
  * check reads the quiet evasions' history from the plane they belong to.
  * v70 reads "from safe, to safe" for all of them, and that plane is never
  * right there: a king move starts on an attacked square, a block lands on

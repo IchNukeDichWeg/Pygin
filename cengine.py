@@ -1890,7 +1890,8 @@ class Engine:
     # supports instead of the cheap eval itself, which the net contradicts in
     # 42% of the fail-lows. Needs QS_LAZY_NNUE. False = v70 node-exact.
     QS_LAZY_BOUND = False
-    # THREAT_HIST_QS (21.12.2026, PENDING --nodes screen vs v70; v70 audit
+    # THREAT_HIST_QS (21.12.2026, NULL 23.12.2026 vs v70: +1.60 +/- 4.1 over
+    # 10,000 games at 1.75M nodes, LLR +0.22, null bundle list 2; v70 audit
     # B-10): qsearch in check orders its quiet evasions by the threat plane
     # they belong to instead of always "safe to safe". Needs THREAT_HIST.
     # False = v70 node-exact.
