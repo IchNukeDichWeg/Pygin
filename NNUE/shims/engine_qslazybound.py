@@ -11,13 +11,14 @@ the window. The net contradicts the returned value in 42% of the fail-lows,
 and the parent stores it as a TT bound. Fixed-depth nodes -1.0% (bench) and
 -1.7% (60 positions at depth 12), Elo unknown.
 
-Search decisions only, so the screen is fixed-node:
+RESULT. NULL 23.12.2026: +1.32 +/- 3.9 over 10,000 games, LLR +0.10. In null
+bundle list 2; the toggle stays off.
+
+Search decisions only, so the screen was fixed-node:
 
     python3 match.py NNUE/shims/engine_qslazybound.py cengine.py 5000 0 \\
         --nodes 1750000 --workers 0 --seed 70 \\
         --sprt --sprt-min-pairs 1500
-
-A screen ACCEPT is confirmed timed on the fixed 50+0.5 budget.
 """
 
 import cengine

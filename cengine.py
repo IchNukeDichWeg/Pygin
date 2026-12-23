@@ -1884,7 +1884,8 @@ class Engine:
     # node whose eval declines cuts FEWER quiets. 1 = the documented rule
     # (margin 110), 2 = no term (150), 0 = v70 node-exact (190).
     FUT_IMPROVING = 0
-    # QS_LAZY_BOUND (21.12.2026, PENDING --nodes screen vs v70; v70 audit
+    # QS_LAZY_BOUND (21.12.2026, NULL 23.12.2026 vs v70: +1.32 +/- 3.9 over
+    # 10,000 games at 1.75M nodes, LLR +0.10, null bundle list 2; v70 audit
     # B-07): a lazy qsearch stand-pat returns the bound its 200 cp margin
     # supports instead of the cheap eval itself, which the net contradicts in
     # 42% of the fail-lows. Needs QS_LAZY_NNUE. False = v70 node-exact.

@@ -5069,7 +5069,8 @@ void set_qs_lazy_nnue(int on, int margin)
     g_qs_lazy_nnue = on ? 1 : 0;
     g_qs_lazy_margin = margin;
 }
-/* QS_LAZY_BOUND (21.12.2026, PENDING --nodes screen vs v70): what the lazy
+/* QS_LAZY_BOUND (21.12.2026, NULL 23.12.2026 vs v70: +1.32 +/- 3.9 over 10,000
+ * games at 1.75M nodes, LLR +0.10, null bundle list 2): what the lazy
  * exit returns. The margin argues that the net is past the WINDOW, not past
  * `cheap`: over 111,136 lazy exits the net lay beyond the returned value in
  * 42% of the fail-lows and 12% of the fail-highs, and the parent stores that
