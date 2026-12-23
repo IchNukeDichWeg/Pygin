@@ -2130,12 +2130,14 @@ void set_nmp_cut(int v) { g_nmp_cut = v ? 1 : 0; }
  * reduction is set only around the reduced scout call and cleared after
  * it, so null-move, ProbCut, first-move and re-search children see 0.
  * 0 = v67 node-exact.
- * Mode 2 (23.12.2026, PENDING --nodes screen vs v70): the same rule with the
- * sum centred. Both evals favour their own side to move, so after a neutral
+ * Mode 2 (23.12.2026, screen ACCEPT H1 vs v70: 7,419 games at 1.75M nodes,
+ * stopped early, LLR +2.961; 50+0.5 confirm owed): the same rule with the sum
+ * centred. Both evals favour their own side to move, so after a neutral
  * move the sum is about 161 and not 0 (see EVAL_SWING_HIST): in mode 1 the
  * ply back needed a clearly bad move, and the extra ply off came after a
  * nearly neutral one. */
-#define HS_OFFSET 161   /* 2 * (65.5 for the v15 net + NNUE_TEMPO 15) */
+#define HS_OFFSET 161   /* 2 * (65.5 for the v15 net + NNUE_TEMPO 15); the pawn-pair
+                         * net's offset is within 2 cp of v15's */
 static int g_hindsight = 0;
 static int g_hs_margin = 200;
 void set_hindsight(int v) { g_hindsight = v == 2 ? 2 : (v ? 1 : 0); }

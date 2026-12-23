@@ -2008,7 +2008,8 @@ class Engine:
     # +11.92 LTC. False = v67 node-exact (bench 593,598). That eval sum has
     # no correction for the net's side-to-move offset (see EVAL_SWING_HIST in
     # csearch.c), so the NULL may not be a fair test. 2 = the same rule with
-    # that offset removed (23.12.2026, PENDING --nodes screen vs v70).
+    # that offset removed: screen ACCEPT H1 23.12.2026 vs v70 (7,419 games at
+    # 1.75M nodes, stopped early, LLR +2.961), 50+0.5 confirm owed.
     HINDSIGHT = False
 
     # DEPTH1_RESCUE_NODES (15.12.2026): node cap on the depth-1 rescue in
