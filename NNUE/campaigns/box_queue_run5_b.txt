@@ -21,3 +21,4 @@ ladder-v70-weiss14@1h: cengine.py opponents/anchor_weiss14.py 240 0 --tc 120+1 -
 # Added 23.12.2026 to fill box B: the seven search entries left on null bundle
 # list 2 as one arm. Openings 5000-9999, the entries were picked on 0-4999.
 bundle3-screen: NNUE/shims/engine_bundle3.py cengine.py 5000 5000 --workers 0 --nodes 1750000 --seed 70 --sprt --sprt-min-pairs 1500
+lmpcheck-screen: NNUE/shims/engine_lmpcheck.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 70 --sprt --sprt-min-pairs 1500
