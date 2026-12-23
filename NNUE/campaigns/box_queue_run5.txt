@@ -30,6 +30,8 @@ futimproving-resume: NNUE/shims/engine_fut_improving.py cengine.py 3316 0 --node
 alpharaise-screen: NNUE/shims/engine_alpharaise.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 70 --sprt --sprt-min-pairs 1500
 qslazybound-screen: NNUE/shims/engine_qslazybound.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 70 --sprt --sprt-min-pairs 1500
 threathistqs-screen: NNUE/shims/engine_threathistqs.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 70 --sprt --sprt-min-pairs 1500
-# The shared confirm. It waits for the last screen of BOTH boxes, then gets its
-# line here (engine_accepts5.py holds TT_CUT_BONUS and every accept):
-# accepts5-confirm@7.2h: NNUE/shims/engine_accepts5.py cengine.py 5000 5000 --workers HALF --tc 50+0.5 --seed 70
+# The shared confirm, after the last screen of both boxes. The arm is
+# NNUE/shims/engine_accepts5.py (TT_CUT_BONUS and KILLER_CLEAR) plus the
+# pawn-pair net. That net is not in the repo, so the arm that adds it lies in
+# /root/run5 on box A.
+accepts5-confirm@7.2h: /root/run5/engine_accepts5net.py cengine.py 5000 5000 --workers HALF --tc 50+0.5 --seed 70

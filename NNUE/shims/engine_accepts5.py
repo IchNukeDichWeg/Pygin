@@ -1,13 +1,14 @@
 """NNUE/shims/engine_accepts5.py -- the accepted run-5 changes together.
 
 v70 exactly (cengine defaults), with TT_CUT_BONUS and every run-5 screen that
-accepts or that the cap rule promotes. The rule is in docs/null_bundle.md: several accepts in one batch share
-one 50+0.5 confirm.
+accepts or that the cap rule promotes. The rule is in docs/null_bundle.md:
+several accepts in one batch share one 50+0.5 confirm.
 
 TT_CUT_BONUS accepted in run 4 (pooled +5.56 +/- 3.7 over 12,211 games at
 1.75M nodes, vs v69) and is the first member. KILLER_CLEAR crossed no bound but
-the cap rule promoted it (+3.93 +/- 4.0 over 10,000 games, LLR +1.56). Add the
-others here before the confirm gets its queue line.
+the cap rule promoted it (+3.93 +/- 4.0 over 10,000 games, LLR +1.56). The
+run-5 confirm also loads the pawn-pair net, which is not in the repo yet. This
+shim is the arm without it.
 
     python3 match.py NNUE/shims/engine_accepts5.py cengine.py 5000 5000 \\
         --workers $(($(nproc)/2)) --tc 50+0.5 --seed 70
