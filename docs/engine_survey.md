@@ -133,7 +133,7 @@ main. The sections in 4 still describe the ideas as of the first pass.
 | 4.17 Re-search depth from the scout's score | RESEARCH_ADJ | NULL (null bundle) | +3.09 ±4.1, 10,000 games at 1.75M nodes, LLR +1.06 |
 | 4.17 Singular search score in multicut | MULTICUT_SCORE | REJECTED | −8.22 ±5.3 (stopped early), H0 at 5,879 games at 1.75M nodes |
 | 4.17 TT store on a ProbCut cut | PROBCUT_STORE | built, `--nodes` screen pending | |
-| 4.17 Quiet history from the eval swing | EVAL_SWING_HIST | built, `--nodes` screen pending | |
+| 4.17 Quiet history from the eval swing | EVAL_SWING_HIST | REJECTED, flawed port | −49.67 ±7.3 (stopped early), H0 at 3,021 games at 1.75M nodes; the side-to-move offset was not removed |
 
 The items that other engines rate highest (singular extensions,
 continuation history, improving, the net at qsearch) also paid in Pygin. Many
@@ -168,7 +168,7 @@ toggles on v69, each with a shim in `NNUE/shims/` and a line in
 | `RESEARCH_ADJ` | the scout's score sets the re-search depth (4.17) | `--nodes 1.75M` |
 | `MULTICUT_SCORE` | multicut on the singular search's score (4.17) | `--nodes 1.75M`: REJECTED −8.22 ±5.3 (5,879 games, stopped early) |
 | `PROBCUT_STORE` | TT store when ProbCut cuts (4.17) | `--nodes 1.75M` |
-| `EVAL_SWING_HIST` | quiet history from the eval swing (4.17) | `--nodes 1.75M` |
+| `EVAL_SWING_HIST` | quiet history from the eval swing (4.17) | `--nodes 1.75M`: REJECTED −49.67 ±7.3 (3,021 games, stopped early), flawed port |
 
 ## 2. The engines
 

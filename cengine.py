@@ -1870,8 +1870,10 @@ class Engine:
     # bound and the capture in the TT instead of leaving no entry.
     # False = v69 node-exact.
     PROBCUT_STORE = False
-    # EVAL_SWING_HIST (20.12.2026, PENDING --nodes screen vs v70; engine
-    # survey 4.17, JustBot +8.44 at 40+0.4, Hobbes +1.63): the quiet move
+    # EVAL_SWING_HIST (20.12.2026, REJECTED 23.12.2026 vs v70: ACCEPT H0 after
+    # 3,021 games at 1.75M nodes, -49.67 +/- 7.3, LLR -7.55; the port misses
+    # an offset, see csearch.c; engine survey 4.17,
+    # JustBot +8.44 at 40+0.4, Hobbes +1.63): the quiet move
     # that led to a node gains or loses butterfly history by the static-eval
     # swing it caused, clamped to [-3, 9]. Needs IMPROVING. PRIOR_CM on the
     # same entry lost 5.42, so the prior is mixed. False = v69 node-exact.
@@ -1981,7 +1983,9 @@ class Engine:
     # a reduction of 3+ plies whose move did not help the opponent (eval sum
     # <= 0) gets a ply back; a reduction of 2+ where both evals favour the
     # side to move by 200+ cp loses one more ply. Stormphrax: +4.33 STC /
-    # +11.92 LTC. False = v67 node-exact (bench 593,598).
+    # +11.92 LTC. False = v67 node-exact (bench 593,598). That eval sum has
+    # no correction for the net's side-to-move offset (see EVAL_SWING_HIST in
+    # csearch.c), so the NULL may not be a fair test.
     HINDSIGHT = False
 
     # DEPTH1_RESCUE_NODES (15.12.2026): node cap on the depth-1 rescue in

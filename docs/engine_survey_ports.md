@@ -355,6 +355,12 @@ the references.
 **Elo guess:** -3 to +4. [inferred]
 **Build cost:** 2 h.
 
+**Result (23.12.2026): REJECTED**, −49.67 ±7.3 over 3,021 games (stopped early).
+The sketch above misses one step. `static_eval + g_seval[ply - 1]` is about 161
+after a neutral move, because the net and `NNUE_TEMPO` both favour the side to
+move. pawnocchio subtracts 106 at this point. Any port that adds the evals of
+both sides needs this offset first.
+
 ---
 
 ## 3. Exempt direct checks from LMP; an LMR term for checks

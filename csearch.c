@@ -3121,7 +3121,8 @@ void set_multicut_score(int v) { g_multicut_score = v ? 1 : 0; }
 static int g_probcut_store = 0;
 void set_probcut_store(int v) { g_probcut_store = v ? 1 : 0; }
 
-/* EVAL_SWING_HIST (20.12.2026, PENDING --nodes screen vs v70; spec in
+/* EVAL_SWING_HIST (20.12.2026, REJECTED 23.12.2026 vs v70: ACCEPT H0 after
+ * 3,021 games at 1.75M nodes, -49.67 +/- 7.3, LLR -7.55; spec in
  * docs/engine_survey_ports.md section 2, JustBot PR 196: +8.44 at 40+0.4,
  * Hobbes +1.63): the parent's quiet move is judged by how the static eval
  * moved. v = -(our eval + the parent's eval) is what the move gained for
@@ -3130,7 +3131,16 @@ void set_probcut_store(int v) { g_probcut_store = v ? 1 : 0; }
  * (36 here). Depth below 7, both evals real (not in check, not lazy), not
  * after a null move or a capture. PRIOR_CM credits the same entry from
  * fail-lows and was REJECTED at -5.42, so the prior is mixed. Needs
- * IMPROVING (the eval stack). 0 = v69 node-exact. */
+ * IMPROVING (the eval stack). 0 = v69 node-exact.
+ * FLAW, found during the screen: both evals favour their own side to move, so
+ * the sum after a neutral move is not 0 but twice the net's offset (65.5 cp
+ * for v15) plus twice NNUE_TEMPO (15) = 161. Over the bench the median v was
+ * -161 and 98.7% of the updates sat on the -3 clamp, so the screen measured a
+ * flat penalty on tried quiets. Adding 161 centres it, but the d11 bench then
+ * grows 1.5x to 2.6x (683,814 nodes to 1.05M-1.79M over five clamp and scale
+ * settings), so the corrected form was not screened. The cutoff bonus is only
+ * depth^2, so a small bonus on every visit outweighs it. Retry only after a
+ * larger history bonus. */
 #define EVH_DEPTH 7
 #define EVH_MIN   (-3)
 #define EVH_MAX   9
