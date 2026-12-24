@@ -1910,7 +1910,8 @@ class Engine:
     # (margin 110), 2 = no term (150), 0 = v70 node-exact (190).
     FUT_IMPROVING = 0
     # LMP_DEEP (23.12.2026, screen ACCEPT H1 24.12.2026 vs v70: 6,436 games at
-    # 1.75M nodes, stopped early, LLR +2.953; 50+0.5 confirm owed; engine
+    # 1.75M nodes, stopped early, LLR +2.953; its 50+0.5 confirm was cut at
+    # 8,038 of 10,000 games, +6.10 +/- 4.3 so far, no verdict yet; engine
     # survey 4.10 item 3): late move pruning at depth 4 to 8 too, after 3 + depth^2 quiets,
     # or half of that (at least 14) when the node is not improving. False =
     # v70 node-exact.

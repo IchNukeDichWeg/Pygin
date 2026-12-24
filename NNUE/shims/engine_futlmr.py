@@ -25,7 +25,9 @@ A screen ACCEPT is confirmed timed on the fixed 50+0.5 budget.
 RESULT. ACCEPT H1 23.12.2026: 8,034 games, stopped early at LLR +2.953 with
 +7.66 +/- 4.4, a size that is biased upward. NOT CONFIRMED
 24.12.2026: -0.63 +/- 3.8 over a fixed 10,000 games at 50+0.5, played on top of
-TT_CUT_BONUS, KILLER_CLEAR and the pawn-pair net and against them.
+TT_CUT_BONUS, KILLER_CLEAR and the pawn-pair net and against them. Against v70,
+without those three, it read +0.72 +/- 4.2 over 8,242 games at 50+0.5 (cut by the
+loss of the box). So the base arm is not what hides the screen gain.
 """
 
 import cengine

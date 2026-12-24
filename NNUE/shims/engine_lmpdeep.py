@@ -22,7 +22,10 @@ Search decisions only, so the screen is fixed-node:
 A screen ACCEPT is confirmed timed on the fixed 50+0.5 budget.
 
 RESULT. ACCEPT H1 24.12.2026: 6,436 games, stopped early at LLR +2.953 with
-+9.18 +/- 4.9, a size that is biased upward. Confirm owed.
++9.18 +/- 4.9, a size that is biased upward. The 50+0.5 confirm on top of
+TT_CUT_BONUS, KILLER_CLEAR and the pawn-pair net was cut at 8,038 of 10,000 games
+on 24.12.2026 (the rented box was reclaimed): +6.10 +/- 4.3 so far. No verdict
+until the last 1,930 games are played.
 """
 
 import cengine
