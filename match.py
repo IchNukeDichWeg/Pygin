@@ -2364,6 +2364,11 @@ def main():
         if not os.path.isfile(p):
             print(f"ERROR: engine file not found: {p!r}")
             return 2
+    for p in (BOOK_ENGINE1, BOOK_ENGINE2):
+        if p and not os.path.isfile(p):
+            # the engine opens a bundled book instead, without a word
+            print(f"ERROR: book file not found: {p!r}")
+            return 2
 
     if nodes_budget is not None:
         MODE = "nodes"                   # --nodes overrides the module default
