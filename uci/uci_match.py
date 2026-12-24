@@ -392,7 +392,10 @@ def main():
     else:
         print(f"State file {sprt_resume_path!r} does not exist yet -- this is "
               f"run 1; it is created now and refreshed every {m.SAVE_EVERY} games.")
-    this_run = {"engine1": name1, "engine2": name2,
+    # run_id + `base=` below: match.sprt_resume_save then does its locked
+    # read-merge-write. Without them every save wrote this process's snapshot
+    # and erased what a parallel window or a match.py run had added since.
+    this_run = {"run_id": m.RUN_ID, "engine1": name1, "engine2": name2,
                 "offset": args.offset, "positions": len(fens),
                 "seed": args.seed, "fen_file": os.path.basename(args.openings),
                 "mode": mode_desc, "smp": int(pick(args, "threads", "1") or 1),
@@ -422,7 +425,8 @@ def main():
                   "base_pairs": sum(base_penta),
                   "resume_path": sprt_resume_path, "resume_auto": sprt_resume_auto}
     try:
-        m.sprt_resume_save(sprt_resume_path, base_penta, next_off, None, runs_log)
+        m.sprt_resume_save(sprt_resume_path, base_penta, next_off, None, runs_log,
+                           base=base_penta)
     except OSError as ex:
         print(f"!! could not create state file {sprt_resume_path!r}: {ex}")
 
@@ -541,7 +545,7 @@ def main():
         try:
             m.sprt_resume_save(sprt_resume_path,
                                [base_penta[k] + tally["penta"][k] for k in range(5)],
-                               next_off, sprt_state, runs_log)
+                               next_off, sprt_state, runs_log, base=base_penta)
         except (OSError, ValueError):
             pass
 

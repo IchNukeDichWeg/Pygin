@@ -72,6 +72,17 @@ with tempfile.TemporaryDirectory() as d:
     open(f"{d}/q.txt", "w").write("job1: a b\n"); b3 = box_queue.read_queue(f"{d}/q.txt")[0]
     box_queue.say = real_say
 check("box queue: a mistyped bench line matches no build; a good one and a missing one are as before", (b1, b2, b3) == (-1, 683814, None), (b1, b2, b3))
+# 5a3. uci_match saves the shared state file with the merge too: its old call form (no `base`, no run_id) erased a parallel run's pairs
+with tempfile.TemporaryDirectory() as d:
+    sp, z, a_run = f"{d}/u.json", [0] * 5, [{"run_id": "window-a", "own_penta": [0, 0, 40, 0, 0]}]
+    def other_window_saves(): json.dump({"penta": [0, 0, 40, 0, 0], "next_offset": 40, "runs": a_run}, open(sp, "w"))
+    match._STATE_OWN.pop(sp, None); me = [{"run_id": match.RUN_ID, "engine1": "x"}]
+    match.sprt_resume_save(sp, z, 0, None, me, base=z); other_window_saves()          # the other window adds 40 pairs after this run loaded
+    match.sprt_resume_save(sp, [0, 0, 7, 0, 0], 7, None, me, base=z); new_form = json.load(open(sp))
+    other_window_saves(); match.sprt_resume_save(sp, [0, 0, 7, 0, 0], 7, None, [{"engine1": "x"}]); old_form = json.load(open(sp))
+    usrc = open(os.path.join(clone, "uci", "uci_match.py")).read()
+check("uci_match: its saves keep a parallel run's pairs and record (merge form; the old form kept 7 of 47)", new_form["penta"][2] == 47 and len(new_form["runs"]) == 2 and old_form["penta"][2] == 7
+      and usrc.count("m.sprt_resume_save(") == 2 == usrc.count("base=base_penta)") and '"run_id": m.RUN_ID' in usrc, (new_form["penta"], old_form["penta"], usrc.count("base=base_penta)")))
 for e0, e1 in (("4", "0"), ("4", "4")):   # the same rule in uci_match: refused before an engine starts
     r = subprocess.run([sys.executable, "-B", os.path.join(clone, "uci", "uci_match.py"), "--engine1", "no-such-engine", "--engine2", "no-such-engine", "--sprt", "--sprt-elo0", e0, "--sprt-elo1", e1], capture_output=True, text=True, timeout=60)
     check(f"uci_match: --sprt-elo0 {e0} --sprt-elo1 {e1} is refused with status 2", r.returncode == 2 and "must be below" in r.stderr, (r.returncode, r.stderr[-200:]))
