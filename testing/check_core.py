@@ -120,6 +120,10 @@ if S == "stop":
     e.search_moves = {m}; e.node_limit = 1; h0 = e.safety_net_hits; got = e.get_best_move(b, 60)
     L.root_exclude_clear(); e.search_moves = None; e.node_limit = None
     check("searchmoves: the safety net stays inside the list", got == m and e.safety_net_hits == h0 + 1, (got, e.safety_net_hits - h0))
+    # an abort inside depth 1 after one finished root move (stub): no earlier depth exists
+    b = chess.Board(MID); m = next(iter(b.legal_moves)); e._root = lambda *a: (m.from_square | m.to_square << 6, -200, 60, 1, 1, -30000)
+    mv = e.get_best_move_timed(b, 5.0); del e._root
+    check("an abort inside depth 1 reports the finished move with its depth and score, not 0 and 0", (mv, e.last_depth, e.last_score) == (m, 1, -200), (mv, e.last_depth, e.last_score))
 if S == "smp":
     n1 = fresh(MID, 11)[2]; e.smp_workers = 4; h0 = e.safety_net_hits
     mv, sc, n4 = fresh(MID, 11)

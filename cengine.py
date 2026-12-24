@@ -3035,6 +3035,14 @@ class Engine:
                 # same-or-better than the previous depth's move.
                 if done >= 1 and key:
                     best_key = key
+                    if depth == 1:
+                        # No earlier depth exists: without this the move went
+                        # out with depth 0 and score 0, and the match referee
+                        # read that 0. Depth 1 has the full window, so a
+                        # finished root move's score is exact (the rescue
+                        # below applies the same rule).
+                        prev_score = score
+                        reached_depth = 1
                 break
 
             # completed iteration
