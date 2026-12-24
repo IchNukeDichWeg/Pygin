@@ -285,6 +285,11 @@ def engine_worker(conn, engine_path, use_book, pv_uci=False, book_path=None,
     # only shutdown path that also frees the SMP pool at the bottom of this file.
     try:
         signal.signal(signal.SIGINT, signal.SIG_IGN)
+        # match.py ignores SIGTERM in its final block and then starts the two
+        # engines of the closing calibration. "Ignore" is inherited, so
+        # terminate() could not end them: kill() waited its 2 s per engine
+        # and left the process alive. The default action ends it.
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
     except (ValueError, OSError):
         pass                     # not the main thread / platform without SIGINT
 

@@ -144,6 +144,11 @@ with tempfile.TemporaryDirectory() as d:
     try: r = subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), f"{d}/stub_a.py", f"{d}/stub_b.py", "1", "0", "--mode", "nodes", "--workers", "1", "--fen-file", f"{d}/o.epd"], capture_output=True, text=True, timeout=120, cwd=d); got = (r.returncode, r.stdout[-200:])
     except subprocess.TimeoutExpired: got = ("timeout", "")
     check("--mode nodes without --nodes is refused with status 2", got[0] == 2 and "needs --nodes" in got[1], got)
+    prog = ("import sys, os, signal, time, multiprocessing as mp\nsys.path.insert(0, sys.argv[1]); os.chdir(sys.argv[2])\nimport match\n"
+            "if __name__ == '__main__':\n    signal.signal(signal.SIGTERM, signal.SIG_IGN)\n    ep = match.EngineProcess(mp.get_context('spawn'), os.path.join(sys.argv[2], 'stub_a.py')); ep._spawn(); p = ep.proc\n"
+            "    t = time.time(); ep.kill(); print('alive=%s secs=%.1f' % (p.is_alive(), time.time() - t))\n    if p.is_alive(): os.kill(p.pid, signal.SIGKILL); p.join(5)\n")
+    open(f"{d}/sigterm.py", "w").write(prog); r = subprocess.run([sys.executable, "-B", f"{d}/sigterm.py", clone, d], capture_output=True, text=True, timeout=120)
+    check("an engine process started while SIGTERM is ignored (the closing calibration) can still be ended by kill()", "alive=False" in r.stdout, (r.stdout[-80:], r.stderr[-200:]))
     open(f"{d}/killed.py", "w").write("import os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n")
     for w in ("1", "2"):                     # the child dies before it answers "ready": end-of-file on the pipe, no message
         r = subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), f"{d}/killed.py", f"{d}/stub_b.py", "2", "0", "--fixed-depth", "1", "--workers", w, "--fen-file", f"{d}/o.epd"], capture_output=True, text=True, timeout=90, cwd=d)
