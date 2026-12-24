@@ -31,7 +31,8 @@ What it does, in a loop:
                     (the third kill of the same job counts as FAILED)
        DEADLINE     cut at the deadline                          rerun later
        INTERRUPTED  Ctrl-C                                       rerun later
-     A rerun starts from zero: the partial state file was moved out.
+     A rerun starts from zero: the partial state file was moved out, and a
+     file named by --sprt-resume is put back as it was at the first start.
 It stops when the deadline is less than --min-start away, when a job is cut
 by the deadline, or on Ctrl-C (which reaches match.py once, through the
 inner terminal; match.py writes its summary and the queue stops).
@@ -57,6 +58,7 @@ import subprocess
 import sys
 import time
 import traceback
+import zlib
 from zoneinfo import ZoneInfo
 
 ZURICH = ZoneInfo("Europe/Zurich")
@@ -240,10 +242,51 @@ def log_says(log):
     return interrupted, error
 
 
+def restore_resume(results, name, argv):
+    """Give every start of a job the same --sprt-resume file. match.py saves
+    prior + partial pairs into that file, and collect() only moves files in
+    the repo root, so a rerun (after KILLED, DEADLINE or Ctrl-C) played the
+    same openings on top of its own partial pairs. The file of the first
+    start is kept in <results>; a rerun moves what the cut run left to
+    <file>.partial<ns> and puts the first one back. False = do not run."""
+    if "--sprt-resume" not in argv[:-1]:
+        return True
+    st = os.path.join(REPO, argv[argv.index("--sprt-resume") + 1])
+    orig = os.path.join(results,
+                        f".{name}.{zlib.crc32(st.encode()):08x}.state0")
+    try:
+        if os.path.isfile(orig):            # a rerun
+            if os.path.isfile(st):
+                shutil.move(st, f"{st}.partial{time.time_ns()}")
+            if os.path.getsize(orig):       # empty: there was no file then
+                shutil.copy2(orig, st + ".tmp")
+                os.replace(st + ".tmp", st)
+            return True
+        if _starts(results, name):
+            say(f"{name} was started before with no copy of its "
+                "--sprt-resume file (older runner, or the path changed): "
+                "put the original file back and queue it under a new name")
+            return False
+        if os.path.isfile(st):
+            shutil.copy2(st, orig + ".tmp")
+        else:
+            open(orig + ".tmp", "w").close()
+        os.replace(orig + ".tmp", orig)
+        return True
+    except OSError as ex:
+        say(f"restore_resume: {ex}")
+        return False
+
+
 def run_job(a, name, args, sha, deadline, n_left):
     """Run one job; returns True if the queue must stop."""
     budget = secs_until(deadline) - 120
     argv = ["python3", "match.py"] + shlex.split(expand(args))
+    if not restore_resume(a.results, name, argv):
+        # a rerun on top of its own partial pairs counts openings twice
+        mark_done(a.results, name, "FAILED(resume-file)")
+        say(f"SKIP {name}: its --sprt-resume file could not be prepared")
+        return False
     # The deadline is enforced HERE, not with match.py --total-time (that
     # lifts the game count and would turn a fixed-budget 10k confirm into an
     # open-ended run) and not with coreutils `timeout` (it forwards SIGINT,
@@ -328,6 +371,15 @@ def _signal_job(pidf, sig, group):
             os.kill(pid, sig)
     except (OSError, ValueError) as ex:
         say(f"signal {sig} failed: {ex}")
+
+
+def _starts(results, name):
+    """how many earlier starts of this job done.txt records"""
+    try:
+        with open(os.path.join(results, "done.txt")) as f:
+            return sum(1 for ln in f if ln.split()[:1] == [name])
+    except OSError:
+        return 0
 
 
 def _kills(results, name):
