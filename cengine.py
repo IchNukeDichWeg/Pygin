@@ -716,6 +716,8 @@ class Engine:
     # without this marker, i.e. every snapshot that predates it.
     SUPPORTS_CHESS960 = True
     safety_net_hits = 0          # root key missing/illegal -> legal[0] played
+    _tb_carry = None             # (search verdict, table score) after a
+                                 # tablebase answer; see _search_impl
 
     # P-20a king shelter: REJECTED at C-core depth (A/B vs v32, 2026-07-08:
     # 10k games @ 45+0.1, 49.38% = -4.27 +/-6.8, norm -7.98). The depth-8
@@ -2852,6 +2854,15 @@ class Engine:
     def _search_impl(self, board, time_limit, max_depth):
         t0 = time.perf_counter()
         prev_verdict = self.last_score       # previous MOVE's score (TB gate)
+        if self._tb_carry is not None:
+            # The previous move was a tablebase answer. Its last_score is the
+            # table's display score (1000 or 2000), not a search verdict:
+            # read as one, it switched the online probe off for the next
+            # move of the very ending the table had just answered. Carry the
+            # verdict from before it, unless last_score was reset since.
+            if self.last_score == self._tb_carry[1]:
+                prev_verdict = self._tb_carry[0]
+            self._tb_carry = None
         self.nodes_searched = 0
         self.nodes = 0
         self.start_time = t0                 # heartbeat NPS reads this live
@@ -2962,6 +2973,7 @@ class Engine:
             score_white = ((wdl if board.turn == chess.WHITE else -wdl)
                            * self._py.TB_SCORE_UNIT)
             self.last_score = score_white
+            self._tb_carry = (prev_verdict, score_white)
             self.last_pv = tb_move.uci()
             record = {"depth": 0, "move": tb_move.uci(),
                       "score": score_white, "nodes": 0, "time_ms": 0,

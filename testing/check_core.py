@@ -143,6 +143,13 @@ if S == "tb_book":     # fake probes: no tables or book file needed
     check("a tablebase move is played without a search", mv.uci() == "h1g1" and e.nodes_searched == 0, (mv, e.nodes_searched))
     e.search_moves = want; e.get_best_move(b, 4)
     check("a tablebase move outside searchmoves is not played", e.nodes_searched > 0, e.nodes_searched)
+    # a table answer's score (2000) is not a search verdict: the next move must probe the online table again
+    e.search_moves = None; e.last_score = 0; seen = []; rb = chess.Board("8/5k2/8/3r4/8/4PK2/4R1P1/8 w - - 0 1"); real_l, real_o = e._py._tb_probe_local, e._py._tb_probe
+    e._py._tb_probe_local = lambda _b: None; e._py._tb_probe = lambda _b, _t: (seen.append(1), (2, next(iter(_b.legal_moves))))[1]
+    for _ in range(3): e.get_best_move(rb, 4)
+    e._py._tb_probe_local, e._py._tb_probe = real_l, real_o
+    check("an online tablebase answer does not switch the probe off for the next move", len(seen) == 3 and e.last_score == 2000, (len(seen), e.last_score))
+    e.last_score = 0; e._tb_carry = None
     e.use_tb = False; e.search_moves = None; e.use_book = True; b = chess.Board()
     e._py._book_move = lambda _b: chess.Move.from_uci("e2e4"); mv = e.get_best_move(b, 4)
     check("a book move is played without a search", mv.uci() == "e2e4" and e.nodes_searched == 0, (mv, e.nodes_searched))
