@@ -3126,7 +3126,9 @@ class Engine:
                 nodes += n1
         move = self._key_to_move(best_key)
         if move is None or move not in board.legal_moves:
-            move = legal[0]                  # safety net; must never trigger
+            move = next((m for m in legal if self.search_moves is None
+                         or m in self.search_moves), legal[0])  # safety net;
+            # must never trigger. FB-53: inside `searchmoves` when one is set
             # Counted, not silent: the net makes every returned move legal by
             # construction, so a test asserting "the search played a legal
             # move" proves nothing unless it also asserts this stayed put.

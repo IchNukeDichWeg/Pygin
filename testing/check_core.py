@@ -113,6 +113,13 @@ if S == "stop":
         if r["depth"] == 7 and not at: at["n"] = r["nodes"]; L.cs_stop()
     e.on_depth = cb; e.node_limit = 2000000; e.get_best_move(b, 60); e.on_depth = None; e.node_limit = None
     check("cs_stop unwinds a running C search within two polls", e.nodes_searched <= at["n"] + 8192, (at, e.nodes_searched))
+    # a node limit that ends the depth-1 rescue too: the safety net must stay inside searchmoves
+    b = chess.Board("N7/PPPPPPPP/K1k3rB/b1pnnb1p/8/1r6/pp3p2/7q w - - 0 1"); m = chess.Move.from_uci("h7h8q"); L.cs_tt_reset(); L.root_exclude_clear()
+    for o in b.legal_moves:
+        if o != m: L.root_exclude_add(o.from_square | o.to_square << 6 | (o.promotion or 0) << 12)
+    e.search_moves = {m}; e.node_limit = 1; h0 = e.safety_net_hits; got = e.get_best_move(b, 60)
+    L.root_exclude_clear(); e.search_moves = None; e.node_limit = None
+    check("searchmoves: the safety net stays inside the list", got == m and e.safety_net_hits == h0 + 1, (got, e.safety_net_hits - h0))
 if S == "smp":
     n1 = fresh(MID, 11)[2]; e.smp_workers = 4; h0 = e.safety_net_hits
     mv, sc, n4 = fresh(MID, 11)
