@@ -54,6 +54,12 @@ check("SPRT: a target score that clamps to 1 gives a finite LLR, not a division 
 for e0, e1 in (("4", "0"), ("4", "4")):   # the same rule in uci_match: refused before an engine starts
     r = subprocess.run([sys.executable, "-B", os.path.join(clone, "uci", "uci_match.py"), "--engine1", "no-such-engine", "--engine2", "no-such-engine", "--sprt", "--sprt-elo0", e0, "--sprt-elo1", e1], capture_output=True, text=True, timeout=60)
     check(f"uci_match: --sprt-elo0 {e0} --sprt-elo1 {e1} is refused with status 2", r.returncode == 2 and "must be below" in r.stderr, (r.returncode, r.stderr[-200:]))
+# 5a4. state file: a second copy started on the range a live run has just started on is warned (the start save shows no consumed offset yet)
+with tempfile.TemporaryDirectory() as d:
+    sp = f"{d}/o.json"; live = {"run_id": "live", "offset": 0, "positions": 5000}
+    json.dump({"penta": [0] * 5, "next_offset": 0, "runs": [live]}, open(sp, "w")); n_same = match.sprt_resume_load(sp, 0)[3]; n_next = match.sprt_resume_load(sp, 5000)[3]
+    json.dump({"penta": [0] * 5, "next_offset": 0, "runs": [dict(live, positions_played=0)]}, open(sp, "w")); n_done = match.sprt_resume_load(sp, 0)[3]
+check("state file: a copy on a range that a live run has just started gets the overlap warning; the next shard and a finished record do not", "OVERLAP WARNING" in n_same and "OVERLAP" not in n_next and "OVERLAP" not in n_done, (n_same[-80:], "OVERLAP" in n_next, "OVERLAP" in n_done))
 # 5b. state file: a save that fails must not make the next good save drop pairs
 with tempfile.TemporaryDirectory() as d:
     sp, rr, z = f"{d}/s.json", [{"run_id": match.RUN_ID}], [0] * 5

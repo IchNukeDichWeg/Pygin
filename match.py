@@ -96,8 +96,9 @@ Examples::
 Progress is streamed to the terminal; a full per-move/PGN log is written to a
 file named like ``<e1>_vs_<e2>_<timestamp>_<pid>.txt``.
 
-Run several copies in parallel for more games (with a fixed SUBSET_SEED they all
-draw the SAME positions, so results stay directly comparable / poolable).
+Run several copies in parallel for more games: give them offsets 0, N, 2N, ...
+(with a fixed SUBSET_SEED they shuffle identically, so the shards are disjoint).
+The same offset twice is the same evidence counted twice.
 
 Press Ctrl-C to stop early -- the summary (with Elo so far) is still written.
 """
@@ -468,6 +469,16 @@ def sprt_resume_load(path, offset):
                  f"{nxt} this file has already consumed. Pooling a position "
                  f"twice is the SAME evidence counted twice, not more of it. "
                  f"Use --offset {nxt} unless you meant this.")
+    elif any("run_id" in r and "positions_played" not in r
+             and r.get("offset", 0) <= offset
+             < r.get("offset", 0) + r.get("positions", 0)
+             for r in prior_runs):
+        # the save at the start of a run writes next_offset = its own offset,
+        # so a second copy started before the first refresh saw no overlap
+        note += (f"\n  ** OVERLAP WARNING: another run in this file has "
+                 f"started on a range that holds offset {offset} and has "
+                 f"saved no games yet. Give each parallel copy its own "
+                 f"--offset.")
     if st.get("decision") in ("H0", "H1"):
         note += (f"\n  NOTE: this file already records a {st['decision']} "
                  f"decision -- this run only adds to it.")
