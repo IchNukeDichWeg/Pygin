@@ -70,7 +70,9 @@ with tempfile.TemporaryDirectory() as d:
     open(f"{d}/q.txt", "w").write("bench: 683'814\njob1: a b\n"); b1 = box_queue.read_queue(f"{d}/q.txt")[0]
     open(f"{d}/q.txt", "w").write("bench: 683,814\njob1: a b\n"); b2 = box_queue.read_queue(f"{d}/q.txt")[0]
     open(f"{d}/q.txt", "w").write("job1: a b\n"); b3 = box_queue.read_queue(f"{d}/q.txt")[0]
+    open(f"{d}/q.txt", "w").write("rfp8 screen: a b\njob2: c d\n"); names = [j[0] for j in box_queue.read_queue(f"{d}/q.txt")[1]]
     box_queue.say = real_say
+check("box queue: a job name with a space is skipped (the done file is split on spaces)", names == ["job2"], names)
 check("box queue: a mistyped bench line matches no build; a good one and a missing one are as before", (b1, b2, b3) == (-1, 683814, None), (b1, b2, b3))
 # 5a3. uci_match saves the shared state file with the merge too: its old call form (no `base`, no run_id) erased a parallel run's pairs
 with tempfile.TemporaryDirectory() as d:

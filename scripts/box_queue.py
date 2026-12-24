@@ -132,6 +132,10 @@ def read_queue(path):
                     if "@" in name:
                         name, _, h = name.partition("@")
                         need = float(h.lower().rstrip("h"))
+                    if name.split() != [name]:
+                        # done.txt is split on spaces: such a job never
+                        # counted as done and ran again until the deadline
+                        raise ValueError("a job name must be one word")
                     shlex.split(rest)            # unbalanced quotes raise here
                     jobs.append((name, need, rest))
                 else:
