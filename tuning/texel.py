@@ -450,7 +450,10 @@ def _worker_init(npy_path, nchunks, ntrain, dormant=(), params=None):
         global PARAMS
         PARAMS = params
     import engine as E
-    lib = ctypes.CDLL("./csearch.so")
+    # absolute, as every other path here: a relative one raised when the
+    # tool ran outside the repo root, and a pool whose initializer raises
+    # starts new workers for ever
+    lib = ctypes.CDLL(_os.path.join(_ROOT, "csearch.so"))
     lib.csearch_eval_white.restype = ctypes.c_int
     lib.csearch_eval_white.argtypes = [ctypes.c_uint64] * 8 + \
         [ctypes.c_int, ctypes.c_int, ctypes.c_uint64]
