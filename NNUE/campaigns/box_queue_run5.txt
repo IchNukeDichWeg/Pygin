@@ -49,3 +49,7 @@ nullr50gate-screen: NNUE/shims/engine_null_r50_gate.py cengine.py 5000 0 --worke
 # the job-14 arm: its confirm on top of that arm read zero, its screen against
 # v70 did not. A diagnosis, no verdict. Openings 20000-24999 are fresh.
 futlmr-v70-tc@7.2h: NNUE/shims/engine_futlmr.py cengine.py 5000 20000 --workers HALF --tc 50+0.5 --seed 70
+# Goes on where the 09:00 deadline cut rfpm95-screen, after 1557 openings. The state
+# file is a COPY outside the checkout, as for bundle3-ext in box B's file:
+#   cp ~/box_results/rfpm95-screen/sprt_engine_rfpm95_vs_cengine_n1750000.json /root/run5/
+rfpm95-resume: NNUE/shims/engine_rfpm95.py cengine.py 3443 1557 --workers 0 --nodes 1750000 --seed 70 --sprt --sprt-min-pairs 1500 --sprt-resume /root/run5/sprt_engine_rfpm95_vs_cengine_n1750000.json

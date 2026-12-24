@@ -36,5 +36,9 @@ lmpdeep-screen: NNUE/shims/engine_lmpdeep.py cengine.py 5000 0 --workers 0 --nod
 # Confirm of LMP_DEEP, base and reason as for hindsight2-confirm in box A's
 # file. Openings 25000-29999 are fresh.
 lmpdeep-confirm@7.2h: /root/run5/engine_lmpdeepnet.py /root/run5/engine_accepts5net.py 5000 25000 --workers HALF --tc 50+0.5 --seed 70
-# Fills the hours after the confirm.
+# Goes on where the 09:00 deadline cut rfp8-screen, after 1670 openings. The state
+# file is a COPY outside the checkout, as for bundle3-ext in box B's file:
+#   cp ~/box_results/rfp8-screen/sprt_engine_rfp8_vs_cengine_n1750000.json /root/run5/
+rfp8-resume: NNUE/shims/engine_rfp8.py cengine.py 3330 1670 --workers 0 --nodes 1750000 --seed 70 --sprt --sprt-min-pairs 1500 --sprt-resume /root/run5/sprt_engine_rfp8_vs_cengine_n1750000.json
+# Fills the hours after that.
 rfpm65-screen: NNUE/shims/engine_rfpm65.py cengine.py 5000 0 --workers 0 --nodes 1750000 --seed 70 --sprt --sprt-min-pairs 1500
