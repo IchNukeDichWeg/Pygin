@@ -59,11 +59,19 @@ if shutil.which("git"):
         finally:
             sys.stdout = real; os.chdir(here)
         check("--push-state commits a state file named by a relative path with a folder", "s.json" in g("log", "--format=%s", "--", "a/b/s.json").stdout and "git add failed" not in "".join(out), "".join(out).strip())
-# 5a2. SPRT: an absurd target no longer divides by zero
+# 5a2. SPRT: an absurd target no longer divides by zero; a mistyped bench line of the box queue does not turn the bench check off
 import sprt, math
 try: llr = sprt.evaluate([264, 1157, 2014, 1274, 291], elo0=0, elo1=600)["llr"]
 except ZeroDivisionError as ex: llr = ex
 check("SPRT: a target score that clamps to 1 gives a finite LLR, not a division by zero", isinstance(llr, float) and math.isfinite(llr), llr)
+sys.path.insert(0, clone + "/scripts"); import box_queue
+with tempfile.TemporaryDirectory() as d:
+    said = []; real_say, box_queue.say = box_queue.say, said.append
+    open(f"{d}/q.txt", "w").write("bench: 683'814\njob1: a b\n"); b1 = box_queue.read_queue(f"{d}/q.txt")[0]
+    open(f"{d}/q.txt", "w").write("bench: 683,814\njob1: a b\n"); b2 = box_queue.read_queue(f"{d}/q.txt")[0]
+    open(f"{d}/q.txt", "w").write("job1: a b\n"); b3 = box_queue.read_queue(f"{d}/q.txt")[0]
+    box_queue.say = real_say
+check("box queue: a mistyped bench line matches no build; a good one and a missing one are as before", (b1, b2, b3) == (-1, 683814, None), (b1, b2, b3))
 for e0, e1 in (("4", "0"), ("4", "4")):   # the same rule in uci_match: refused before an engine starts
     r = subprocess.run([sys.executable, "-B", os.path.join(clone, "uci", "uci_match.py"), "--engine1", "no-such-engine", "--engine2", "no-such-engine", "--sprt", "--sprt-elo0", e0, "--sprt-elo1", e1], capture_output=True, text=True, timeout=60)
     check(f"uci_match: --sprt-elo0 {e0} --sprt-elo1 {e1} is refused with status 2", r.returncode == 2 and "must be below" in r.stderr, (r.returncode, r.stderr[-200:]))

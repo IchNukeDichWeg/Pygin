@@ -138,6 +138,9 @@ def read_queue(path):
                     raise ValueError("expected `name: args`")
             except ValueError as ex:
                 say(f"queue line {n} skipped ({ex}): {line}")
+                if name == "bench":
+                    bench = -1     # matches no build: a mistyped bench line
+                                   # must not turn the check off
     return bench, jobs
 
 
