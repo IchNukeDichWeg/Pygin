@@ -1827,6 +1827,25 @@ static int cheap_eval_stm(const Board* b)
     return (b->turn == WHITE) ? s : -s;
 }
 
+/* LAZY_CANTWIN (24.12.2026, PENDING --nodes screen; audit findings L1b2-01 and
+ * L2b2-02): the lazy exits of negamax (LAZY_NNUE) and of the qsearch stand-pat
+ * (QS_LAZY_NNUE) return cheap_eval_stm, which has no CW-01 clamp, while the
+ * net they stand in for ends in cantwin_clamp. The lazy margin
+ * covers the net's distance from material, not a clamp from +680 to exactly 0,
+ * so K+N+N v K read as won for every window 200 cp away. Reproduced:
+ * 3r3k/8/8/3P4/8/1KN1N3/8/8 b, where Rxd5 Nxd5 is a dead draw: at depth 4 to
+ * 12 the search scored the position +103 to +125 for White and never played
+ * Rxd5; with both lazy toggles off it plays Rxd5 with 0 at every depth.
+ * 1 = no lazy exit when the clamp would turn the cheap value into 0; the net
+ * runs instead, with its own clamp. 0 = node-exact with the code before it. */
+static int g_lazy_cantwin = 0;
+void set_lazy_cantwin(int v) { g_lazy_cantwin = v ? 1 : 0; }
+static inline int lazy_cw_zero(const Board* b, int cheap)
+{   /* cheap is for the side to move, the clamp reads White's view */
+    return cheap != 0
+        && cantwin_clamp(b, b->turn == WHITE ? cheap : -cheap) == 0;
+}
+
 /* FI-106: lazy NNUE eval. When the free bound is already past a window edge
  * by more than the margin, the search's question is answered and the net --
  * the single most expensive thing at this node -- is never called.
@@ -5193,8 +5212,9 @@ static inline int qs_stand_eval(const Board* b, int ply, int alpha, int beta,
     *lazy = 0;
     if (g_qs_lazy_nnue && qs_nn_on()) {
         int cheap = cheap_eval_stm(b);
-        if (cheap - g_qs_lazy_margin >= beta
-                || cheap + g_qs_lazy_margin <= alpha) {
+        if ((cheap - g_qs_lazy_margin >= beta
+                || cheap + g_qs_lazy_margin <= alpha)
+                && !(g_lazy_cantwin && lazy_cw_zero(b, cheap))) {
             *lazy = 1;
             if (g_qs_lazy_bound)
                 return cheap - g_qs_lazy_margin >= beta
@@ -5765,7 +5785,8 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         int cheap;
         if (g_lazy_nnue
                 && ((cheap = cheap_eval_stm(b)) - g_lazy_margin >= beta
-                    || cheap + g_lazy_margin <= alpha)) {
+                    || cheap + g_lazy_margin <= alpha)
+                && !(g_lazy_cantwin && lazy_cw_zero(b, cheap))) {
             static_eval = cheap;
             lazy_used = 1;
         } else {
@@ -7182,7 +7203,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 88; }  /* 88 = set_cycle_pv(2);
+int csearch_abi(void) { return 89; }  /* 89 = set_lazy_cantwin;
+                                       * 88 = set_cycle_pv(2);
                                        * 87 = set_cycle_pv;
                                        * 86 = set_lmp_deep;
                                        * 85 = set_fut_lmr;

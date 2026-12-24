@@ -99,6 +99,26 @@ print(got)
     check("CYCLE_PV = 0 still shows the defect on that position (control)", off[:1] == [-50] and off[1:2] != [-50], off)
     check("CYCLE_PV = 2: the same node at depth 0 returns the draw too", on2 == [-50, -50, -50], on2)
     check("CYCLE_PV = 0 and 1 still show the depth-0 defect (control)", len(on) == 3 and on[2] > 0 and off[2:] == on[2:], (off, on))
+    # LAZY_CANTWIN (audit L1b2-01, L2b2-02): Rxd5 Nxd5 leaves K+N+N v K, a dead draw by
+    # CANTWIN. The lazy eval exits read it as +680, so the search never took the pawn.
+    # With h7 the weak side keeps a pawn: a sign error in the clamp test would leave
+    # that case unfixed. The third arm has the qsearch exit off, so only the negamax
+    # exit can move its tree.
+    LCW = """
+import sys; sys.path.insert(0, "."); import chess, cengine
+class E(cengine.Engine): QS_LAZY_NNUE = bool(int(sys.argv[1])); LAZY_CANTWIN = bool(int(sys.argv[2]))
+e = E(); e.use_book = e.use_tb = False; b = chess.Board(sys.argv[3])
+e._lib.cs_tt_reset(); m = e.get_best_move(b, 8); print([m.uci(), e.last_score, e.nodes_searched])
+"""
+    lcw = lambda q, v, fen: eval(subprocess.run([sys.executable, "-B", "-c", LCW, str(q), str(v), fen], capture_output=True, text=True).stdout.strip() or "[0, 0, 0]")
+    P1, P2 = "3r3k/8/8/3P4/8/1KN1N3/8/8 b - - 0 1", "3r3k/7p/8/3P4/8/1KN1N3/8/8 b - - 0 1"
+    off, on = lcw(1, 0, P1), lcw(1, 1, P1)
+    check("LAZY_CANTWIN on: the rook takes the pawn into the dead draw, score 0", on[:2] == ["d8d5", 0], on)
+    check("LAZY_CANTWIN off still shows the defect on that position (control)", off[0] not in (0, "d8d5") and off[1] != 0, off)
+    off, on = lcw(1, 0, P2), lcw(1, 1, P2)
+    check("LAZY_CANTWIN on, the weak side keeps a pawn: score 0; off: not 0 (control)", on[1] == 0 and on[2] > 0 and off[1] != 0, (off, on))
+    off, on = lcw(0, 0, P2), lcw(0, 1, P2)
+    check("LAZY_CANTWIN moves the tree through the negamax exit alone", 0 < off[2] != on[2] > 0, (off, on))
 if S == "history":     # root = Black, a queen down; f8g8 repeats the pre-root start position
     MV = ("d1d2", "g8f8", "d2d1"); F = "6k1/5ppp/8/8/8/8/5PPP/3Q2K1 w - - 0 1"
     mv, sc, _ = fresh(F, 8, MV)
