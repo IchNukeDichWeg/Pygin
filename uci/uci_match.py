@@ -308,6 +308,11 @@ def main():
                     help="pool with this state file (default: auto-named, stable)")
     ap.add_argument("--tag", help="campaign tag: names the state file sprt_<tag>.json")
     args = ap.parse_args()
+    if args.sprt and not args.sprt_elo0 < args.sprt_elo1:
+        # as in match.py: swapped, the LLR changes sign while H1 still reads
+        # "ship"; equal (--sprt-elo0 4 alone), the LLR is 0 for ever
+        ap.error(f"--sprt-elo0 ({args.sprt_elo0:g}) must be below "
+                 f"--sprt-elo1 ({args.sprt_elo1:g})")
 
     if args.seed is None:
         args.seed = random.randrange(1_000_000)

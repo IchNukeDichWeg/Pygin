@@ -51,6 +51,9 @@ import sprt, math
 try: llr = sprt.evaluate([264, 1157, 2014, 1274, 291], elo0=0, elo1=600)["llr"]
 except ZeroDivisionError as ex: llr = ex
 check("SPRT: a target score that clamps to 1 gives a finite LLR, not a division by zero", isinstance(llr, float) and math.isfinite(llr), llr)
+for e0, e1 in (("4", "0"), ("4", "4")):   # the same rule in uci_match: refused before an engine starts
+    r = subprocess.run([sys.executable, "-B", os.path.join(clone, "uci", "uci_match.py"), "--engine1", "no-such-engine", "--engine2", "no-such-engine", "--sprt", "--sprt-elo0", e0, "--sprt-elo1", e1], capture_output=True, text=True, timeout=60)
+    check(f"uci_match: --sprt-elo0 {e0} --sprt-elo1 {e1} is refused with status 2", r.returncode == 2 and "must be below" in r.stderr, (r.returncode, r.stderr[-200:]))
 # 5b. state file: a save that fails must not make the next good save drop pairs
 with tempfile.TemporaryDirectory() as d:
     sp, rr, z = f"{d}/s.json", [{"run_id": match.RUN_ID}], [0] * 5
