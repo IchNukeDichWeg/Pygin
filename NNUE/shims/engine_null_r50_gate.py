@@ -7,7 +7,9 @@ The null child searched with a 50-move clock of 0, hiding the 50-move draw
 below every null move. Fires only at hmc >= 90, i.e. late in long games, so
 the A/B needs whole games (--nodes or TIMED), not a bench.
 
-PENDING. Verdict goes here and into the toggle's comment in cengine.py.
+RESULT 24.12.2026: no gain. -3.20 +/- 4.0 over the full 10,000 games at 1.75M
+nodes vs v70, LLR -2.484. The reject bound was about 1,852 games away, so the cap
+rule allows one extension. It was not queued: the toggle stays off either way.
 """
 
 import cengine

@@ -1783,7 +1783,9 @@ class Engine:
     # True skips the cutoff for such entries. Bench 593,598 either way.
     TT_MATE_R50 = True
 
-    # NULL_R50_GATE (bug hunt 21.11.2026, PENDING A/B): the null move hands
+    # NULL_R50_GATE (bug hunt 21.11.2026; screened 24.12.2026 vs v70: no gain,
+    # -3.20 +/- 4.0 over 10,000 games at 1.75M nodes, LLR -2.484, 0.46 short of
+    # the reject bound, so it stays off): the null move hands
     # its child a 50-move clock of 0, so the 50-move draw is invisible inside
     # null subtrees: 1kr5/8/7n/4p3/4P2p/1P5P/4B3/4K3 w - - 95 35 plays e2c4
     # at -439 where Kd2 holds the draw. True skips null move at hmc >= 90.

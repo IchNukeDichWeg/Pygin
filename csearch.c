@@ -4922,7 +4922,9 @@ static inline int tt_r50_stale(int hmc, int v)
  * Conservative: a mate that runs through a zeroing move is skipped too. */
 static int g_tt_mate_r50 = 0;
 void set_tt_mate_r50(int v) { g_tt_mate_r50 = v ? 1 : 0; }
-/* NULL_R50_GATE (bug hunt 21.11.2026, PENDING A/B): the null move passes
+/* NULL_R50_GATE (bug hunt 21.11.2026; screened 24.12.2026 vs v70: no gain,
+ * -3.20 +/- 4.0 over 10,000 games at 1.75M nodes, LLR -2.484): the null move
+ * passes
  * hmc 0 to its child (right for the repetition window, wrong for the
  * 50-move clock), so the 50-move draw is invisible inside null subtrees and
  * the side ahead nulls its way past a defender's drawing move. Repro:
