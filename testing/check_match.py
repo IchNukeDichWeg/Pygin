@@ -111,6 +111,10 @@ with tempfile.TemporaryDirectory() as d:
     for eng, want in (("dead.py", 1), ("stub_a.py", 0)):   # --dry-run is the preflight: a load failure must show in its status
         r = subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), f"{d}/{eng}", f"{d}/stub_b.py", "1", "0", "--fixed-depth", "1", "--workers", "1", "--fen-file", f"{d}/o.epd", "--dry-run"], capture_output=True, text=True, timeout=90, cwd=d)
         check(f"--dry-run exits with status {want} when engine 1 is {eng}", r.returncode == want and ("ENGINE FAILED TO LOAD" in r.stdout) == bool(want), (r.returncode, r.stdout[-300:]))
+    open(f"{d}/empty.epd", "w").write("# no position here\nnot a fen\n")
+    for book in ("no_such_file.epd", "empty.epd"):   # was: a silent match from the start position, status 0
+        r = subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), f"{d}/stub_a.py", f"{d}/stub_b.py", "1", "0", "--fixed-depth", "1", "--workers", "1", "--fen-file", f"{d}/{book}"], capture_output=True, text=True, timeout=60, cwd=d)
+        check(f"an openings file with no usable position ({book}) stops the run with status 2", r.returncode == 2 and "no usable position" in r.stdout and "Loaded" not in r.stdout, (r.returncode, r.stdout[-300:]))
     r = subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), "--nosuchflag"], capture_output=True, text=True, timeout=60, cwd=d)
     check("an unknown option exits with status 2", r.returncode == 2 and "unknown option" in r.stdout, (r.returncode, r.stdout[-200:]))
     r = subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), f"{d}/stub_a.py", f"{d}/stub_b.py", "1", "0", "--fixed-depth", "1", "--workers", "1", "--fen-file", f"{d}/o.epd"], capture_output=True, text=True, timeout=60, cwd=d)

@@ -733,7 +733,9 @@ def _data_path(name):
 
 
 def load_fens(path):
-    """Load and validate every position in ``path`` (plain FEN or EPD)."""
+    """Load every position in ``path`` that python-chess can parse (plain FEN
+    or EPD). An empty list means the file is missing or holds no such line;
+    the caller must stop then, never play from the start position instead."""
     path = _data_path(path)
     fens = []
     if os.path.isfile(path):
@@ -756,8 +758,6 @@ def load_fens(path):
                         fens.append(cand)
                     except Exception:
                         pass
-    if not fens:
-        fens = [chess.STARTING_FEN]
     return fens
 
 
@@ -2429,8 +2429,9 @@ def main():
         print(f"--chess960: {len(pool)} Fischer-random start positions")
     elif CHESS960:
         pool = [CHESS960_PREFIX + f for f in load_fens(FEN_FILE)]
-        print(f'Loaded {FEN_FILE} as Chess960\n'
-              f'Total Positions Loaded: {len(pool):,}')
+        if pool:
+            print(f'Loaded {FEN_FILE} as Chess960\n'
+                  f'Total Positions Loaded: {len(pool):,}')
     elif START_POS:
         # --start-pos True: every game from the standard starting position
         # (book testing). One repeated "position" per scheduled pair; the
@@ -2439,7 +2440,13 @@ def main():
         print("--start-pos: every game starts from the standard starting position")
     else:
         pool = list(load_fens(FEN_FILE))
-        print(f'Loaded {FEN_FILE}\nTotal Positions Loaded: {len(pool):,}')
+        if pool:
+            print(f'Loaded {FEN_FILE}\nTotal Positions Loaded: {len(pool):,}')
+    if not pool:
+        # was: a silent one-position match from the start position, status 0
+        print(f"ERROR: no usable position in the openings file {FEN_FILE!r} "
+              f"(missing, empty, or no FEN/EPD line)")
+        return 2
     import random as _r
     (_r.Random(SUBSET_SEED) if SUBSET_SEED is not None else _r).shuffle(pool)
     n = max(1, min(num_positions, len(pool)))
