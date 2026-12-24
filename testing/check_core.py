@@ -61,14 +61,14 @@ if S == "movegen":
     check(f"gen_legal == python-chess on {n} positions ({chk} in check, {ep} with ep, {cas} with a castle)",
           not div and chk > 50 and ep > 5 and cas > 20, div)
 if S == "draws":
-    L.cs_insufficient_material.restype = I; L.cs_insufficient_material.argtypes = [U]*8
+    L.cs_insufficient_material.restype = I; L.cs_insufficient_material.argtypes = A   # all 11: with 8 the C side read turn, ep and castling from stale registers
     random.seed(9); wrong = {}; n = 0
     for w in ("", "N", "B", "NN", "BB", "BN"):
         for bl in ("", "n", "b", "nn", "bb", "bn"):
             for _ in range(60):
                 b = chess.Board(None)
                 for s, p in zip(random.sample(range(64), 2+len(w)+len(bl)), "Kk"+w+bl): b.set_piece_at(s, chess.Piece.from_symbol(p))
-                n += 1; g = L.cs_insufficient_material(*ba(b)[:8]); x = b.is_insufficient_material()
+                n += 1; g = L.cs_insufficient_material(*ba(b)); x = b.is_insufficient_material()
                 if bool(g) != x: wrong[f"K{w}/k{bl}"] = b.board_fen()
     check(f"insufficient material == python-chess on {n} boards", not wrong, wrong)
 if S == "history":     # root = Black, a queen down; f8g8 repeats the pre-root start position
