@@ -1913,9 +1913,11 @@ class Engine:
     # v70 node-exact.
     LMP_DEEP = False
     # FUT_LMR (23.12.2026, screen ACCEPT H1 vs v70: 8,034 games at 1.75M nodes,
-    # stopped early, LLR +2.953; 50+0.5 confirm owed; engine survey 4.10 item 4): futility pruning past depth 1, on the depth left after the
-    # late-move reduction (up to 8), margin 100 + 120 per ply. False = v70
-    # node-exact.
+    # stopped early, LLR +2.953; NOT CONFIRMED 24.12.2026: -0.63 +/- 3.8 over a
+    # fixed 10,000 games at 50+0.5, on top of TT_CUT_BONUS, KILLER_CLEAR and
+    # the pawn-pair net and against them; engine survey 4.10 item 4): futility
+    # pruning past depth 1, on the depth left after the late-move reduction (up
+    # to 8), margin 100 + 120 per ply. False = v70 node-exact.
     FUT_LMR = False
     # QS_LAZY_BOUND (21.12.2026, NULL 23.12.2026 vs v70: +1.32 +/- 3.9 over
     # 10,000 games at 1.75M nodes, LLR +0.10, null bundle list 2; v70 audit

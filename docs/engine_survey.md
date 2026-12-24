@@ -110,7 +110,7 @@ main. The sections in 4 still describe the ideas as of the first pass.
 | 4.6 Singular extensions | SINGULAR_EXT | SHIPPED v68 | alone +39.32 ±4.0 over 10,000 games at 50+0.5 vs v67; the v68 bundle +90.45 ±4.2 |
 | 4.8 History in LMR | LMR_CHIST | SHIPPED v68 | see 4.2 |
 | 4.10 Improving flag | IMPROVING | SHIPPED v68 | screen ACCEPT H1, confirm inside the v68 bundle |
-| 4.10 Futility on the reduced depth | FUT_LMR | screen ACCEPT, confirm owed | +7.66 ±4.4, 8,034 games at 1.75M nodes, stopped early, LLR +2.953 |
+| 4.10 Futility on the reduced depth | FUT_LMR | screen ACCEPT, not confirmed | +7.66 ±4.4, 8,034 games at 1.75M nodes, stopped early, LLR +2.953; confirm −0.63 ±3.8 over 10,000 games at 50+0.5 |
 | 4.3 Node-fraction time | NODE_TM | NULL | −0.17 ±4.6 (scale 1.0), +3.58 ±4.6 (1.35), 10+0.1 |
 | 4.4 Capture history | CAPT_HIST | NULL | −1.53 ±4.3, 10,000 games at 1.75M nodes |
 | 4.5 Correction history | CORR_FULL | REJECTED twice | −99.90 ±8.2 (undamped), −66.63 ±8.1 (damped); likely causes in [engine_survey_corr.md](engine_survey_corr.md) |

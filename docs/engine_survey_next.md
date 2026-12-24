@@ -62,7 +62,8 @@ N5 and N8 each need their own training run; one net change at a time. More
 measured candidates are in the 4.17 table.
 
 Also built on 23.12.2026, from survey item 4.10: `FUT_LMR` (futility on the
-reduced depth; screen ACCEPT, confirm owed) and `LMP_DEEP` (late move pruning at
+reduced depth; screen ACCEPT, but the 50+0.5
+confirm read −0.63 ±3.8, closed) and `LMP_DEEP` (late move pruning at
 depth 4 to 8), whose screen is queued in box run 5. So is `RFP_DEPTH` 8 (reverse futility pruning to depth
 8, now 6).
 
