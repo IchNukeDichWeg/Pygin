@@ -990,6 +990,17 @@ def main():
         print(f"ODDS_GIVEN_BY must be 'engine_1' | 'engine_2' | 'none' "
               f"(got {ODDS_GIVEN_BY!r})")
         return 2
+    if ODDS_GIVEN_BY != "none":
+        # apply_odds skips a name it cannot parse and a square without a
+        # piece of the giver, so a typing error ran as an even match (or one
+        # with smaller odds) and ended with status 0
+        _start = chess.Board()
+        bad = [s for s in ODDS_SQUARES if s not in chess.SQUARE_NAMES
+               or _start.color_at(chess.parse_square(s)) != chess.WHITE]
+        if bad:
+            print(f"ODDS_SQUARES: {bad} names no piece of the giver in the "
+                  f"start position (squares are written from White's side)")
+            return 2
     for m in (ENGINE_1_MODE, ENGINE_2_MODE):
         if m not in ("time", "depth", "clock"):
             print(f"bad mode {m!r} (must be 'time' | 'depth' | 'clock')")

@@ -17,7 +17,7 @@ def run(name, engines, args, sigint_at=None, limit=60):
     with tempfile.TemporaryDirectory() as d:
         for n, src in engines.items(): open(f"{d}/{n}", "w").write(src)
         log = open(f"{d}/out.txt", "w+")
-        p = subprocess.Popen([sys.executable, "-B", "-u", os.path.join(clone, "odds.py"), *args, "--odds-given-by", "none", "--tc-seconds", "60", "--tc-inc", "1"],
+        p = subprocess.Popen([sys.executable, "-B", "-u", os.path.join(clone, "odds.py"), "--odds-given-by", "none", "--tc-seconds", "60", "--tc-inc", "1", *args],   # a case may override the defaults
                              stdout=log, stderr=subprocess.STDOUT, cwd=d, start_new_session=True)
         def text(): log.flush(); return open(f"{d}/out.txt", errors="replace").read()
         end = time.time() + limit
@@ -40,6 +40,8 @@ Engine.get_best_move_timed = die
 """
 CASES = [
     (("a missing engine file exits 2", {}, two("no_such_engine.py", "stockfish_engine.py", 1, 1)), lambda rc, o: rc == 2 and "engine file not found" in o),
+    (("a mistyped odds square exits 2", {"f.py": fast}, two("f.py", "f.py", 1, 1) + ["--odds-given-by", "engine_1", "--odds-squares", "d1,h9"]), lambda rc, o: rc == 2 and "names no piece of the giver" in o),
+    (("an odds square with no piece of the giver exits 2", {"f.py": fast}, two("f.py", "f.py", 1, 1) + ["--odds-given-by", "engine_2", "--odds-squares", "e4"]), lambda rc, o: rc == 2 and "names no piece of the giver" in o),
     (("two Pygin builds in one process are refused, status 2", {}, two(f"{clone}/cengine.py", f"{clone}/NNUE/shims/engine_ttcutbonus.py", 1, 1)), lambda rc, o: rc == 2 and "both engines are Pygin builds" in o),
     (("an engine that cannot load, 2 workers: exits 1", {"d.py": DEAD, "f.py": fast}, two("d.py", "f.py", 2, 4)), lambda rc, o: rc == 1 and "a worker process died" in o and "planted" in o),
     (("a worker killed in mid-game: summary, exits 1", {"k.py": KILLED}, two("k.py", "k.py", 2, 6)), lambda rc, o: rc == 1 and "a worker process died" in o and "SUMMARY" in o),
