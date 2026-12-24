@@ -2,7 +2,7 @@
 """HTTP bridge: Tampermonkey userscript -> local pygin UCI engine.
 
 Run:  python3 pygin_server.py
-Test: curl -s -X POST http://127.0.0.1:8181 -d '{"fen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w","depth":10}'
+Test: curl -s -X POST http://127.0.0.1:8118 -d '{"fen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w","depth":10}'
 """
 import json
 import queue
