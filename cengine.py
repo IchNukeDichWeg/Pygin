@@ -3007,8 +3007,11 @@ class Engine:
                 # doesn't subtract the setup a SECOND time (v30 never
                 # mutated the budget; the port double-counted).
                 t0 = time.perf_counter()
+        # 0.0 means "no deadline" to the C side, so a limit of exactly 0 (or
+        # below) must not arrive as 0.0: it ran depth 1 with no bound at all.
         self._lib.cs_search_begin(arr, len(hist),
-                                  float(time_limit) if time_limit else 0.0)
+                                  0.0 if time_limit is None
+                                  else max(float(time_limit), 1e-6))
 
         bargs = self._bargs(board)
         hmc = board.halfmove_clock
