@@ -88,7 +88,8 @@ CALIBRATION = ["tt_eval_sharpen", "see_prune", "root_order", "lmr_hist"]
 def load_positions(n):
     """N full FENs spread evenly across the A/B opening book (UHO), so the
     probe samples the same distribution the real matches draw from."""
-    for path in (_repo("data/UHO_4060_v4.epd"), _repo("data/fen.txt")):
+    for path in (_os.path.join(_ROOT_, "data", "UHO_4060_v4.epd"),
+                 _os.path.join(_ROOT_, "data", "fen.txt")):
         if os.path.isfile(path):
             with open(path) as f:
                 lines = [l.strip() for l in f if l.strip()]
