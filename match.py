@@ -2549,7 +2549,7 @@ def main():
     # different set of openings, and an offset alone is not provenance.
     openings_desc = (f"positions [{offset}, {offset + len(fens)}) of "
                      f"{FEN_FILE} (shuffle seed "
-                     f"{SUBSET_SEED if SUBSET_SEED is not None else 'none, file order'})")
+                     f"{SUBSET_SEED if SUBSET_SEED is not None else 'none'})")   # one word: scripts/pool_penta.py reads it with \S+
 
     ctx = mp.get_context("spawn")
     # Sequential mode keeps a single (e1, e2) pair on the main process. Parallel
