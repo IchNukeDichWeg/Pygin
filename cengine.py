@@ -1907,8 +1907,9 @@ class Engine:
     # node whose eval declines cuts FEWER quiets. 1 = the documented rule
     # (margin 110), 2 = no term (150), 0 = v70 node-exact (190).
     FUT_IMPROVING = 0
-    # LMP_DEEP (23.12.2026, PENDING --nodes screen vs v70; engine survey 4.10
-    # item 3): late move pruning at depth 4 to 8 too, after 3 + depth^2 quiets,
+    # LMP_DEEP (23.12.2026, screen ACCEPT H1 24.12.2026 vs v70: 6,436 games at
+    # 1.75M nodes, stopped early, LLR +2.953; 50+0.5 confirm owed; engine
+    # survey 4.10 item 3): late move pruning at depth 4 to 8 too, after 3 + depth^2 quiets,
     # or half of that (at least 14) when the node is not improving. False =
     # v70 node-exact.
     LMP_DEEP = False

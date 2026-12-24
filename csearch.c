@@ -4388,8 +4388,9 @@ void set_fut_improving(int v) { g_fut_imp = v; }
 static int g_fut_lmr = 0;
 void set_fut_lmr(int v) { g_fut_lmr = v ? 1 : 0; }
 
-/* LMP_DEEP (23.12.2026, PENDING --nodes screen vs v70; engine survey 4.10 item
- * 3): late move pruning at depth 4 to 8 too. The table for depth 1 to 3 (6, 10,
+/* LMP_DEEP (23.12.2026, screen ACCEPT H1 24.12.2026 vs v70: 6,436 games at
+ * 1.75M nodes, stopped early, LLR +2.953; 50+0.5 confirm owed; engine survey
+ * 4.10 item 3): late move pruning at depth 4 to 8 too. The table for depth 1 to 3 (6, 10,
  * 14 quiets) stays, since tighter limits there were probed and lost. Past it
  * the limit is 3 + depth^2, halved but never under 14 when the node is not
  * improving (which includes nodes with no eval to compare, see FUT_IMPROVING).
