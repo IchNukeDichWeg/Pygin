@@ -2595,8 +2595,12 @@ class Engine:
 
         wdl = data.get("wdl")
         if wdl is None:                      # WDL occasionally absent -> derive from category
-            wdl = {"win": 2, "cursed-win": 1, "draw": 0,
-                   "blessed-loss": -1, "loss": -2}.get(data.get("category"), 0)
+            # the server's other categories fell to the default 0 (draw)
+            wdl = {"win": 2, "syzygy-win": 2, "maybe-win": 1, "cursed-win": 1,
+                   "draw": 0, "blessed-loss": -1, "maybe-loss": -1,
+                   "syzygy-loss": -2, "loss": -2}.get(data.get("category"))
+            if wdl is None:                  # "unknown" or a new category:
+                return None                  # no verdict, the search decides
 
         result = (wdl, move)
         if len(self._tb_cache) >= self.TB_CACHE_MAX:

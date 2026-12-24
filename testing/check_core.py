@@ -150,6 +150,17 @@ if S == "tb_book":     # fake probes: no tables or book file needed
     e._py._tb_probe_local, e._py._tb_probe = real_l, real_o
     check("an online tablebase answer does not switch the probe off for the next move", len(seen) == 3 and e.last_score == 2000, (len(seen), e.last_score))
     e.last_score = 0; e._tb_carry = None
+    # the online answer's other categories must not be read as a draw; "unknown" is no verdict
+    import io, json as _json, tempfile, engine as _eng
+    class _Resp(io.BytesIO):
+        def __enter__(s): return s
+        def __exit__(s, *a): return False
+    real_u, got = _eng.urllib.request.urlopen, {}; e._py.use_tb = True
+    for cat in ("maybe-win", "syzygy-loss", "unknown"):
+        _eng.urllib.request.urlopen = lambda url, timeout=None, cat=cat: _Resp(_json.dumps({"category": cat, "moves": [{"uci": "e3e4"}]}).encode())
+        e._py._tb_cache.clear(); r = e._py._tb_probe(rb, 1.0); got[cat] = r and r[0]
+    _eng.urllib.request.urlopen = real_u; e._py._tb_cache.clear()
+    check("online tablebase: maybe-win, syzygy-loss and unknown are not read as a draw", got == {"maybe-win": 1, "syzygy-loss": -2, "unknown": None}, got)
     e.use_tb = False; e.search_moves = None; e.use_book = True; b = chess.Board()
     e._py._book_move = lambda _b: chess.Move.from_uci("e2e4"); mv = e.get_best_move(b, 4)
     check("a book move is played without a search", mv.uci() == "e2e4" and e.nodes_searched == 0, (mv, e.nodes_searched))
