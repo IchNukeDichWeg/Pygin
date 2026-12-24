@@ -310,6 +310,11 @@ LIVE = "rnbqkbnr/ppp1pppp/8/3P4/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 2"
 check("rep_key keeps a live e.p. square",
       td.Position(LIVE).push_uci("e7e5").rep_key() ==
       td.Position("rnbqkbnr/ppp2ppp/8/3Pp3/8/8/PPPP1PPP/RNBQKBNR w KQkq - 0 3").rep_key(), False)
+check("FEN e.p. square with no pawn behind it is dropped",
+      td.Position("4k3/8/8/4P3/8/8/8/4K3 w - d6 0 1").ep, None)
+check("FEN e.p. square with its pawn is kept",
+      td.Position("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1").push_uci("e5d6").fen(),
+      "4k3/8/3P4/8/8/8/8/4K3 b - - 0 1")
 check("drop clears a rim e.p. square",
       td.Position("8/p2k4/8/1P6/8/8/3K4/8 b - - 0 12").push_uci("a7a5").ep, None)
 g = td.Game("8/6k1/8/8/8/8/1K6/8 w - - 98 20")

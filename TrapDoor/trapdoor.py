@@ -420,6 +420,13 @@ class Position:
         self.castling = (WK if "K" in cr else 0) | (WQ if "Q" in cr else 0) | \
             (BK if "k" in cr else 0) | (BQ if "q" in cr else 0)
         self.ep = parse_sq(parts[3]) if len(parts) > 3 and parts[3] != "-" else None
+        if self.ep is not None:
+            # A square with no enemy pawn behind it is not an e.p. square: the
+            # capture removes that pawn with XOR and would create one instead.
+            rank, step = (5, -8) if self.turn == WHITE else (2, 8)
+            if self.ep >> 3 != rank or \
+                    not (self.bb[self.turn ^ 1][PAWN] >> (self.ep + step)) & 1:
+                self.ep = None
         self.halfmove = int(parts[4]) if len(parts) > 4 else 0
         self.fullmove = int(parts[5]) if len(parts) > 5 else 1
         # parts[6:] is chess.com's rule suffix ("- - prm/p8$qrbn snk/12"); ignored
