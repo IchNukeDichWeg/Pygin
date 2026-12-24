@@ -124,11 +124,11 @@ if S == "stop":
     b = chess.Board(MID); m = next(iter(b.legal_moves)); e._root = lambda *a: (m.from_square | m.to_square << 6, -200, 60, 1, 1, -30000)
     mv = e.get_best_move_timed(b, 5.0); del e._root
     check("an abort inside depth 1 reports the finished move with its depth and score, not 0 and 0", (mv, e.last_depth, e.last_score) == (m, 1, -200), (mv, e.last_depth, e.last_score))
-    # a time limit of exactly 0 is a deadline, not "no limit": depth 1 of this position is over 2M nodes
+    # a time limit of exactly 0 is a deadline, not "no limit": depth 1 of this position is over 1M nodes
     b = chess.Board("N7/PPPPPPPP/K1k3rB/b1pnnb1p/8/1r6/pp3p2/7q w - - 0 1"); L.cs_tt_reset(); mv = e.get_best_move_timed(b, 0.0)
     check("a time limit of 0 stops the search (depth-1 rescue cap, not a full depth 1)", mv in b.legal_moves and e.nodes_searched < 300000, e.nodes_searched)
     # aspiration: a fail high at a lopsided score goes straight to the full window; an abort there keeps the proven move
-    seq = [(111, 9000, 1, 1, 0, -30000), (111, 0, 2, 0, 1, -30000)]; e._root = lambda *a: seq.pop(0)
+    seq = [(111, 9000, 1, 1, 0, -30000), (222, 0, 2, 0, 1, -30000)]; e._root = lambda *a: seq.pop(0)
     r = e._root_aspiration((), 10, 222, -4600, 0); del e._root
     check("aspiration: an abort in the full-window fallback keeps the move that failed high", not seq and r[0] == 111 and r[3] == 1 and r[4], r)
 if S == "smp":
