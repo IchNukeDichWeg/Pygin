@@ -201,7 +201,8 @@ ADJ_DRAW_MIN_PLY = 100       # ...never before this game ply
 
 ENGINE_USE_BOOK = False     # opening books off -> a fair, search-only test
 # Per-engine book override (BOOK TESTING): a Polyglot .bin path per side,
-# e.g. "Perfect2023.bin". Setting one turns the book ON for that engine
+# e.g. "data/Perfect2023.bin" (the file must exist: a bare name that is not in
+# the working folder is refused). Setting one turns the book ON for that engine
 # only, regardless of ENGINE_USE_BOOK -- so two books can be A/B'd against
 # each other, or one side plays booked vs the other bookless. None = that
 # engine follows ENGINE_USE_BOOK (and the default candidate scan). CLI:
