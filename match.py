@@ -2506,7 +2506,13 @@ def main():
         # --start-pos True: every game from the standard starting position
         # (book testing). One repeated "position" per scheduled pair; the
         # offset/shuffle machinery below degenerates harmlessly.
-        pool = [chess.STARTING_FEN] * max(1, num_positions + offset)
+        # --total-time sets num_positions to 10**9 and relies on the cut to
+        # the pool size below. This pool has no size of its own: without a
+        # cap it was a list of 10**9 entries (8 GB), shuffled, and the match
+        # never started. 250,000 pairs is the size of the default openings
+        # file (241,670); a longer run ends at the pool, as it does there.
+        _n = num_positions if total_time is None else min(num_positions, 250_000)
+        pool = [chess.STARTING_FEN] * max(1, _n + offset)
         print("--start-pos: every game starts from the standard starting position")
     else:
         pool = list(load_fens(FEN_FILE))
