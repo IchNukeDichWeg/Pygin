@@ -578,7 +578,7 @@
     var L = 100, R = 736, lT = 22, lB = 176, aT = 226, aB = 300;
     function xOf(e) { return L + (e / (n - 1)) * (R - L); }
     function yLoss(v) {
-      var l = clamp(Math.log10(Math.max(v, 1e-4)), -4, 0);
+      var l = clamp(Math.log10(Math.max(v, 1e-4)), -4, 0.5);   // the first epochs are above 1 (2.53, 1.13)
       return lB - ((l + 4) / 4) * (lB - lT);
     }
     function yAcc(a) { return aB - clamp((a - 0.8) / 0.2, 0, 1) * (aB - aT); }
