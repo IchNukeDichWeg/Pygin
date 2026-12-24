@@ -118,6 +118,8 @@ class Engine(stockfish_engine.Engine):
                        f"{int(self._cfg('HASH_MB', HASH_MB))}")
         for k, v in (self._cfg("OPTIONS", OPTIONS) or {}).items():
             if k in advertised:
+                if isinstance(v, bool):      # UCI check options take true / false;
+                    v = "true" if v else "false"   # "True" is ignored with no word
                 self._send(f"setoption name {k} value {v}")
             else:
                 # Loud, not silent: an anchor that wanted a net file and did not
