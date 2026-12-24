@@ -2196,7 +2196,12 @@ def main():
             BOOK_ENGINE2 = argv[i + 1]       # book testing: engine 2's .bin
             i += 2
         elif argv[i] == "--start-pos" and i + 1 < len(argv):
-            START_POS = argv[i + 1].strip().lower() in ("true", "1", "yes")
+            _v = argv[i + 1].strip().lower()
+            if _v not in ("true", "1", "yes", "false", "0", "no"):
+                # any other word meant False with no message
+                print("ERROR: --start-pos takes True or False")
+                return 2
+            START_POS = _v in ("true", "1", "yes")
             i += 2
         elif argv[i] == "--fixed-depth" and i + 1 < len(argv):
             FIXED_DEPTH = int(argv[i + 1])

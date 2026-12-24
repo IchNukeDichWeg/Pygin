@@ -130,6 +130,8 @@ with tempfile.TemporaryDirectory() as d:
     for e0, e1 in (("4", "0"), ("4", "4")):   # swapped or equal hypotheses: an inverted verdict, or none for ever
         r = subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), f"{d}/stub_a.py", f"{d}/stub_b.py", "1", "0", "--fixed-depth", "1", "--workers", "1", "--fen-file", f"{d}/o.epd", "--sprt", "--sprt-elo0", e0, "--sprt-elo1", e1], capture_output=True, text=True, timeout=60, cwd=d)
         check(f"--sprt-elo0 {e0} --sprt-elo1 {e1} is refused with status 2", r.returncode == 2 and "must be below" in r.stdout, (r.returncode, r.stdout[-200:]))
+    r = subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), f"{d}/stub_a.py", f"{d}/stub_b.py", "1", "0", "--fixed-depth", "1", "--workers", "1", "--start-pos", "maybe"], capture_output=True, text=True, timeout=60, cwd=d)
+    check("--start-pos with a word that is neither True nor False is refused with status 2", r.returncode == 2 and "--start-pos takes" in r.stdout, (r.returncode, r.stdout[-200:]))
     open(f"{d}/killed.py", "w").write("import os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n")
     for w in ("1", "2"):                     # the child dies before it answers "ready": end-of-file on the pipe, no message
         r = subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), f"{d}/killed.py", f"{d}/stub_b.py", "2", "0", "--fixed-depth", "1", "--workers", w, "--fen-file", f"{d}/o.epd"], capture_output=True, text=True, timeout=90, cwd=d)
