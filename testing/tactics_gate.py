@@ -43,6 +43,10 @@ def main():
         attr = sys.argv[sys.argv.index("--attr") + 1]
     if "--value" in sys.argv:
         value = int(sys.argv[sys.argv.index("--value") + 1])
+    if not hasattr(cengine.Engine, attr):
+        # setattr creates a missing name: both arms then ran the shipped
+        # defaults while the output named the mistyped toggle as on / off
+        print(f"unknown Engine attribute: {attr}"); return 2
     setattr(cengine.Engine, attr, value if arm else
             (0 if isinstance(value, int) and not isinstance(value, bool) else False))
     e = cengine.Engine(); e.use_book = False
