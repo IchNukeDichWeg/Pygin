@@ -2464,7 +2464,7 @@ class Engine:
         """
         import glob
         best = 0
-        for w in glob.glob(os.path.join(path, "*.rtbw")):
+        for w in glob.glob(os.path.join(glob.escape(path), "*.rtbw")):
             stem = os.path.splitext(os.path.basename(w))[0]
             if "v" not in stem:
                 continue

@@ -161,6 +161,9 @@ if S == "tb_book":     # fake probes: no tables or book file needed
         e._py._tb_cache.clear(); r = e._py._tb_probe(rb, 1.0); got[cat] = r and r[0]
     _eng.urllib.request.urlopen = real_u; e._py._tb_cache.clear()
     check("online tablebase: maybe-win, syzygy-loss and unknown are not read as a draw", got == {"maybe-win": 1, "syzygy-loss": -2, "unknown": None}, got)
+    with tempfile.TemporaryDirectory() as td:        # a folder name with glob characters
+        os.makedirs(f"{td}/t [345]"); [open(f"{td}/t [345]/KQvK.{x}", "w").close() for x in ("rtbw", "rtbz")]
+        check("a Syzygy folder with brackets in its name is still scanned", e._py._local_tb_max_men(f"{td}/t [345]") == 3, e._py._local_tb_max_men(f"{td}/t [345]"))
     e.use_tb = False; e.search_moves = None; e.use_book = True; b = chess.Board()
     e._py._book_move = lambda _b: chess.Move.from_uci("e2e4"); mv = e.get_best_move(b, 4)
     check("a book move is played without a search", mv.uci() == "e2e4" and e.nodes_searched == 0, (mv, e.nodes_searched))
