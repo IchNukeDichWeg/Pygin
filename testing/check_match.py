@@ -46,6 +46,19 @@ g = match.play_game(1, START, w, b, w, cfg); chess.Board.is_repetition = br
 check("adjudicated win goes to the side both engines call winning", (g["result"], g["reason"]) == ("1-0", "ADJUDICATION_WIN"), (g["result"], g["reason"]))
 # 5. pentanomial buckets
 check("buckets: LL LD DD WL WD WW = 0 1 2 2 3 4", [match.pentanomial_bucket(*p) for p in ((0, 0), (0, .5), (.5, .5), (1, 0), (1, .5), (1, 1))] == [0, 1, 2, 2, 3, 4])
+# 5a. --push-state: git runs in the state file's folder, so a relative path with a folder in it must still name the file
+import shutil
+if shutil.which("git"):
+    with tempfile.TemporaryDirectory() as d:
+        g = lambda *a: subprocess.run(("git",) + a, cwd=d, capture_output=True, text=True)
+        g("init", "-q"); g("config", "user.name", "t"); g("config", "user.email", "t@example.invalid"); g("config", "commit.gpgsign", "false")
+        os.makedirs(f"{d}/a/b"); open(f"{d}/a/b/s.json", "w").write("{}\n")
+        here = os.getcwd(); os.chdir(d); out, real = [], sys.stdout
+        try:
+            sys.stdout = types.SimpleNamespace(write=out.append, flush=lambda: None); match.push_state_file("a/b/s.json")
+        finally:
+            sys.stdout = real; os.chdir(here)
+        check("--push-state commits a state file named by a relative path with a folder", "s.json" in g("log", "--format=%s", "--", "a/b/s.json").stdout and "git add failed" not in "".join(out), "".join(out).strip())
 # 5a2. SPRT: an absurd target no longer divides by zero
 import sprt, math
 try: llr = sprt.evaluate([264, 1157, 2014, 1274, 291], elo0=0, elo1=600)["llr"]

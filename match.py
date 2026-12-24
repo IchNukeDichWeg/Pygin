@@ -583,6 +583,8 @@ def push_state_file(path):
     state file, never -A, so it cannot sweep up unrelated edits."""
     import subprocess
     name = os.path.basename(path)
+    path = os.path.abspath(path)     # git runs in the file's folder, so a
+                                     # relative path named another file there
     try:
         run = lambda *a: subprocess.run(a, capture_output=True, text=True,
                                         timeout=120,
