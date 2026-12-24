@@ -110,8 +110,13 @@ def dialog():
     yield "setoption name MultiPV value 1"
     yield "setoption name Skill Level value 10"
     yield from go("go depth 3"); none_mv.append(best())
+    seen_w = []; cuci._search_multipv = lambda *a, **k: seen_w.append("multipv"); cuci._search_skill = lambda *a, **k: seen_w.append("skill")
+    yield "setoption name MultiPV value 3"       # Skill Level is still 10: the level must win, not the full-strength MultiPV search
+    yield from go("go depth 3")
+    yield "setoption name MultiPV value 1"
     yield "setoption name Skill Level value 40"
     cuci._search_multipv, cuci._search_skill = real_w
+    check("Skill Level with MultiPV above 1: the skill search runs, not the full-strength one", seen_w == ["skill"], seen_w)
     check("MultiPV, Skill Level: a wrapper that searched nothing still gives a searched move, not 0000",
           all(m in {x.uci() for x in chess.Board().legal_moves} for m in none_mv), none_mv)
     # 4b. a tablebase hit must not answer for MultiPV or a skill level

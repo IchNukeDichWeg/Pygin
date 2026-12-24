@@ -999,8 +999,12 @@ def main():
                 # single search entirely: _search_multipv runs its own
                 # deepening loop so all k lines appear from depth 1 and
                 # refine together, Stockfish-style. =1 and searchmoves keep
-                # the original path byte-identical.
-                if getattr(engine, "multipv", 1) > 1 and not sm_active:
+                # the original path byte-identical. A Skill Level below the
+                # maximum goes first: with both set, the level was ignored
+                # and the best line of a full search was played. That search
+                # prints its chosen line only, not k lines.
+                if getattr(engine, "multipv", 1) > 1 and not sm_active \
+                        and getattr(engine, "skill_level", SKILL_MAX) >= SKILL_MAX:
                     mv = _search_multipv(
                         engine, search_board, engine.multipv, budget,
                         max_depth, white_to_move, stop_evt,
