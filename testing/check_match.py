@@ -158,6 +158,12 @@ with tempfile.TemporaryDirectory() as d:
     check("stdout closed mid-run: the process ends", rc == 1, rc)
     check("  ... the log file has its summary", any("BATTLE SUMMARY" in t for t in logs), len(logs))
     check("  ... and the state file holds this run's record", os.path.exists(f"{d}/pipe.json") and "positions_played" in json.load(open(f"{d}/pipe.json"))["runs"][-1], os.path.exists(f"{d}/pipe.json"))   # the periodic save writes it too: the two checks above carry the proof
+    seen_fens = []                           # --seed none = the file's order (it was a new random order in every run)
+    for i in (1, 2):
+        os.makedirs(f"{d}/seed{i}")
+        subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), f"{d}/stub_a.py", f"{d}/stub_b.py", "1", "0", "--fixed-depth", "1", "--workers", "1", "--fen-file", f"{d}/big.epd", "--seed", "none"], capture_output=True, text=True, timeout=60, cwd=f"{d}/seed{i}")
+        seen_fens += re.findall(r'\[FEN "([^"]+)"\]', "".join(open(f).read() for f in glob.glob(f"{d}/seed{i}/*.pgn")))
+    check("--seed none plays the openings in file order", len(seen_fens) == 4 and set(seen_fens) == {"6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1"}, seen_fens)
     r = subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), f"{d}/stub_a.py", f"{d}/stub_b.py", "1", "0", "--fixed-depth", "1", "--workers", "1", "--fen-file", f"{d}/o.epd", "--book1", f"{d}/no_such_book.bin"], capture_output=True, text=True, timeout=60, cwd=d)
     check("a --book1 file that does not exist stops the run with status 2", r.returncode == 2 and "book file not found" in r.stdout, (r.returncode, r.stdout[-200:]))
     for e0, e1 in (("4", "0"), ("4", "4")):   # swapped or equal hypotheses: an inverted verdict, or none for ever

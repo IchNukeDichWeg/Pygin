@@ -2526,7 +2526,8 @@ def main():
               f"(missing, empty, or no FEN/EPD line)")
         return 2
     import random as _r
-    (_r.Random(SUBSET_SEED) if SUBSET_SEED is not None else _r).shuffle(pool)
+    if SUBSET_SEED is not None:        # "none" = file order, as the help says;
+        _r.Random(SUBSET_SEED).shuffle(pool)     # it was a new random order per run
     n = max(1, min(num_positions, len(pool)))
     fens = pool[offset:offset + n]
     if not fens:                       # offset past the end -> nothing to play
@@ -2539,7 +2540,7 @@ def main():
     # different set of openings, and an offset alone is not provenance.
     openings_desc = (f"positions [{offset}, {offset + len(fens)}) of "
                      f"{FEN_FILE} (shuffle seed "
-                     f"{SUBSET_SEED if SUBSET_SEED is not None else 'unseeded'})")
+                     f"{SUBSET_SEED if SUBSET_SEED is not None else 'none, file order'})")
 
     ctx = mp.get_context("spawn")
     # Sequential mode keeps a single (e1, e2) pair on the main process. Parallel
