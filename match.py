@@ -2399,6 +2399,11 @@ def main():
         # die on a KeyError, after the workers had already started.
         print(f"ERROR: unknown --mode {MODE!r} (clock | time | depth | nodes)")
         return 2
+    if MODE == "nodes" and (nodes_budget is None or nodes_budget < 1):
+        # without it the run calibrated for a full 18 benches and then died
+        # with a TypeError
+        print("ERROR: --mode nodes needs --nodes N (N >= 1)")
+        return 2
     mode_cfg = {"mode": MODE, "time_ms": TIME_PER_MOVE_MS, "depth": FIXED_DEPTH,
                 "tc_seconds": TC_SECONDS, "tc_increment": TC_INCREMENT,
                 "nodes": nodes_budget,
