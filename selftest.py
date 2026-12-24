@@ -1353,6 +1353,27 @@ if os.path.exists("cuci.py"):
         check("UCI adapters: 960 rule set follows the process (respawns)",
               False, f"{type(ex).__name__}: {ex}")
 
+    # A UCI opponent must get the game, not a bare FEN: with no move list it
+    # cannot see a repetition that the match host then adjudicates.
+    try:
+        fu3 = _FakeUci()
+        sent = []
+        _raw_send = fu3._send
+        fu3._send = lambda c: (sent.append(c), _raw_send(c))[1]
+        b_hist = chess.Board()
+        for _u in "g1f3 g8f6 f3g1 f6g8".split():
+            b_hist.push_uci(_u)
+        fu3.get_best_move(b_hist, 1)
+        pos_cmds = [c for c in sent if c.startswith("position ")]
+        check("UCI adapters: the position command carries the game's moves",
+              pos_cmds == [f"position fen {chess.STARTING_FEN} "
+                           "moves g1f3 g8f6 f3g1 f6g8"], str(pos_cmds))
+        del fu3._send, _raw_send          # they hold the engine alive
+        del fu3
+    except Exception as ex:
+        check("UCI adapters: the position command carries the game's moves",
+              False, f"{type(ex).__name__}: {ex}")
+
     # FB-44: real ponder round-trip, and the release watcher must leave the
     # NEXT search alone. Must be PACED (Popen, not run(input=...)): a batch
     # stdin hands the host `quit` while the search is still running, so every

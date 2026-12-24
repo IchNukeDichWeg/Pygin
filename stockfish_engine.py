@@ -152,7 +152,8 @@ class Engine:
         campaign, so without this a single segfault turned every remaining
         game in that worker into an instant error -- 950 of 1,000 games died
         that way on 2026-08-12. A respawn costs the crashed game only. The
-        wrapper is stateless per move (full FEN each `go`), so a fresh
+        wrapper is stateless per move (start position and all moves each
+        `go`), so a fresh
         process with a fresh handshake is a correct continuation; only SF's
         hash is lost."""
         if self._proc.poll() is not None:
@@ -249,13 +250,24 @@ class Engine:
                    + ("true" if want960 else "false"))
         self._c960_mode = want960
 
+    @staticmethod
+    def _position_cmd(board):
+        """The start position plus the game's moves. A bare FEN of the
+        current position hides every earlier occurrence from the engine,
+        while match.py and odds.py adjudicate a threefold from the whole
+        game: the opponent could not see a repetition coming."""
+        if not board.move_stack:
+            return f"position fen {board.fen()}"
+        return (f"position fen {board.root().fen()} moves "
+                + " ".join(m.uci() for m in board.move_stack))
+
     def _go(self, board, limit):
         white_to_move = board.turn == chess.WHITE
         self._ensure_alive()
         want960 = bool(board.chess960)
         try:
             self._sync_chess960(want960)
-            self._send(f"position fen {board.fen()}")
+            self._send(self._position_cmd(board))
         except BrokenPipeError:
             # Died between poll() and the write: respawn once and retry. The
             # fresh process needs its rule set again (_sync_chess960 sees the
@@ -266,7 +278,7 @@ class Engine:
                 pass                             # when GC flushes them later
             self._spawn()
             self._sync_chess960(want960)
-            self._send(f"position fen {board.fen()}")
+            self._send(self._position_cmd(board))
         self._send(f"go {limit}")
         last_info = None
         bestmove = None
