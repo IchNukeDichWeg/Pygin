@@ -1047,7 +1047,8 @@ def main():
     odds_desc = (f"{odds_label(apply_odds(chess.Board(), chess.WHITE, ODDS_SQUARES))} "
                  f"given by {giver_name}") if giver_name else "none"
     sf_desc = ("FULL strength" if STOCKFISH_ELO <= 0
-               else f"UCI_Elo {STOCKFISH_ELO}")
+               # the value stockfish_engine.py really sends (it clamps)
+               else f"UCI_Elo {max(1320, min(3190, STOCKFISH_ELO))}")
     # FI-88: the regime belongs in the log. Numbers from the two are NOT
     # comparable (SF budgeting its own moves is a real strength difference),
     # and everything published before 2026-07-24 is "our time_manager".
