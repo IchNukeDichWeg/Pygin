@@ -4408,8 +4408,8 @@ static int g_fut_lmr = 0;
 void set_fut_lmr(int v) { g_fut_lmr = v ? 1 : 0; }
 
 /* LMP_DEEP (23.12.2026, screen ACCEPT H1 24.12.2026 vs v70: 6,436 games at
- * 1.75M nodes, stopped early, LLR +2.953; its 50+0.5 confirm was cut at 8,038
- * of 10,000 games, +6.10 +/- 4.3 so far, no verdict yet; engine survey 4.10
+ * 1.75M nodes, stopped early, LLR +2.953; CONFIRMED 24.12.2026: +5.49 +/- 3.8
+ * over a fixed 10,000 games at 50+0.5, goes on in v71; engine survey 4.10
  * item 3): late move pruning at depth 4 to 8 too. The table for depth 1 to 3 (6, 10,
  * 14 quiets) stays, since tighter limits there were probed and lost. Past it
  * the limit is 3 + depth^2, halved but never under 14 when the node is not
