@@ -46,6 +46,15 @@ g = match.play_game(1, START, w, b, w, cfg); chess.Board.is_repetition = br
 check("adjudicated win goes to the side both engines call winning", (g["result"], g["reason"]) == ("1-0", "ADJUDICATION_WIN"), (g["result"], g["reason"]))
 # 5. pentanomial buckets
 check("buckets: LL LD DD WL WD WW = 0 1 2 2 3 4", [match.pentanomial_bucket(*p) for p in ((0, 0), (0, .5), (.5, .5), (1, 0), (1, .5), (1, 1))] == [0, 1, 2, 2, 3, 4])
+# 5b. state file: a save that fails must not make the next good save drop pairs
+with tempfile.TemporaryDirectory() as d:
+    sp, rr, z = f"{d}/s.json", [{"run_id": match.RUN_ID}], [0] * 5
+    match.sprt_resume_save(sp, z, 0, None, rr, base=z); match.sprt_resume_save(sp, [0, 0, 10, 0, 0], 10, None, rr, base=z)
+    real = os.replace; os.replace = lambda *a: (_ for _ in ()).throw(OSError(28, "No space left"))
+    try: match.sprt_resume_save(sp, [0, 0, 30, 0, 0], 30, None, rr, base=z)
+    except OSError: pass
+    os.replace = real; match.sprt_resume_save(sp, [0, 0, 31, 0, 0], 31, None, rr, base=z)
+    check("state file: one failed write does not drop pairs from the next good one", json.load(open(sp))["penta"] == [0, 0, 31, 0, 0], json.load(open(sp))["penta"])
 # 6. the promote rule at the cap: speaks on a finished default screen only
 def cap(llr, pairs=5000, stopped=False, tc=None, decided=None, **c):
     cfg = dict({"elo0": 0.0, "elo1": 4.0, "alpha": 0.05, "beta": 0.05, "model": "normalized"}, **c)

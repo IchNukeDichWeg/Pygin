@@ -523,7 +523,6 @@ def sprt_resume_save(path, penta, next_offset, sprt_state, runs, base=None):
             rest = [r for r in cur.get("runs", [])
                     if r.get("run_id") != RUN_ID]
             out["runs"] = rest + me
-        _STATE_OWN[path] = own
     out["pairs"] = int(sum(out["penta"]))
     try:
         # per-process tmp: a shared one made a parallel run's os.replace fail
@@ -531,6 +530,12 @@ def sprt_resume_save(path, penta, next_offset, sprt_state, runs, base=None):
         with open(tmp, "w", encoding="utf-8") as fh:  # file on a crash
             json.dump(out, fh, indent=1, sort_keys=True)
         os.replace(tmp, path)
+        if base is not None:
+            # only now: after a FAILED write the file still holds the old
+            # contribution, and the next save must subtract that one. Set
+            # before the write, one failed save made the next good one drop
+            # every pair played in between.
+            _STATE_OWN[path] = own
     finally:
         if lock is not None:
             lock.close()                  # releases the flock
