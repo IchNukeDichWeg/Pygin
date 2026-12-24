@@ -140,7 +140,9 @@ def _score_from_elo(elo, model, pdf):
     # FB-54 rider: a target score outside [0,1] is not a hypothesis the tilt
     # can represent -- an absurd --elo1 would otherwise push the MLE search
     # into a region where it silently returns nonsense instead of failing.
-    return min(1.0, max(0.0, s))
+    # strictly inside (0, 1): at exactly 0 or 1 the tilt bracket in _mle_tilt
+    # divides by zero (an |elo| of a few hundred in the normalized model)
+    return min(1.0 - 1e-6, max(1e-6, s))
 
 
 def bounds(alpha=0.05, beta=0.05):

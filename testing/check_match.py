@@ -46,6 +46,11 @@ g = match.play_game(1, START, w, b, w, cfg); chess.Board.is_repetition = br
 check("adjudicated win goes to the side both engines call winning", (g["result"], g["reason"]) == ("1-0", "ADJUDICATION_WIN"), (g["result"], g["reason"]))
 # 5. pentanomial buckets
 check("buckets: LL LD DD WL WD WW = 0 1 2 2 3 4", [match.pentanomial_bucket(*p) for p in ((0, 0), (0, .5), (.5, .5), (1, 0), (1, .5), (1, 1))] == [0, 1, 2, 2, 3, 4])
+# 5a2. SPRT: an absurd target no longer divides by zero
+import sprt, math
+try: llr = sprt.evaluate([264, 1157, 2014, 1274, 291], elo0=0, elo1=600)["llr"]
+except ZeroDivisionError as ex: llr = ex
+check("SPRT: a target score that clamps to 1 gives a finite LLR, not a division by zero", isinstance(llr, float) and math.isfinite(llr), llr)
 # 5b. state file: a save that fails must not make the next good save drop pairs
 with tempfile.TemporaryDirectory() as d:
     sp, rr, z = f"{d}/s.json", [{"run_id": match.RUN_ID}], [0] * 5
