@@ -236,7 +236,9 @@ def cmd_build(args):
             bar.step(len(part))
     bar.done()
 
-    os.makedirs(os.path.dirname(args.out), exist_ok=True)
+    # `or "."`: a bare file name has no folder part, and makedirs("") raised
+    # here, after all the scoring was done
+    os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     with open(args.out, "w") as fh:
         json.dump({"built": time.strftime("%Y-%m-%d"),
                    "sf_depth": args.depth, "n": len(rows),
