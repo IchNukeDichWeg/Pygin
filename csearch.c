@@ -4400,6 +4400,19 @@ void set_fut_lmr(int v) { g_fut_lmr = v ? 1 : 0; }
 #define LMPD_DEPTH 8
 static int g_lmp_deep = 0;
 void set_lmp_deep(int v) { g_lmp_deep = v ? 1 : 0; }
+
+/* CYCLE_PV (24.12.2026, PENDING --nodes screen; audit finding L2b2-01): 1 = an
+ * open window node at depth >= 1 stays a PV node when the FI-29
+ * upcoming-repetition bound raises alpha to beta - 1. Without it the node turns
+ * into a zero-window node, the TT cutoffs, LMP and frontier futility apply, the
+ * one quiet move that forces the draw can be dropped, and the node returns less
+ * than the draw it has just proved (reproduced: 8/6k1/8/8/8/8/8/R5K1 after Ra2
+ * Kg8, root Ra1 at depth 2 with alpha -51 returns +626, with alpha -52 it
+ * returns -50). It needs an exact 1 cp match of the parent's alpha with the
+ * draw score, so it is rare. A depth-0 node is not covered: it goes to qsearch.
+ * 0 = node-exact with the code before it. */
+static int g_cycle_pv = 0;
+void set_cycle_pv(int v) { g_cycle_pv = v ? 1 : 0; }
 /* g_seval: in SearchTLS */            /* FB-26 headroom */
 
 /* P-26: runtime-tunable selectivity constants. Defaults are the shipped v34
@@ -5540,7 +5553,8 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
     g_node_pc = __builtin_popcountll(b->occ[0] | b->occ[1]);  /* FI-115 */
     /* FI-104: sticky ttPv. Set here rather than beside is_pv further down,
      * because the TT probe that ORs in a stored marker runs BEFORE that
-     * declaration -- (beta - alpha) > 1 is the same test, just hoisted. */
+     * declaration -- (beta - alpha) > 1 is the same test, just hoisted
+     * (not after an FI-29 alpha raise to beta - 1: see CYCLE_PV). */
     int ttpv = (beta - alpha) > 1;
     g_nodes++;
     g_pv_len[ply] = 0;     /* PV-01: see qsearch -- every exit path must
@@ -5578,11 +5592,14 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
      * would rarely be a legal evasion), alpha-raise not hard return (a
      * PV node keeps searching for better than the draw). */
     uint32_t excluded = g_excl[ply];     /* SINGULAR_EXT (see below) */
+    int cyc_pv = 0;                      /* CYCLE_PV: the window was open
+                                          * before the raise below */
     if (g_cycle && ply > 0 && !in_chk && hmc >= 3 && !excluded) {
         /* (not in a singular exclusion search: the forcing move could be
          * the excluded one) */
         int d = draw_score(b);
         if (alpha < d && upcoming_repetition(b, key, ply, hmc)) {
+            cyc_pv = g_cycle_pv && (beta - alpha) > 1;
             alpha = d;
             if (alpha >= beta) return alpha;
         }
@@ -5653,7 +5670,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                             && tt_sh_val < MATE_THRESH
                             && tt_sh_val >= beta) ? 1 : 0;
             if (TT_DEPTH(e) >= depth + fh_extra
-                    && !(g_pv_exact && (beta - alpha) > 1)) {
+                    && !(g_pv_exact && ((beta - alpha) > 1 || cyc_pv))) {
                 int v = TT_VALUE(e);                /* ply-relative -> node */
                 if (v >= MATE_THRESH) v -= ply;
                 else if (v <= -MATE_THRESH) v += ply;
@@ -5683,7 +5700,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                     }
                 }
             } else if (g_tt_mate_cut
-                       && !(g_pv_exact && (beta - alpha) > 1)) {
+                       && !(g_pv_exact && ((beta - alpha) > 1 || cyc_pv))) {
                 /* FI-54 probe arm: mate-range values cut regardless of
                  * stored depth -- a forced mate is depth-invariant. */
                 int v = TT_VALUE(e);                /* ply-relative -> node */
@@ -5703,7 +5720,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
     }
     int alpha_orig = alpha;                          /* AFTER the TT narrowing */
     int ar_cut = 0;                    /* ALPHA_RAISE: plies taken off depth */
-    int is_pv = (beta - alpha) > 1;
+    int is_pv = (beta - alpha) > 1 || cyc_pv;        /* cyc_pv: CYCLE_PV */
 
     /* P-03: IIR -- no TT move here, so ordering is blind; go shallower.
      * FI-55: an UPPER entry shallower than depth is weak evidence too
@@ -7153,7 +7170,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 86; }  /* 86 = set_lmp_deep;
+int csearch_abi(void) { return 87; }  /* 87 = set_cycle_pv;
+                                       * 86 = set_lmp_deep;
                                        * 85 = set_fut_lmr;
                                        * 84 = set_hindsight(2);
                                        * 83 = set_lmp_check;

@@ -71,6 +71,30 @@ if S == "draws":
                 n += 1; g = L.cs_insufficient_material(*ba(b)); x = b.is_insufficient_material()
                 if bool(g) != x: wrong[f"K{w}/k{bl}"] = b.board_fen()
     check(f"insufficient material == python-chess on {n} boards", not wrong, wrong)
+    # CYCLE_PV (audit L2b2-01): after Ra1 Black repeats with Kg7, a draw worth +50 to
+    # Black. Root alpha -51 gives that PV child the window [50, 51); it must still
+    # return the draw, like the wider window of alpha -52 does. Through the class
+    # attribute, so each arm is its own process. The OFF arm is the control: when it
+    # stops showing the defect, the position no longer tests anything.
+    CYC = """
+import sys, ctypes; sys.path.insert(0, "."); import chess, cengine
+class E(cengine.Engine): CYCLE_PV = int(sys.argv[1])
+e = E(); L = e._lib; b = chess.Board("8/6k1/8/8/8/8/8/R5K1 w - - 0 1"); got = []
+for u in ("a1a2", "g7g8"): b.push_uci(u)
+h = b.copy(); H = []
+while h.move_stack: h.pop(); H.append(L.cs_board_key(*e._bargs(h)))
+arr = (ctypes.c_uint64 * len(H))(*H); k1 = chess.A2 | chess.A1 << 6
+for a in (-52, -51):
+    L.cs_tt_reset(); L.cs_search_begin(arr, len(H), ctypes.c_double(0.0)); L.root_exclude_clear()
+    for m in b.legal_moves:
+        if (m.from_square | m.to_square << 6) != k1: L.root_exclude_add(m.from_square | m.to_square << 6)
+    got.append(e._root(e._bargs(b), 2, a, 30000, k1, b.halfmove_clock)[1])
+print(got)
+"""
+    arm = lambda v: subprocess.run([sys.executable, "-B", "-c", CYC, str(v)], capture_output=True, text=True).stdout.strip()
+    off, on = arm(0), arm(1)
+    check("CYCLE_PV = 1: a PV node bounded by an upcoming repetition returns that draw", on == "[-50, -50]", on)
+    check("CYCLE_PV = 0 still shows the defect on that position (control)", off.startswith("[-50, ") and off != "[-50, -50]", off)
 if S == "history":     # root = Black, a queen down; f8g8 repeats the pre-root start position
     MV = ("d1d2", "g8f8", "d2d1"); F = "6k1/5ppp/8/8/8/8/5PPP/3Q2K1 w - - 0 1"
     mv, sc, _ = fresh(F, 8, MV)
