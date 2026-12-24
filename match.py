@@ -513,6 +513,16 @@ def sprt_resume_save(path, penta, next_offset, sprt_state, runs, base=None):
         own = [int(p) - int(b) for p, b in zip(penta, base)]
         if cur is not None:
             prev = _STATE_OWN.get(path, [0] * 5)
+            if (any(r.get("run_id") == RUN_ID for r in runs)
+                    and not any(r.get("run_id") == RUN_ID
+                                for r in cur.get("runs", []))):
+                # every file this run wrote carries its run record. Without
+                # one the file was restored to a version from before this
+                # run's first save (git reset or checkout of a tracked state
+                # file during the run) and holds none of this run's pairs:
+                # there is nothing to take out. A restored version that holds
+                # an OLDER record of this run is not handled here.
+                prev = [0] * 5
             out["penta"] = [int(c) - pv + o for c, pv, o
                             in zip(cur.get("penta", [0] * 5), prev, own)]
             out["next_offset"] = max(int(cur.get("next_offset", 0)),

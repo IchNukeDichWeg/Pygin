@@ -55,6 +55,12 @@ with tempfile.TemporaryDirectory() as d:
     except OSError: pass
     os.replace = real; match.sprt_resume_save(sp, [0, 0, 31, 0, 0], 31, None, rr, base=z)
     check("state file: one failed write does not drop pairs from the next good one", json.load(open(sp))["penta"] == [0, 0, 31, 0, 0], json.load(open(sp))["penta"])
+    # ... and a file that was restored to an older version during the run holds none of this run's pairs
+    import shutil; base = [2, 2, 100, 2, 2]; sp = f"{d}/t.json"
+    match.sprt_resume_save(sp, base, 0, None, [{"run_id": "older"}]); shutil.copy(sp, sp + ".old")
+    match.sprt_resume_save(sp, base, 0, None, rr, base=base); match.sprt_resume_save(sp, [12, 12, 200, 12, 12], 200, None, rr, base=base)
+    shutil.copy(sp + ".old", sp); match.sprt_resume_save(sp, [12, 12, 201, 12, 12], 201, None, rr, base=base)
+    check("state file: a restored older file gets all pairs of this run again", json.load(open(sp))["penta"] == [12, 12, 201, 12, 12], json.load(open(sp))["penta"])
 # 6. the promote rule at the cap: speaks on a finished default screen only
 def cap(llr, pairs=5000, stopped=False, tc=None, decided=None, **c):
     cfg = dict({"elo0": 0.0, "elo1": 4.0, "alpha": 0.05, "beta": 0.05, "model": "normalized"}, **c)
