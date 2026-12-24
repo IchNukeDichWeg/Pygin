@@ -127,6 +127,9 @@ with tempfile.TemporaryDirectory() as d:
     check("  ... and the state file holds this run's record", os.path.exists(f"{d}/pipe.json") and "positions_played" in json.load(open(f"{d}/pipe.json"))["runs"][-1], os.path.exists(f"{d}/pipe.json"))   # the periodic save writes it too: the two checks above carry the proof
     r = subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), f"{d}/stub_a.py", f"{d}/stub_b.py", "1", "0", "--fixed-depth", "1", "--workers", "1", "--fen-file", f"{d}/o.epd", "--book1", f"{d}/no_such_book.bin"], capture_output=True, text=True, timeout=60, cwd=d)
     check("a --book1 file that does not exist stops the run with status 2", r.returncode == 2 and "book file not found" in r.stdout, (r.returncode, r.stdout[-200:]))
+    for e0, e1 in (("4", "0"), ("4", "4")):   # swapped or equal hypotheses: an inverted verdict, or none for ever
+        r = subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), f"{d}/stub_a.py", f"{d}/stub_b.py", "1", "0", "--fixed-depth", "1", "--workers", "1", "--fen-file", f"{d}/o.epd", "--sprt", "--sprt-elo0", e0, "--sprt-elo1", e1], capture_output=True, text=True, timeout=60, cwd=d)
+        check(f"--sprt-elo0 {e0} --sprt-elo1 {e1} is refused with status 2", r.returncode == 2 and "must be below" in r.stdout, (r.returncode, r.stdout[-200:]))
     open(f"{d}/killed.py", "w").write("import os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n")
     for w in ("1", "2"):                     # the child dies before it answers "ready": end-of-file on the pipe, no message
         r = subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), f"{d}/killed.py", f"{d}/stub_b.py", "2", "0", "--fixed-depth", "1", "--workers", w, "--fen-file", f"{d}/o.epd"], capture_output=True, text=True, timeout=90, cwd=d)

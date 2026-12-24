@@ -2369,6 +2369,12 @@ def main():
             # the engine opens a bundled book instead, without a word
             print(f"ERROR: book file not found: {p!r}")
             return 2
+    if sprt_enable and not sprt_elo0 < sprt_elo1:
+        # swapped: the LLR changes sign while "H1" still reads "ship". Equal
+        # (--sprt-elo0 4 alone, the default elo1 is 4): the LLR is 0 for ever.
+        print(f"ERROR: --sprt-elo0 ({sprt_elo0:g}) must be below "
+              f"--sprt-elo1 ({sprt_elo1:g})")
+        return 2
 
     if nodes_budget is not None:
         MODE = "nodes"                   # --nodes overrides the module default
