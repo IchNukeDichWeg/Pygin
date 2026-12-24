@@ -292,10 +292,13 @@ def main():
         rise = (ctrl / base - 1.0) * 100.0
         print(f"\n  CONTROL: EBF {base:.3f} -> {ctrl:.3f}  ({rise:+.1f}%)")
         ok = ctrl > base * 1.05
+        # outside the f-string: a line break inside a replacement field is a
+        # SyntaxError before Python 3.12, so the whole file did not load
+        why = ("It does." if ok else
+               "It does NOT, so this instrument cannot see selectivity and no "
+               "verdict from it means anything.")
         print(f"  {'PASS' if ok else 'FAIL'} -- pruning off must raise EBF "
-              f"sharply. {'It does.' if ok else 'It does NOT, so this '
-              'instrument cannot see selectivity and no verdict from it means '
-              'anything.'}")
+              f"sharply. {why}")
         return 0 if ok else 1
 
     if a.arm_b and not a.engine_b:
