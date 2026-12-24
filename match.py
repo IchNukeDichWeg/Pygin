@@ -1993,6 +1993,36 @@ def _install_signal_handlers():
     interruptible.install()
 
 
+class _SafeOut:
+    """stdout for the end of a run: a write that fails (the reader of the
+    pipe is gone) points the descriptor at the null device, so that later
+    writes and the flush at interpreter exit succeed, and is dropped."""
+    def __init__(self, f):
+        self._f = f
+
+    def _dead(self):
+        try:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), self._f.fileno())
+        except (OSError, ValueError, AttributeError):
+            pass
+
+    def write(self, text):
+        try:
+            return self._f.write(text)
+        except (OSError, ValueError):
+            self._dead()
+            return len(text)
+
+    def flush(self):
+        try:
+            self._f.flush()
+        except (OSError, ValueError):
+            self._dead()
+
+    def __getattr__(self, name):
+        return getattr(self._f, name)
+
+
 def _shutdown_workers(workers, in_q, out_q, graceful):
     """Stop every worker within a bounded wall-clock budget.
 
@@ -3216,6 +3246,18 @@ def main():
             signal.signal(signal.SIGTERM, signal.SIG_IGN)
         except (ValueError, OSError):
             pass
+        # A dead stdout (`| head`, or a `| tee` killed by the same Ctrl-C)
+        # must not cost the summary in the log file, the state save and the
+        # worker shutdown: every print below raised again and skipped them,
+        # and the non-daemon workers kept the process alive for ever.
+        if sys.exc_info()[0] is not None:
+            # left by an exception that no arm above handled (BrokenPipeError
+            # from a result line first of all): the queue still holds games,
+            # so this is the terminate path, as for EngineError
+            stopped = interrupted = True
+        # from here on no print can raise: the reader may also go away
+        # between two of the prints below
+        sys.stdout = _SafeOut(sys.stdout)
         _clear_status()        # drop the pinned ETA line before the summary
         _flush_log_remainder()  # emit any games still held by the reorder buffer
         # FI-101: re-measure the calibration on the machine the campaign

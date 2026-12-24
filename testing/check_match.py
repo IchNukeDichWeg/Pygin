@@ -104,6 +104,22 @@ with tempfile.TemporaryDirectory() as d:
         rc, said = "still running after 90 s", None
     check("engine load error with 6,000 games queued: says so and exits", said is True, (rc, said))
     check("  ... with exit status 1", rc == 1, rc)
+    # the reader of stdout goes away mid-run (| head): the log still gets its summary, the state file is saved, the process ends
+    import glob, signal
+    os.makedirs(f"{d}/pipe")                                             # its own folder: the log of this run only
+    pr = subprocess.Popen([sys.executable, "-B", "-u", os.path.join(clone, "match.py"), f"{d}/stub_a.py", f"{d}/stub_b.py", "3000", "0", "--fixed-depth", "1", "--workers", "2", "--fen-file", f"{d}/big.epd", "--sprt-resume", f"{d}/pipe.json"],
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, cwd=f"{d}/pipe", start_new_session=True)
+    for line in pr.stdout:
+        if "/6000] " in line: break                                     # the first game line ("[   1/6000] ..."), never the banner
+    pr.stdout.close()
+    try:
+        rc = pr.wait(timeout=60)
+    except subprocess.TimeoutExpired:
+        rc = "still running after 60 s"; os.killpg(pr.pid, signal.SIGKILL); pr.wait()
+    logs = [open(f).read() for f in glob.glob(f"{d}/pipe/*.txt")]
+    check("stdout closed mid-run: the process ends", rc == 1, rc)
+    check("  ... the log file has its summary", any("BATTLE SUMMARY" in t for t in logs), len(logs))
+    check("  ... and the state file holds this run's record", os.path.exists(f"{d}/pipe.json") and "positions_played" in json.load(open(f"{d}/pipe.json"))["runs"][-1], os.path.exists(f"{d}/pipe.json"))   # the periodic save writes it too: the two checks above carry the proof
     open(f"{d}/killed.py", "w").write("import os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n")
     for w in ("1", "2"):                     # the child dies before it answers "ready": end-of-file on the pipe, no message
         r = subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), f"{d}/killed.py", f"{d}/stub_b.py", "2", "0", "--fixed-depth", "1", "--workers", w, "--fen-file", f"{d}/o.epd"], capture_output=True, text=True, timeout=90, cwd=d)
