@@ -523,25 +523,32 @@ def sprt_resume_save(path, penta, next_offset, sprt_state, runs, base=None):
         except (OSError, ValueError):
             cur = None
         own = [int(p) - int(b) for p, b in zip(penta, base)]
+        # this run's record carries the pairs of this run that the file
+        # holds ("own_penta"), written with them in the same file. So the
+        # file itself says what to take out, whatever happened to it between
+        # two saves: a failed write, a restore to an older version (git reset
+        # or checkout of a tracked state file), another writer's snapshot.
+        out["runs"] = [dict(r, own_penta=own) if r.get("run_id") == RUN_ID
+                       else r for r in runs]
         if cur is not None:
-            prev = _STATE_OWN.get(path, [0] * 5)
-            if (any(r.get("run_id") == RUN_ID for r in runs)
-                    and not any(r.get("run_id") == RUN_ID
-                                for r in cur.get("runs", []))):
-                # every file this run wrote carries its run record. Without
-                # one the file was restored to a version from before this
-                # run's first save (git reset or checkout of a tracked state
-                # file during the run) and holds none of this run's pairs:
-                # there is nothing to take out. A restored version that holds
-                # an OLDER record of this run is not handled here.
-                prev = [0] * 5
+            prev = _STATE_OWN.get(path, [0] * 5)   # a record without the field
+            if any(r.get("run_id") == RUN_ID for r in runs):
+                mine = next((r for r in cur.get("runs", [])
+                             if r.get("run_id") == RUN_ID), None)
+                if mine is None:
+                    # a version from before this run's first save: it holds
+                    # none of this run's pairs, there is nothing to take out
+                    prev = [0] * 5
+                elif (isinstance(mine.get("own_penta"), list)
+                        and len(mine["own_penta"]) == 5):
+                    prev = [int(v) for v in mine["own_penta"]]
             out["penta"] = [int(c) - pv + o for c, pv, o
                             in zip(cur.get("penta", [0] * 5), prev, own)]
             out["next_offset"] = max(int(cur.get("next_offset", 0)),
                                      int(next_offset))
             # other runs' records exactly as the file has them; this run's
             # own record refreshed in place, or appended on its first save
-            me = [r for r in runs if r.get("run_id") == RUN_ID]
+            me = [r for r in out["runs"] if r.get("run_id") == RUN_ID]
             rest = [r for r in cur.get("runs", [])
                     if r.get("run_id") != RUN_ID]
             out["runs"] = rest + me
@@ -553,10 +560,9 @@ def sprt_resume_save(path, penta, next_offset, sprt_state, runs, base=None):
             json.dump(out, fh, indent=1, sort_keys=True)
         os.replace(tmp, path)
         if base is not None:
-            # only now: after a FAILED write the file still holds the old
-            # contribution, and the next save must subtract that one. Set
-            # before the write, one failed save made the next good one drop
-            # every pair played in between.
+            # fallback only, for a record without "own_penta" (see above).
+            # Set after the write: after a FAILED one the file still holds
+            # the old contribution.
             _STATE_OWN[path] = own
     finally:
         if lock is not None:

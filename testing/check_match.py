@@ -99,6 +99,12 @@ with tempfile.TemporaryDirectory() as d:
     match.sprt_resume_save(sp, base, 0, None, rr, base=base); match.sprt_resume_save(sp, [12, 12, 200, 12, 12], 200, None, rr, base=base)
     shutil.copy(sp + ".old", sp); match.sprt_resume_save(sp, [12, 12, 201, 12, 12], 201, None, rr, base=base)
     check("state file: a restored older file gets all pairs of this run again", json.load(open(sp))["penta"] == [12, 12, 201, 12, 12], json.load(open(sp))["penta"])
+    # ... and a restored version that already holds an OLDER record of this run (saved at 100, now at 300, file back to 100)
+    sp3 = f"{d}/s3.json"; other = [5, 5, 50, 5, 5]; json.dump({"penta": other, "next_offset": 65, "runs": [{"run_id": "other"}]}, open(sp3, "w"))
+    match._STATE_OWN.pop(sp3, None); match.sprt_resume_save(sp3, [5, 5, 150, 5, 5], 165, None, rr, base=other); old_file = open(sp3).read()
+    match.sprt_resume_save(sp3, [5, 5, 350, 5, 5], 365, None, rr, base=other); open(sp3, "w").write(old_file)
+    match.sprt_resume_save(sp3, [5, 5, 360, 5, 5], 375, None, rr, base=other)
+    check("state file: a restored version with an older record of this run loses no pairs", json.load(open(sp3))["penta"] == [5, 5, 360, 5, 5], json.load(open(sp3))["penta"])
 # 6. the promote rule at the cap: speaks on a finished default screen only
 def cap(llr, pairs=5000, stopped=False, tc=None, decided=None, **c):
     cfg = dict({"elo0": 0.0, "elo1": 4.0, "alpha": 0.05, "beta": 0.05, "model": "normalized"}, **c)
