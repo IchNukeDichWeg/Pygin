@@ -2022,7 +2022,9 @@ class Engine:
     # no correction for the net's side-to-move offset (see EVAL_SWING_HIST in
     # csearch.c), so the NULL may not be a fair test. 2 = the same rule with
     # that offset removed: screen ACCEPT H1 23.12.2026 vs v70 (7,419 games at
-    # 1.75M nodes, stopped early, LLR +2.961), 50+0.5 confirm owed.
+    # 1.75M nodes, stopped early, LLR +2.961), but NOT CONFIRMED 24.12.2026:
+    # -1.60 +/- 3.8 over a fixed 10,000 games at 50+0.5, on top of
+    # TT_CUT_BONUS, KILLER_CLEAR and the pawn-pair net and against them.
     HINDSIGHT = False
 
     # DEPTH1_RESCUE_NODES (15.12.2026): node cap on the depth-1 rescue in

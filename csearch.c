@@ -2131,8 +2131,8 @@ void set_nmp_cut(int v) { g_nmp_cut = v ? 1 : 0; }
  * it, so null-move, ProbCut, first-move and re-search children see 0.
  * 0 = v67 node-exact.
  * Mode 2 (23.12.2026, screen ACCEPT H1 vs v70: 7,419 games at 1.75M nodes,
- * stopped early, LLR +2.961; 50+0.5 confirm owed): the same rule with the sum
- * centred. Both evals favour their own side to move, so after a neutral
+ * stopped early, LLR +2.961; NOT CONFIRMED 24.12.2026: -1.60 +/- 3.8 over a
+ * fixed 10,000 games at 50+0.5): the same rule with the sum centred. Both evals favour their own side to move, so after a neutral
  * move the sum is about 161 and not 0 (see EVAL_SWING_HIST): in mode 1 the
  * ply back needed a clearly bad move, and the extra ply off came after a
  * nearly neutral one. */

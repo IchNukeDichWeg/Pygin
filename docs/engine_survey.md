@@ -116,7 +116,7 @@ main. The sections in 4 still describe the ideas as of the first pass.
 | 4.5 Correction history | CORR_FULL | REJECTED twice | −99.90 ±8.2 (undamped), −66.63 ±8.1 (damped); likely causes in [engine_survey_corr.md](engine_survey_corr.md) |
 | 4.6 Double extension | SE_DOUBLE | NULL | +1.63 ±3.9 over 10,000 games |
 | 4.11 NMP at cut nodes | NMP_CUT | REJECTED | −4.99 ±4.5, H0 at 8,912 games |
-| 4.12 Hindsight | HINDSIGHT | mode 1 NULL; mode 2 (net offset removed) screen ACCEPT, confirm owed | mode 1 +1.29 ±4.3; mode 2 +8.24 ±4.7, 7,419 games at 1.75M nodes, stopped early, LLR +2.961 |
+| 4.12 Hindsight | HINDSIGHT | mode 1 NULL; mode 2 (net offset removed) screen ACCEPT, not confirmed | mode 1 +1.29 ±4.3; mode 2 +8.24 ±4.7, 7,419 games at 1.75M nodes, stopped early, LLR +2.961; confirm −1.60 ±3.8 over 10,000 games at 50+0.5 |
 | 4.15 Fail-high blending | FH_BLEND | NULL | screen +9.26 ±5.2 (bound-stopped), confirm +1.53 ±4.1 at 50+0.5 |
 | Pawn history | PAWN_HIST | NULL | −1.81 ±4.3 |
 | 4.17 Prior-countermove bonus | PRIOR_CM | REJECTED | −5.42 ±4.6, H0 at 8,785 games |
