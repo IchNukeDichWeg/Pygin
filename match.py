@@ -2719,6 +2719,7 @@ def main():
                 print(f"      book      {o.get('use_book')}  {o.get('book_path') or ''}")
         except Exception as ex:
             print(f"  ENGINE FAILED TO LOAD: {ex}")
+            engine_error = True      # a preflight in a script must see it
         finally:
             for pr in probes:
                 try:
@@ -2733,7 +2734,7 @@ def main():
               f"sf_version={this_run['sf_version']}")
         print(f"  state file    {sprt_resume_path}  (NOT written by a dry run)")
         print("\n=== END DRY RUN ===")
-        return 0
+        return 1 if engine_error else 0
 
     runs_log = list(prior_runs) + [this_run]
     # Create it NOW, before a single game is played. A file that only appears
