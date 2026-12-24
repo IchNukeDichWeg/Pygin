@@ -1018,6 +1018,19 @@ def main():
                 else:
                     mv = engine.get_best_move_timed(search_board, budget,
                                                     max_depth)
+                if mv is None and not sm_active and (
+                        getattr(engine, "multipv", 1) > 1
+                        or getattr(engine, "skill_level", SKILL_MAX) < SKILL_MAX) \
+                        and any(search_board.legal_moves):
+                    # _search_multipv and _search_skill leave on a stop or a
+                    # spent budget BEFORE their first sub-search and return
+                    # None, which printed "bestmove 0000" with legal moves on
+                    # the board. The plain search finishes depth 1 after an
+                    # abort, so its answer is a searched move.
+                    mv = (engine.get_best_move(search_board, max_depth)
+                          if budget is None else
+                          engine.get_best_move_timed(search_board, budget,
+                                                     max_depth))
             except Exception as ex:
                 print(f"cuci: search error: {ex!r}", file=sys.stderr)
             finally:

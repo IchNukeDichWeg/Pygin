@@ -102,7 +102,18 @@ def dialog():
     check("MultiPV: a line cut short by a stop is not ranked", len(calls) == 12 and best() == calls[8].uci()
           and not any(" cp 9000 " in l for l in go.out), (len(calls), best(), go.out[-2:]))
     check("MultiPV 4: every depth lists its lines best first", len(blocks) == 27 and off == 0, f"{off} of {len(blocks)} out of order")
+    # a wrapper that leaves before its first sub-search (a stop, a spent budget) returns None
+    real_w = cuci._search_multipv, cuci._search_skill
+    cuci._search_multipv = cuci._search_skill = lambda *a, **k: None
+    yield "position startpos"
+    yield from go("go depth 3"); none_mv = [best()]
     yield "setoption name MultiPV value 1"
+    yield "setoption name Skill Level value 10"
+    yield from go("go depth 3"); none_mv.append(best())
+    yield "setoption name Skill Level value 40"
+    cuci._search_multipv, cuci._search_skill = real_w
+    check("MultiPV, Skill Level: a wrapper that searched nothing still gives a searched move, not 0000",
+          all(m in {x.uci() for x in chess.Board().legal_moves} for m in none_mv), none_mv)
     # 4b. a tablebase hit must not answer for MultiPV or a skill level
     seen, real_tb = [], eng[0]._py._tb_probe_local
     eng[0]._py._tb_probe_local = lambda b: (seen.append(1), (2, next(iter(b.legal_moves))))[1]
