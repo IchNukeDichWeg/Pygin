@@ -951,7 +951,23 @@ def main():
                         f" depth={rec.get('depth', 0)}")
                 prev_nodes[0] = n
         engine.on_depth = on_depth
-        engine.on_final = None               # final info == last depth line
+        def on_final(rec):
+            # The final record equals the last depth line only when no
+            # iteration was cut off. A cut-off iteration can change the move
+            # and always adds its nodes: without this line the last info
+            # named another move than the bestmove, and `go nodes N` ended
+            # on a node total far below N. Depth and score stay those of the
+            # last completed iteration (the driver does not take a partial
+            # score; only a cut depth 1 reports its own partial score, and
+            # before this line that case printed no info at all).
+            # The log holds this record already, so [-2] is the last
+            # depth record; book, tablebase and single-reply answers repeat
+            # theirs and print nothing here.
+            log = engine.search_log
+            if len(log) < 2 or (log[-2].get("move"), log[-2].get("nodes")) != (
+                    rec.get("move"), rec.get("nodes")):
+                out(info_line(rec, white_to_move, engine, board=search_board))
+        engine.on_final = on_final
 
         def run():
             # FB-02: an unhandled exception here used to kill the thread

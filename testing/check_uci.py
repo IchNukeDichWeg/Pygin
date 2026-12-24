@@ -190,6 +190,8 @@ def dialog():
     n = eng[0].nodes_searched
     check("go nodes 20000 stops within one 4,096-node poll", 0 < n <= 20000 + 4096, n)
     check("go nodes is cleared after the go", eng[0].node_limit is None, eng[0].node_limit)
+    li = ([l.split() for l in go.out if l.startswith("info") and " pv " in l] or [["nodes", "0", "pv", "none"]])[-1]
+    check("go nodes: the last info line carries the cut-off iteration (its node total, and the move played)", int(li[li.index("nodes") + 1]) >= 20000 and li[li.index("pv") + 1] == best(), (li[li.index("nodes") + 1], li[li.index("pv") + 1], best()))
     # 6. options reach the engine
     yield "setoption name Threads value 3"
     for _ in range(100):            # sent while the last go is still winding
