@@ -135,6 +135,12 @@ def merge_pygdata(out_path, shard_paths):
     the inputs are mmaps, so materialising a whole part (np.asarray(p)
     .tobytes()) would peak at that part's full size in RAM -- 4+ GB for a
     real slice, and the Phase-6 merge concatenates several of those."""
+    if os.path.exists(out_path) and any(os.path.samefile(out_path, p)
+                                        for p in shard_paths):
+        # "wb" below truncates the file while it is still a memory-mapped
+        # input: the merge then wrote a header for records it no longer had
+        raise ValueError(f"merge_pygdata: the output {out_path} is also "
+                         f"one of the inputs")
     parts = [read_pygdata(p) for p in shard_paths]
     total = sum(len(p) for p in parts)
     with open(out_path, "wb") as f:
