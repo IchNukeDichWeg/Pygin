@@ -484,6 +484,18 @@ def main():
         args.book = os.path.abspath(args.book)
         if not os.path.exists(args.book):
             sys.exit(f"gen_data: book not found: {args.book}")
+        # play_game gives up on a book after 10 bad lines and returns no
+        # positions; in positions mode the worker then looped for ever with
+        # no message. Own Random: game seeds and labels do not change.
+        _size, _probe = os.path.getsize(args.book), random.Random(0)
+        for _ in range(100):
+            try:
+                if chess.Board(random_book_fen(args.book, _size, _probe)).is_valid():
+                    break
+            except ValueError:
+                pass
+        else:
+            sys.exit(f"gen_data: no usable FEN in 100 sampled lines of {args.book}")
     # Workers run with cwd=REPO_DIR, so every path they get must be absolute:
     # a relative out put the shards under the repo root while the parent
     # polled and merged relative to its own cwd (FileNotFoundError at merge,
