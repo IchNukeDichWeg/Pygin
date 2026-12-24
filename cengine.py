@@ -3227,7 +3227,11 @@ class Engine:
                 return res
             delta += delta // 2 if self.ASPIRATION_FI21 else delta
             if delta >= 2 * self.ASPIRATION_DELTA * 32:
-                return self._root(bargs, depth, -CS_INF, CS_INF, prev_key, hmc)
+                res = self._root(bargs, depth, -CS_INF, CS_INF, prev_key, hmc)
+                if res[4] and self.CB2 and res[3] == 0 and provisional:
+                    # FB-23a holds for this last, full-window call too
+                    return (provisional, res[1], res[2], 1, True, res[5])
+                return res
 
     def _root(self, bargs, depth, alpha, beta, prev_key, hmc):
         nodes = ctypes.c_uint64(0)
