@@ -647,7 +647,13 @@ class EngineProcess:
         if not self.conn.poll(LOAD_TIMEOUT):
             self.kill()
             raise EngineError(f"{self.name}: timed out while loading")
-        msg = self.conn.recv()
+        try:
+            msg = self.conn.recv()
+        except (EOFError, OSError):
+            # the child died before it sent "ready" (crash, kill, a core built
+            # for another CPU): poll() is true for end-of-file as well
+            self.kill()
+            raise EngineError(f"{self.name}: process died while loading")
         if msg[0] == "ready":
             # payload added later than the protocol; tolerate its absence so
             # an older battle_worker still loads
@@ -1811,7 +1817,8 @@ def _worker_loop(in_q, out_q, engine1_path, engine2_path, mode_cfg,
             # worse than none when the whole point is telling WHICH side died.
             out_q.put({"round": -1, "fen": "", "result": "*",
                        "reason": "WORKER_STARTUP_FAILED",
-                       "error": str(ex).strip().splitlines()[0],
+                       "error": (str(ex).strip().splitlines()
+                                 or [type(ex).__name__])[0],
                        "traceback": traceback.format_exc()})
             return
         if mode_cfg["mode"] == "nodes":

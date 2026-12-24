@@ -104,6 +104,10 @@ with tempfile.TemporaryDirectory() as d:
         rc, said = "still running after 90 s", None
     check("engine load error with 6,000 games queued: says so and exits", said is True, (rc, said))
     check("  ... with exit status 1", rc == 1, rc)
+    open(f"{d}/killed.py", "w").write("import os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n")
+    for w in ("1", "2"):                     # the child dies before it answers "ready": end-of-file on the pipe, no message
+        r = subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), f"{d}/killed.py", f"{d}/stub_b.py", "2", "0", "--fixed-depth", "1", "--workers", w, "--fen-file", f"{d}/o.epd"], capture_output=True, text=True, timeout=90, cwd=d)
+        check(f"an engine process that dies while loading is named in the error ({w} workers)", "killed: process died while loading" in r.stdout + r.stderr and r.returncode == 1 and "IndexError" not in r.stdout + r.stderr, (r.returncode, (r.stdout + r.stderr)[-300:]))
     r = subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), "--nosuchflag"], capture_output=True, text=True, timeout=60, cwd=d)
     check("an unknown option exits with status 2", r.returncode == 2 and "unknown option" in r.stdout, (r.returncode, r.stdout[-200:]))
     r = subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), f"{d}/stub_a.py", f"{d}/stub_b.py", "1", "0", "--fixed-depth", "1", "--workers", "1", "--fen-file", f"{d}/o.epd"], capture_output=True, text=True, timeout=60, cwd=d)
