@@ -67,6 +67,10 @@ try: got = ("returned", stockfish_engine._find_sf())
 except RuntimeError as ex: got = ("raised", str(ex))
 finally: stockfish_engine.SF_BINARY = _pin
 check("stockfish wrapper: a pinned SF_BINARY that does not exist raises", got[0] == "raised" and "no-such-stockfish" in got[1], got)
+# 5a8. the SPRT budget forecast uses the run's own error rates, not the defaults
+_cfg = {"elo0": 0.0, "elo1": 4.0, "model": "normalized", "alpha": 0.05, "beta": 0.05}
+_b1, _b2 = match._sprt_budget_line(_cfg, 5000), match._sprt_budget_line(dict(_cfg, alpha=0.001, beta=0.001), 5000)
+check("SPRT budget line: stricter --sprt-alpha and --sprt-beta give another forecast", _b1 and _b2 and _b1 != _b2, (_b1[-120:], _b2[-120:]))
 # 5b. state file: a save that fails must not make the next good save drop pairs
 with tempfile.TemporaryDirectory() as d:
     sp, rr, z = f"{d}/s.json", [{"run_id": match.RUN_ID}], [0] * 5

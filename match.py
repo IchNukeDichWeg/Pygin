@@ -1673,7 +1673,12 @@ def _sprt_budget_line(sprt_cfg, n_positions):
         rows = []
         for probe in (2.0, 5.0, 10.0, 20.0):
             sc = 1.0 / (1.0 + 10 ** (-probe / 400.0))
-            n = _s.expected_pairs(draw, sc, elo0=e0, elo1=e1)
+            # the run's own model and error rates: the forecast used the
+            # defaults whatever --sprt-model, --sprt-alpha, --sprt-beta said
+            n = _s.expected_pairs(draw, sc, elo0=e0, elo1=e1,
+                                  model=sprt_cfg.get("model", "normalized"),
+                                  alpha=sprt_cfg.get("alpha", 0.05),
+                                  beta=sprt_cfg.get("beta", 0.05))
             if n is None:
                 continue
             fits = "fits" if n <= n_positions else "TOO SMALL"
