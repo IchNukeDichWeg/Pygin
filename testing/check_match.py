@@ -60,6 +60,13 @@ with tempfile.TemporaryDirectory() as d:
     json.dump({"penta": [0] * 5, "next_offset": 0, "runs": [live]}, open(sp, "w")); n_same = match.sprt_resume_load(sp, 0)[3]; n_next = match.sprt_resume_load(sp, 5000)[3]
     json.dump({"penta": [0] * 5, "next_offset": 0, "runs": [dict(live, positions_played=0)]}, open(sp, "w")); n_done = match.sprt_resume_load(sp, 0)[3]
 check("state file: a copy on a range that a live run has just started gets the overlap warning; the next shard and a finished record do not", "OVERLAP WARNING" in n_same and "OVERLAP" not in n_next and "OVERLAP" not in n_done, (n_same[-80:], "OVERLAP" in n_next, "OVERLAP" in n_done))
+# 5a6. a pinned Stockfish binary that is missing is an error, not a silent switch to another Stockfish
+import stockfish_engine
+_pin, stockfish_engine.SF_BINARY = stockfish_engine.SF_BINARY, "/nowhere/no-such-stockfish"
+try: got = ("returned", stockfish_engine._find_sf())
+except RuntimeError as ex: got = ("raised", str(ex))
+finally: stockfish_engine.SF_BINARY = _pin
+check("stockfish wrapper: a pinned SF_BINARY that does not exist raises", got[0] == "raised" and "no-such-stockfish" in got[1], got)
 # 5b. state file: a save that fails must not make the next good save drop pairs
 with tempfile.TemporaryDirectory() as d:
     sp, rr, z = f"{d}/s.json", [{"run_id": match.RUN_ID}], [0] * 5

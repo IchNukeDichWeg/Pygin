@@ -93,6 +93,14 @@ def sf_id_name(timeout=10.0):
 
 def _find_sf():
     import shutil
+    if SF_BINARY:
+        # a pinned binary means that binary: without this a missing one was
+        # skipped with no word and another Stockfish played the match
+        p = os.path.expanduser(SF_BINARY)
+        found = p if os.path.isfile(p) else shutil.which(p)
+        if not found:
+            raise RuntimeError(f"pinned SF_BINARY not found: {SF_BINARY}")
+        return found
     for p in _SF_PATHS:
         if p and (os.path.isfile(p) or shutil.which(p)):
             return p if os.path.isfile(p) else shutil.which(p)
