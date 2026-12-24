@@ -1924,7 +1924,9 @@ class Engine:
     # Without it the node is searched as a zero-window node, can prune the one
     # quiet move that forces the draw and return less than the draw it has
     # just proved. Rare: it needs the parent's alpha exactly 1 cp from the draw
-    # score. 0 = node-exact with the code before it.
+    # score. 2 (audit finding LEAD-01) = 1, and a depth-0 node with that raise
+    # never returns less than the draw (qsearch cannot find the quiet repeating
+    # move); this needs no 1 cp match. 0 = node-exact with the code before it.
     CYCLE_PV = 0
     # FUT_LMR (23.12.2026, screen ACCEPT H1 vs v70: 8,034 games at 1.75M nodes,
     # stopped early, LLR +2.953; NOT CONFIRMED 24.12.2026: -0.63 +/- 3.8 over a
@@ -2328,8 +2330,8 @@ class Engine:
 
         lib = ctypes.CDLL(os.path.join(_DIR, self.CSEARCH_SO))
         # BUG-04: must match the NEWEST abi whose exports this file calls
-        # (abi 87 = set_cycle_pv; 86 = set_lmp_deep; 85 = set_fut_lmr; 84 = set_hindsight(2); 83 = set_lmp_check; 82 = set_alpha_raise; 81 = set_threat_hist_qs; 80 = set_qs_lazy_bound; 79 = set_fut_improving; 78 = cs_pv_walk; 77 = set_eval_swing_hist; 76 = set_probcut_store; 75 = set_multicut_score; 74 = set_research_adj; 73 = set_fut_best; 72 = set_tt_eval_early; 71 = set_malus_shrink; 70 = set_killer_clear; 69 = set_tt_cut_bonus; 68 = set_threat_hist; 67 = set_cont_46; 66 = set_tt_ways; 65 = set_nn_finny; 64 = set_qs_lazy_nnue; 63 = set_se_params; 62 = set_prior_cm; 61 = set_lmr_chist; 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
-        if lib.csearch_abi() < 87:
+        # (abi 88 = set_cycle_pv(2); 87 = set_cycle_pv; 86 = set_lmp_deep; 85 = set_fut_lmr; 84 = set_hindsight(2); 83 = set_lmp_check; 82 = set_alpha_raise; 81 = set_threat_hist_qs; 80 = set_qs_lazy_bound; 79 = set_fut_improving; 78 = cs_pv_walk; 77 = set_eval_swing_hist; 76 = set_probcut_store; 75 = set_multicut_score; 74 = set_research_adj; 73 = set_fut_best; 72 = set_tt_eval_early; 71 = set_malus_shrink; 70 = set_killer_clear; 69 = set_tt_cut_bonus; 68 = set_threat_hist; 67 = set_cont_46; 66 = set_tt_ways; 65 = set_nn_finny; 64 = set_qs_lazy_nnue; 63 = set_se_params; 62 = set_prior_cm; 61 = set_lmr_chist; 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
+        if lib.csearch_abi() < 88:
             raise RuntimeError("csearch.so too old -- rebuild via ./setup.sh")
         # FI-27: csearch.so links its OWN eval_c.c -- a shortcut rebuild that
         # touched eval_c without relinking csearch would silently drift the

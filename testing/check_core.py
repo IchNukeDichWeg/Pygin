@@ -89,12 +89,16 @@ for a in (-52, -51):
     for m in b.legal_moves:
         if (m.from_square | m.to_square << 6) != k1: L.root_exclude_add(m.from_square | m.to_square << 6)
     got.append(e._root(e._bargs(b), 2, a, 30000, k1, b.halfmove_clock)[1])
+L.cs_tt_reset(); L.cs_search_begin(arr, len(H), ctypes.c_double(0.0))     # LEAD-01: that child at depth 0
+got.append(e._root(e._bargs(b), 1, -60, 30000, k1, b.halfmove_clock)[1])
 print(got)
 """
     arm = lambda v: subprocess.run([sys.executable, "-B", "-c", CYC, str(v)], capture_output=True, text=True).stdout.strip()
-    off, on = arm(0), arm(1)
-    check("CYCLE_PV = 1: a PV node bounded by an upcoming repetition returns that draw", on == "[-50, -50]", on)
-    check("CYCLE_PV = 0 still shows the defect on that position (control)", off.startswith("[-50, ") and off != "[-50, -50]", off)
+    off, on, on2 = [eval(arm(v) or "[]") for v in (0, 1, 2)]
+    check("CYCLE_PV = 1: a PV node bounded by an upcoming repetition returns that draw", on[:2] == [-50, -50], on)
+    check("CYCLE_PV = 0 still shows the defect on that position (control)", off[:1] == [-50] and off[1:2] != [-50], off)
+    check("CYCLE_PV = 2: the same node at depth 0 returns the draw too", on2 == [-50, -50, -50], on2)
+    check("CYCLE_PV = 0 and 1 still show the depth-0 defect (control)", len(on) == 3 and on[2] > 0 and off[2:] == on[2:], (off, on))
 if S == "history":     # root = Black, a queen down; f8g8 repeats the pre-root start position
     MV = ("d1d2", "g8f8", "d2d1"); F = "6k1/5ppp/8/8/8/8/5PPP/3Q2K1 w - - 0 1"
     mv, sc, _ = fresh(F, 8, MV)

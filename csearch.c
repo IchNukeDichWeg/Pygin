@@ -4410,9 +4410,16 @@ void set_lmp_deep(int v) { g_lmp_deep = v ? 1 : 0; }
  * Kg8, root Ra1 at depth 2 with alpha -51 returns +626, with alpha -52 it
  * returns -50). It needs an exact 1 cp match of the parent's alpha with the
  * draw score, so it is rare. A depth-0 node is not covered: it goes to qsearch.
+ * 2 (audit finding LEAD-01) = 1, and a depth-0 node with that raise never
+ * returns less than the draw: qsearch tries captures and promotions only, so it
+ * cannot find the quiet repeating move and returned its stand-pat or its best
+ * capture instead (same position, root depth 1, alpha -60: +591 where -50 is
+ * right). This needs no 1 cp match, any open window around the draw score will
+ * do. Like the hard return of FI-29 it trusts upcoming_repetition, which does
+ * not test for a pinned mover.
  * 0 = node-exact with the code before it. */
 static int g_cycle_pv = 0;
-void set_cycle_pv(int v) { g_cycle_pv = v ? 1 : 0; }
+void set_cycle_pv(int v) { g_cycle_pv = v < 0 ? 0 : v > 2 ? 2 : v; }
 /* g_seval: in SearchTLS */            /* FB-26 headroom */
 
 /* P-26: runtime-tunable selectivity constants. Defaults are the shipped v34
@@ -5619,9 +5626,14 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         if (alpha >= beta) return alpha;
     }
 
-    if (depth <= 0)
-        return g_qsearch ? qsearch(b, alpha, beta, ply, in_chk, hmc)
-                         : qs_static(b, ply);
+    if (depth <= 0) {
+        int v = g_qsearch ? qsearch(b, alpha, beta, ply, in_chk, hmc)
+                          : qs_static(b, ply);
+        if (cyc_pv && g_cycle_pv > 1 && v < alpha)
+            v = alpha;                   /* CYCLE_PV 2: alpha is the draw the
+                                          * FI-29 raise claimed */
+        return v;
+    }
 
 
     /* SINGULAR_EXT: the move excluded at THIS node by its own singular
@@ -7170,7 +7182,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 87; }  /* 87 = set_cycle_pv;
+int csearch_abi(void) { return 88; }  /* 88 = set_cycle_pv(2);
+                                       * 87 = set_cycle_pv;
                                        * 86 = set_lmp_deep;
                                        * 85 = set_fut_lmr;
                                        * 84 = set_hindsight(2);
