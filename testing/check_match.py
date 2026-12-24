@@ -198,6 +198,9 @@ with tempfile.TemporaryDirectory() as d:
         check(f"--sprt-elo0 {e0} --sprt-elo1 {e1} is refused with status 2", r.returncode == 2 and "must be below" in r.stdout, (r.returncode, r.stdout[-200:]))
     r = subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), f"{d}/stub_a.py", f"{d}/stub_b.py", "1", "0", "--fixed-depth", "1", "--workers", "1", "--start-pos", "maybe"], capture_output=True, text=True, timeout=60, cwd=d)
     check("--start-pos with a word that is neither True nor False is refused with status 2", r.returncode == 2 and "--start-pos takes" in r.stdout, (r.returncode, r.stdout[-200:]))
+    os.makedirs(f"{d}/sp"); r = subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), f"{d}/stub_a.py", f"{d}/stub_b.py", "1", "0", "--fixed-depth", "1", "--workers", "1", "--start-pos", "True"], capture_output=True, text=True, timeout=60, cwd=f"{d}/sp")
+    sps = glob.glob(f"{d}/sp/*_startpos.json"); rec = (json.load(open(sps[0]))["runs"] or [{}])[-1] if sps else {}
+    check("--start-pos: the state file has its own name and the run record names the start position, not the openings file", len(sps) == 1 and rec.get("fen_file") == "standard start position", (r.returncode, os.listdir(f"{d}/sp"), rec.get("fen_file")))
     try: r = subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), f"{d}/stub_a.py", f"{d}/stub_b.py", "1", "0", "--mode", "nodes", "--workers", "1", "--fen-file", f"{d}/o.epd"], capture_output=True, text=True, timeout=120, cwd=d); got = (r.returncode, r.stdout[-200:])
     except subprocess.TimeoutExpired: got = ("timeout", "")
     check("--mode nodes without --nodes is refused with status 2", got[0] == 2 and "needs --nodes" in got[1], got)

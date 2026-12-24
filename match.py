@@ -2520,6 +2520,9 @@ def main():
         # never started. 250,000 pairs is the size of the default openings
         # file (241,670); a longer run ends at the pool, as it does there.
         _n = num_positions if total_time is None else min(num_positions, 250_000)
+        # a label, as for --chess960: the run record and the instrument key
+        # named the openings file, which this run never reads
+        FEN_FILE = "standard start position"
         pool = [chess.STARTING_FEN] * max(1, _n + offset)
         print("--start-pos: every game starts from the standard starting position")
     else:
@@ -2601,6 +2604,10 @@ def main():
         # A different game, not a different budget: a 960 run must never
         # auto-pool with a standard one between the same engines at one TC.
         instrument += "_960"
+    if START_POS:
+        # its own auto-named state file: without it a start-position run
+        # pooled unseen with the openings-file campaign of the same engines
+        instrument += "_startpos"
     workers_desc = (f"{n_workers} parallel" if parallel else "1 sequential")
     _nn_lines = "".join(x + "\n" for x in _net_lines([e1, e2]))
     banner = (f"Match: {e1.name}  vs  {e2.name}\n"
