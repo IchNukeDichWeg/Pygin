@@ -2404,9 +2404,11 @@ def main():
         # die on a KeyError, after the workers had already started.
         print(f"ERROR: unknown --mode {MODE!r} (clock | time | depth | nodes)")
         return 2
-    if MODE == "nodes" and (nodes_budget is None or nodes_budget < 1):
+    if MODE == "nodes" and (nodes_budget is None or nodes_budget < 1) \
+            and (force_nodes_1 is None or force_nodes_2 is None):
         # without it the run calibrated for a full 18 benches and then died
-        # with a TypeError
+        # with a TypeError. With both --force-nodes there is no calibration,
+        # so that form played before and is left alone.
         print("ERROR: --mode nodes needs --nodes N (N >= 1)")
         return 2
     mode_cfg = {"mode": MODE, "time_ms": TIME_PER_MOVE_MS, "depth": FIXED_DEPTH,

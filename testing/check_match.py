@@ -155,6 +155,8 @@ with tempfile.TemporaryDirectory() as d:
     try: r = subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), f"{d}/stub_a.py", f"{d}/stub_b.py", "1", "0", "--mode", "nodes", "--workers", "1", "--fen-file", f"{d}/o.epd"], capture_output=True, text=True, timeout=120, cwd=d); got = (r.returncode, r.stdout[-200:])
     except subprocess.TimeoutExpired: got = ("timeout", "")
     check("--mode nodes without --nodes is refused with status 2", got[0] == 2 and "needs --nodes" in got[1], got)
+    os.makedirs(f"{d}/fn"); r = subprocess.run([sys.executable, "-B", os.path.join(clone, "match.py"), f"{d}/stub_a.py", f"{d}/stub_b.py", "1", "0", "--mode", "nodes", "--force-nodes-1", "500", "--force-nodes-2", "500", "--workers", "1", "--fen-file", f"{d}/o.epd"], capture_output=True, text=True, timeout=120, cwd=f"{d}/fn")
+    check("  ... but with both --force-nodes it plays, as before (no calibration is needed)", r.returncode == 0 and "Ptnml:" in r.stdout, (r.returncode, r.stdout[-300:]))
     prog = ("import sys, os, signal, time, multiprocessing as mp\nsys.path.insert(0, sys.argv[1]); os.chdir(sys.argv[2])\nimport match\n"
             "if __name__ == '__main__':\n    signal.signal(signal.SIGTERM, signal.SIG_IGN)\n    ep = match.EngineProcess(mp.get_context('spawn'), os.path.join(sys.argv[2], 'stub_a.py')); ep._spawn(); p = ep.proc\n"
             "    t = time.time(); ep.kill(); print('alive=%s secs=%.1f' % (p.is_alive(), time.time() - t))\n    if p.is_alive(): os.kill(p.pid, signal.SIGKILL); p.join(5)\n")
