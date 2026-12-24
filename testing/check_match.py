@@ -114,6 +114,12 @@ try: got = ("returned", stockfish_engine._find_sf())
 except RuntimeError as ex: got = ("raised", str(ex))
 finally: stockfish_engine.SF_BINARY = _pin
 check("stockfish wrapper: a pinned SF_BINARY that does not exist raises", got[0] == "raised" and "no-such-stockfish" in got[1], got)
+# 5a7. the Stockfish wrapper turns a UCI mate count (moves) into the project's plies-to-mate score
+_sf = object.__new__(stockfish_engine.Engine); got = []
+for line, wtm in (("info depth 9 score mate 5 nodes 1 pv e2e4", True), ("info depth 9 score mate -5 nodes 1 pv e2e4", True), ("info depth 9 score mate 1 nodes 1 pv e2e4", False), ("info depth 9 score cp 33 nodes 1 pv e2e4", True)):
+    _sf._parse_info(line, wtm); got.append(_sf.last_score)
+_M = stockfish_engine.Engine.MATE_SCORE
+check("stockfish wrapper: mate 5 is 9 plies, mate -5 is 10 plies, mate 1 for Black is 1 ply, cp is unchanged", got == [_M - 9, -(_M - 10), -(_M - 1), 33], [x if abs(x) < 1000 else (x // abs(x)) * (_M - abs(x)) for x in got])
 # 5a8. the SPRT budget forecast uses the run's own error rates, not the defaults
 _cfg = {"elo0": 0.0, "elo1": 4.0, "model": "normalized", "alpha": 0.05, "beta": 0.05}
 _b1, _b2 = match._sprt_budget_line(_cfg, 5000), match._sprt_budget_line(dict(_cfg, alpha=0.001, beta=0.001), 5000)

@@ -318,8 +318,11 @@ class Engine:
                 kind, val = toks[i + 1], int(toks[i + 2])
                 if kind == "cp":
                     stm = val
-                else:                                   # mate in `val`
-                    stm = (self.MATE_SCORE - abs(val)) * (1 if val > 0 else -1)
+                else:                                   # mate in `val` MOVES
+                    # the project's scores count PLIES to mate: both readers
+                    # (odds.py, battle_worker.py) printed a UCI "mate 5" as #3
+                    plies = 2 * val - 1 if val > 0 else -2 * val
+                    stm = (self.MATE_SCORE - plies) * (1 if val > 0 else -1)
                 self.last_score = stm if white_to_move else -stm   # -> WHITE POV
             elif t == "wdl":
                 try:
