@@ -688,8 +688,15 @@ def play_game(round_no, p_white, p_black, odds_giver, mate_score,
                 # keeps the budget calculate_move_time just produced.
                 if (mover.mode == "clock" and not SF_OUR_CLOCK
                         and hasattr(mover.engine, "get_best_move_clock")):
+                    # An engine in time or depth mode has no clock (None);
+                    # the other slot only needs a number, SF budgets from
+                    # its own side's clock.
                     move = mover.engine.get_best_move_clock(
-                        board, p_white.clock_ms, p_black.clock_ms,
+                        board,
+                        p_white.clock_ms if p_white.mode == "clock"
+                        else mover.clock_ms,
+                        p_black.clock_ms if p_black.mode == "clock"
+                        else mover.clock_ms,
                         p_white.clock_inc_ms, p_black.clock_inc_ms)
                 else:
                     move = mover.engine.get_best_move_timed(
