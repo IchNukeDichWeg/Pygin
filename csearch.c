@@ -5916,9 +5916,13 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                         if (g_tt_ways == 2) tte = tt_slot(key);  /* TT_WAYS:
                                              * the null and verify searches
                                              * may have refilled the pair */
+                        /* all three stores pass ttpv, like every other
+                         * store of the node: a literal 0 here erased the
+                         * FI-104 marker that the note calls sticky. The bit
+                         * has a reader only with TTPV_LMR on. */
                         if (!g_cb2) {
                             tt_store_raw(tte, key, ns, 0, depth, TT_LOWER,
-                                         store_eval, 0);      /* FI-106 */
+                                         store_eval, ttpv);   /* FI-106 */
                         } else {
                             /* CB-02(a)/FB-22: obey the replacement policy;
                              * never clobber a DEEPER entry, and keep a
@@ -5932,12 +5936,12 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                                     tt_store_raw(tte, key, ns,
                                                  TT_MOVE(cur) & 0x7FFF,
                                                  depth, TT_LOWER,
-                                                 store_eval, 0);
+                                                 store_eval, ttpv);
                             } else if (TT_GEN(cur) != (int)(uint16_t)g_gen
                                        || depth >= TT_DEPTH(cur)
                                                    + tt_exact_bonus(cur)) {
                                 tt_store_raw(tte, key, ns, 0, depth,
-                                             TT_LOWER, store_eval, 0);
+                                             TT_LOWER, store_eval, ttpv);
                             }
                         }
                     }
