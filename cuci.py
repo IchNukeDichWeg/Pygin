@@ -1423,6 +1423,10 @@ def main():
                         j = tokens.index("moves") if "moves" in tokens else len(tokens)
                         nb = chess.Board(" ".join(tokens[i + 1:j]),
                                          chess960=chess960)
+                    elif tokens[1:2] != ["startpos"]:
+                        # anything else took the startpos branch and set
+                        # the start position with no word
+                        raise ValueError("expected startpos or fen")
                     else:                    # startpos
                         nb = chess.Board(chess960=chess960)
                     # FB-36: trust-boundary gate -- python-chess parses
