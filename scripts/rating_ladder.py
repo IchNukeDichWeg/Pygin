@@ -102,9 +102,11 @@ def play(anchor_path, ours, games, tc, workers, seed):
             m = hit
         if line.startswith("Openings:") and openings is None:
             openings = line.split(":", 1)[1].strip()
-    if not m:
+    if not m or p.returncode != 0:
+        # match.py prints its summary for the games it had also after an
+        # engine error (status 1) or an abort: a partial score is no placement
         tail = "\n".join(lines[-5:])
-        print(f"   !! no score line from match.py (rc={p.returncode}). Tail:\n{tail}")
+        print(f"   !! no usable result from match.py (rc={p.returncode}). Tail:\n{tail}")
         return None
     return {"score": float(m.group(1)), "games": int(m.group(2)),
             "pct": float(m.group(3)), "elo": float(m.group(4)),
@@ -135,6 +137,7 @@ def main():
     print(f"-> {len(paths)} anchors, {a.games:,} games each, {a.tc}, "
           f"{workers} workers, ours = {a.ours}")
     rows = []
+    failed = 0
     for path in paths:
         m = load_anchor(path)
         rating, lst = getattr(m, "RATING", None), getattr(m, "RATING_LIST", "?")
@@ -145,6 +148,7 @@ def main():
         print(f"-> {os.path.basename(path)}  anchor {rating} [{lst}]")
         r = play(path, a.ours, a.games, a.tc, workers, a.seed)
         if not r:
+            failed += 1
             continue
         r.update({"anchor": os.path.basename(path), "rating": rating,
                   "list": lst, "ours": rating + r["elo"]})
@@ -186,7 +190,7 @@ def main():
     print(f"\n-> wrote {a.out}")
     print("These are placements on each list's scale under OUR conditions, not "
           "ratings from those lists. Quote them that way.")
-    return 0
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

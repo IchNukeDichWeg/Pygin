@@ -94,6 +94,19 @@ with tempfile.TemporaryDirectory() as d:
     json.dump({"penta": [0] * 5, "next_offset": 0, "runs": [live]}, open(sp, "w")); n_same = match.sprt_resume_load(sp, 0)[3]; n_next = match.sprt_resume_load(sp, 5000)[3]
     json.dump({"penta": [0] * 5, "next_offset": 0, "runs": [dict(live, positions_played=0)]}, open(sp, "w")); n_done = match.sprt_resume_load(sp, 0)[3]
 check("state file: a copy on a range that a live run has just started gets the overlap warning; the next shard and a finished record do not", "OVERLAP WARNING" in n_same and "OVERLAP" not in n_next and "OVERLAP" not in n_done, (n_same[-80:], "OVERLAP" in n_next, "OVERLAP" in n_done))
+# 5a5. rating ladder: the score of a match that ended with an error status is not a placement
+import rating_ladder
+class _FakeMatch:
+    def __init__(s, rc): s.stdout, s.returncode = iter(["Openings: x\n", "Engine 1 score: 3.50/8 (43.8%) => -43.7 +/- 200.0 Elo\n"]), rc
+    def wait(s): return s.returncode
+real_popen, real_out, got = subprocess.Popen, sys.stdout, []
+try:
+    sys.stdout = types.SimpleNamespace(write=lambda t: None, flush=lambda: None)
+    for rc in (1, 0):
+        subprocess.Popen = lambda *a, rc=rc, **k: _FakeMatch(rc); got.append(rating_ladder.play("anchor.py", "cengine.py", 8, "1+0", 1, 1))
+finally:
+    subprocess.Popen, sys.stdout = real_popen, real_out
+check("rating ladder: a match that ended with status 1 gives no result; status 0 gives its score", got[0] is None and got[1] and got[1]["games"] == 8, got)
 # 5a6. a pinned Stockfish binary that is missing is an error, not a silent switch to another Stockfish
 import stockfish_engine
 _pin, stockfish_engine.SF_BINARY = stockfish_engine.SF_BINARY, "/nowhere/no-such-stockfish"
