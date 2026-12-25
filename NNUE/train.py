@@ -21,6 +21,27 @@ Label: u = LAMBDA * clamp(score, +/-2000)/400
          + (1-LAMBDA) * result * RESULT_CP/400        (White POV, then
 flipped to stm POV to match the net's output convention).
 
+--loss wdl (PENDING: screen not run, built 25.12.2026; default cp, and cp
+is the same computation as before: two test nets came out byte-identical)
+moves the loss to win-probability space:
+
+    mse(sigmoid(K * out), LAMBDA * sigmoid(score / S)
+                          + (1 - LAMBDA) * (result + 1) / 2)
+
+with S = --wdl-scale (default 174 cp) and K = OUT_CP / S, everything from the
+side to move. Why: on a cp scale a position at +1500 that the net calls
++1200 costs as much as a level position it calls +300, and the first of
+those is already won. See WDL_SCALE below for the measured loss shares. The
+net still outputs cp/OUT_CP, so the export, nnue.c and the engine are
+unchanged. The losses of the two modes are in different units and must
+never be compared; every printed loss names its space, and the loss curve
+of a wdl run has its own column names so --resume refuses to mix them.
+
+Every export also prints the net's side-to-move offset
+(NNUE/tools/stm_offset.py) and the tool command that measures the shipped
+net on the same positions. A candidate net is a fair test against the
+shipped one only when offset + NNUE_TEMPO is the same for both.
+
 The dataloader pre-extracts features ONCE into memory (int64 [N,32] x 2 +
 threat bytes): 100k positions ~ 50 MB. For the 50M real run pass
 --chunk 2000000: each epoch streams the mmap'd records in chunks (chunk
@@ -72,6 +93,51 @@ from config import IN_DIM
 VAL_BLOCK = 5000       # records per held-out block (see val_block_mask)
 LAMBDA = 0.75          # search-score vs game-WDL blend
 RESULT_CP = 300        # a won game pulls the label by this many cp
+LOSS = "cp"            # --loss sets it; prepare() and loss_of() read it.
+                       # "cp" = MSE on cp/OUT_CP (every net so far), "wdl" =
+                       # MSE in win-probability space (PENDING: screen not run)
+WDL_SCALE = 174.0      # --wdl-scale: cp per logit in --loss wdl. 174 is the
+                       # 400-point logistic scale, 400/ln(10) = 173.7, so
+                       # sigmoid(cp/174) = 1/(1 + 10^(-cp/400)); not tuned.
+                       # The reason for the option is ONE measurement, on
+                       # 4,383 quiet searched boards that pass the training
+                       # filter. It was not repeated. The note it comes from
+                       # does not name the net whose error was measured, and
+                       # the script is not in the repo. So the figures show
+                       # a direction and nothing finer: the boards above
+                       # 1000 cp were 13.5% of the set and 53.6% of the cp
+                       # loss, against 4.2% of the loss at this scale; the
+                       # boards under 300 cp were 55.9% of the set, 13.8% of
+                       # the cp loss and 60.8% at this scale.
+
+
+def loss_space():
+    """Name of the units the printed losses are in. Goes on every line that
+    shows a loss (epoch lines, the per-chunk heartbeat, --resume's best
+    value, the export line, --eval-net's MSE and baseline lines, the
+    startup banner): a cp/OUT_CP MSE and a win-probability MSE look alike
+    (both a small decimal) and mean different things."""
+    return "cp/%d" % OUT_CP if LOSS == "cp" else f"wdl S={WDL_SCALE:g}"
+
+
+def curve_cols():
+    """loss_curve.csv column names for (train, val). A wdl run names the
+    space and the scale in them, so --resume with another --loss or
+    --wdl-scale finds no such column and stops, instead of comparing a new
+    epoch's loss with a best value in other units."""
+    if LOSS == "cp":
+        return "train_mse", "val_mse"
+    return f"train_wdl{WDL_SCALE:g}_mse", f"val_wdl{WDL_SCALE:g}_mse"
+
+
+def loss_of(pred, y, reduction="mean"):
+    """The loss of model outputs `pred` (cp/OUT_CP, stm POV) against the
+    prepared target y. cp: plain MSE, the call every earlier run made.
+    wdl: the output goes through sigmoid(cp / WDL_SCALE) first and y is
+    already a win probability (_prepare_into)."""
+    if LOSS == "wdl":
+        pred = torch.sigmoid(pred * (OUT_CP / WDL_SCALE))
+    return torch.nn.functional.mse_loss(pred, y, reduction=reduction)
 
 
 def save_atomic(obj, path):
@@ -101,10 +167,19 @@ def _prepare_into(recs, out):
     stm = recs["stm"].astype(bool)
     score = np.clip(recs["score"].astype(np.float32),
                     -LABEL_MAX_ABS_CP, LABEL_MAX_ABS_CP)
-    target_w = (LAMBDA * score / OUT_CP
-                + (1 - LAMBDA) * recs["result"].astype(np.float32)
-                * RESULT_CP / OUT_CP)
-    out[3][:] = np.where(stm, target_w, -target_w)       # stm POV
+    if LOSS == "wdl":
+        # win probability from the side to move, in [0, 1]: the score
+        # through the same sigmoid the loss puts on the net's output,
+        # blended with the game result as 1 / 0.5 / 0
+        s_stm = np.where(stm, score, -score).astype(np.float64)
+        r_stm = np.where(stm, recs["result"], -recs["result"])
+        out[3][:] = (LAMBDA / (1.0 + np.exp(-s_stm / WDL_SCALE))
+                     + (1 - LAMBDA) * (r_stm + 1.0) / 2.0)
+    else:
+        target_w = (LAMBDA * score / OUT_CP
+                    + (1 - LAMBDA) * recs["result"].astype(np.float32)
+                    * RESULT_CP / OUT_CP)
+        out[3][:] = np.where(stm, target_w, -target_w)       # stm POV
     thr = recs["threat"].astype(np.float32) / QA         # [N,16] W-vec,B-vec
     # stm-ordered threat: [us vec, them vec]
     out[2][:, :8] = np.where(stm[:, None], thr[:, :8], thr[:, 8:])
@@ -182,8 +257,7 @@ def evaluate(model, tensors, bs):
     with torch.no_grad():
         for *x, y in batches(tensors, bs, shuffle=False):
             pred = model(*x)
-            tot += torch.nn.functional.mse_loss(
-                pred, y, reduction="sum").item()
+            tot += loss_of(pred, y, reduction="sum").item()
             n += len(y)
     return tot / max(1, n)
 
@@ -271,11 +345,27 @@ def eval_net(args, recs):
         if (i + 1) % 10_000 == 0:
             print(f"  {i + 1:,}/{len(val):,}", flush=True)
 
+    if LOSS == "wdl":
+        # the target is a win probability here, so the net's cp goes through
+        # the loss's own sigmoid and the error is in probability, not cp
+        pred = 1.0 / (1.0 + np.exp(-pred.astype(np.float64)
+                                   * OUT_CP / WDL_SCALE))
+        mse = float(((pred - target) ** 2).mean())
+        base = float(target.var())
+        print(f"\n  [{loss_space()}: win-probability space, not comparable "
+              f"with a cp loss]")
+        print(f"  held-out MSE   {mse:.6f}   RMSE {mse ** 0.5 * 100:5.2f} "
+              f"points of win probability   [{loss_space()}]")
+        print(f"  baseline       {base:.6f}   RMSE {base ** 0.5 * 100:5.2f} "
+              f"points   (predict the mean)   [{loss_space()}]")
+        print(f"  R^2            {1 - mse / base:+.4f}")
+        return
     mse = float(((pred - target) ** 2).mean())
     base = float(target.var())
-    print(f"\n  held-out MSE   {mse:.6f}   RMSE {mse ** 0.5 * OUT_CP:6.1f} cp")
+    print(f"\n  held-out MSE   {mse:.6f}   RMSE {mse ** 0.5 * OUT_CP:6.1f} cp"
+          f"   [{loss_space()}]")
     print(f"  baseline       {base:.6f}   RMSE {base ** 0.5 * OUT_CP:6.1f} cp"
-          f"   (predict the mean)")
+          f"   (predict the mean)   [{loss_space()}]")
     print(f"  R^2            {1 - mse / base:+.4f}")
 
 
@@ -290,6 +380,55 @@ def _with_pairs(recs, idx_w, idx_b):
     iw = np.where(idx_w == IN_DIM, pad, idx_w)
     ib = np.where(idx_b == IN_DIM, pad, idx_b)
     return np.concatenate([iw, gw], 1), np.concatenate([ib, gb], 1)
+
+
+def offset_tool_cmd(args, net_path):
+    """The stm_offset.py command that measures the shipped net and
+    `net_path` on the positions this run's offset line used. --val-frac and
+    --val-block are always written out and --limit when the run had one:
+    each of the three changes which records are held out, and a number from
+    other positions does not compare."""
+    cmd = (f"NNUE/venv/bin/python NNUE/tools/stm_offset.py SHIPPED.nnue "
+           f"{net_path} --data {args.dataset} --val-frac {args.val_frac!r} "
+           f"--val-block {args.val_block}")
+    return cmd + (f" --limit {args.limit}" if args.limit else "")
+
+
+def print_stm_offset(q, model, recs, name, tool_cmd):
+    """Print the side-to-move offset of the net just exported, measured on
+    an even sample of `recs` (the run's held-out records) by
+    NNUE/tools/stm_offset.py, with its split into the float model's part
+    and the int-float bias. tool_cmd (offset_tool_cmd) is printed after it:
+    the command that puts the shipped net on the same positions.
+
+    Why at every export: the rounding of an export moves this number by tens
+    of cp between two runs of one recipe, it acts as a tempo term in play,
+    and a net screened at another offset than the shipped net's mostly
+    measures that tempo (the tool's docstring has the numbers). Printing it
+    here means no candidate reaches a screen with the offset unknown.
+
+    Never fatal: the net is already on disk, and a multi-hour run must not
+    end in a traceback over a report line."""
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "stm_offset", os.path.join(NNUE_DIR, "tools", "stm_offset.py"))
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        sample = tool.even_sample(recs)
+        r = tool.measure(q, sample, {k: v.detach().cpu().numpy()
+                                     for k, v in model.state_dict().items()})
+        print(f"side-to-move offset over {len(sample):,} held-out positions "
+              f"(NNUE/tools/stm_offset.py):")
+        for line in tool.report_lines(name, q, r):
+            print(line)
+        print("  before a screen, bring offset + NNUE_TEMPO to the shipped "
+              "net's. This measures both nets on the positions above (put "
+              "the shipped net for SHIPPED.nnue) and prints the value to "
+              f"set:\n    {tool_cmd}", flush=True)
+    except Exception as ex:
+        print(f"side-to-move offset: NOT measured ({type(ex).__name__}: "
+              f"{ex}); measure it with\n    {tool_cmd}", flush=True)
 
 
 def export_nnue(model, path):
@@ -333,6 +472,7 @@ def _ckpt_has_pairs(args):
 def main():
     global LAMBDA              # --lambda rebinds it; prepare() reads it.
     global PAIRS               # --pawn-pairs, same reason
+    global LOSS, WDL_SCALE     # --loss / --wdl-scale, same reason
                                # Must be declared before the first read of
                                # LAMBDA below (argparse's default=), or
                                # Python rejects the function at compile time.
@@ -357,6 +497,20 @@ def main():
                          "39.0/41.9/19.1 against a clean corpus's "
                          "41.7/18.6/39.7), so its cp labels are sound while "
                          "its result column is both inflated and skewed")
+    ap.add_argument("--loss", choices=("cp", "wdl"), default=LOSS,
+                    help="cp (default): MSE on cp/%d, every net so far. "
+                         "wdl: MSE in win-probability space, "
+                         "mse(sigmoid(cp/S), L*sigmoid(score/S) + "
+                         "(1-L)*(result+1)/2) with S = --wdl-scale and L = "
+                         "--lambda. Decided positions stop carrying most of "
+                         "the loss. PENDING: no net trained this way has "
+                         "been screened. Its loss values are NOT comparable "
+                         "with a cp run's." % OUT_CP)
+    ap.add_argument("--wdl-scale", type=float, default=WDL_SCALE, metavar="S",
+                    help="cp per logit for --loss wdl (default %%(default)g, "
+                         "the 400-point logistic scale; not tuned). The "
+                         "net's output is scaled by K = %d/S inside the "
+                         "loss." % OUT_CP)
     ap.add_argument("--d2", type=int, default=None,
                     help="width of the FIRST tail layer (default 32). This is "
                          "94%% of the tail's MACs and the tail is ~96%% of an "
@@ -477,6 +631,12 @@ def main():
     args = ap.parse_args()
 
     LAMBDA = args.lam          # prepare() reads the module global
+    if args.loss != "wdl" and args.wdl_scale != WDL_SCALE:
+        # a scale that is silently ignored would look like a wdl run
+        sys.exit("train: --wdl-scale does nothing without --loss wdl")
+    if not args.wdl_scale > 0:
+        sys.exit("train: --wdl-scale must be positive")
+    LOSS, WDL_SCALE = args.loss, args.wdl_scale
     # A checkpoint that already carries pair rows implies --pawn-pairs:
     # resuming a pairs run without the flag would otherwise die on a shape
     # mismatch after the dataset read. Decided here because prepare() needs it.
@@ -503,11 +663,25 @@ def main():
                           pairs="pp.weight" in sd)
         model.load_state_dict(sd)
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-        export_nnue(model, args.out)
+        q = export_nnue(model, args.out)
         out = stamp_net_hash(args.out)
         print(f"exported {ck} (RECOVERED, epoch unknown -- read "
               f"{os.path.join(args.checkpoint_dir, 'loss_curve.csv')} for "
               f"the val curve) -> {out}")
+        try:                     # the dataset may be gone on a recovery box
+            recs = read_pygdata(args.dataset)
+            if args.limit:
+                recs = recs[:args.limit]
+            _stride = max(2, int(round(1.0 / max(args.val_frac, 1e-9))))
+            held = np.asarray(
+                recs[val_indices(len(recs), _stride, args.val_block)])
+        except Exception as ex:
+            print(f"side-to-move offset: NOT measured ({args.dataset}: "
+                  f"{type(ex).__name__}); measure it with\n    "
+                  f"{offset_tool_cmd(args, out)}", flush=True)
+        else:
+            print_stm_offset(q, model, held, os.path.basename(out),
+                             offset_tool_cmd(args, out))
         return
     recs = read_pygdata(args.dataset)              # mmap, read-only
     if args.limit:
@@ -531,9 +705,20 @@ def main():
     print(f"dataset {args.dataset}: {val_mask_note}")
     if LAMBDA >= 1.0:
         _lab = "search score ONLY, game result unused"
+    elif LOSS == "wdl":
+        _lab = (f"{LAMBDA:g}*sigmoid(cp/{WDL_SCALE:g}) + "
+                f"{1 - LAMBDA:g}*(result+1)/2")
     else:
         _lab = f"{LAMBDA:g}*cp + {1 - LAMBDA:g}*result"
     print(f"label: lambda {LAMBDA:g} ({_lab})", flush=True)
+    if LOSS == "wdl":
+        print(f"loss: wdl, MSE of sigmoid(cp/{WDL_SCALE:g}) in "
+              f"win-probability space. Every loss below is tagged "
+              f"[{loss_space()}] and is NOT comparable with a cp run's.",
+              flush=True)
+    else:
+        print(f"loss: cp, MSE on cp/{OUT_CP}. Every loss below is tagged "
+              f"[{loss_space()}].", flush=True)
     if not args.chunk:
         train_t = prepare(train)
     val_t = prepare(val)
@@ -644,6 +829,14 @@ def main():
         if not rows:
             sys.exit(f"train --resume: {curve_path} has no completed epochs; "
                      f"drop --resume and start the run")
+        _vcol = curve_cols()[1]
+        if _vcol not in rows[0]:
+            # the curve is in another loss space (or another --wdl-scale):
+            # its best value cannot be compared with this run's epochs
+            sys.exit(f"train --resume: {curve_path} has the columns "
+                     f"{', '.join(rows[0].keys())} but this run's loss is "
+                     f"[{loss_space()}] ({_vcol}); pass the --loss and "
+                     f"--wdl-scale the run was started with")
         ck = None
         if os.path.isfile(last_path):
             try:
@@ -668,7 +861,7 @@ def main():
                     cw = csv.DictWriter(cf, fieldnames=list(rows[0].keys()))
                     cw.writeheader()
                     cw.writerows(rows)
-        done = [(int(r["epoch"]), float(r["val_mse"])) for r in rows]
+        done = [(int(r["epoch"]), float(r[_vcol])) for r in rows]
         start_ep = done[-1][0] + 1
         best_epoch, best_val = min(done, key=lambda r: r[1])
         # Epochs since the best already count toward --patience: restarting
@@ -690,7 +883,8 @@ def main():
             sys.exit(f"train --resume: neither {last_path} nor {ckpt_path} "
                      f"exists; nothing to resume from")
         print(f"resuming at epoch {start_ep}/{args.epochs}: {how}; "
-              f"best so far epoch {best_epoch} val {best_val:.6f}", flush=True)
+              f"best so far epoch {best_epoch} val {best_val:.6f} "
+              f"[{loss_space()}]", flush=True)
 
     def train_one_epoch(ep):
         model.train()
@@ -725,7 +919,7 @@ def main():
         for ci, (tensors, bseed) in enumerate(sources, 1):
             for *x, y in batches(tensors, args.batch, seed=bseed):
                 opt.zero_grad()
-                loss = torch.nn.functional.mse_loss(model(*x), y)
+                loss = loss_of(model(*x), y)
                 loss.backward()
                 opt.step()
                 model.clip_weights()          # QAT: stay in-range always
@@ -744,8 +938,8 @@ def main():
                 avg = f"{tot / n:.6f}" if n else "     n/a"
                 print(f"  epoch {ep:3d}  chunk {ci:3d}/{nchunk}  "
                       f"train {avg}  {el / 60:.1f}m elapsed  "
-                      f"epoch ETA {el / ci * (nchunk - ci) / 60:.1f}m",
-                      flush=True)
+                      f"epoch ETA {el / ci * (nchunk - ci) / 60:.1f}m  "
+                      f"[{loss_space()}]", flush=True)
         return tot / n if n else float("nan")
 
     # The best weights are held IN MEMORY as well as on disk. best.pt is the
@@ -759,7 +953,7 @@ def main():
     with open(curve_path, "a" if start_ep else "w", newline="") as cf:
         cw = csv.writer(cf)
         if not start_ep:                  # resuming must not re-header or
-            cw.writerow(["epoch", "train_mse", "val_mse"])   # truncate
+            cw.writerow(["epoch", *curve_cols()])            # truncate
         try:
             bad = bad_start
             for ep in range(start_ep, args.epochs):
@@ -780,8 +974,8 @@ def main():
                     save_atomic(best_state, ckpt_path)
                     marker = "  *best"
                 print(f"epoch {ep:3d}  train {tr:.6f}  val {va:.6f}  "
-                      f"lr {cur_lr:.2e}  ({time.time()-t0:.1f}s){marker}",
-                      flush=True)
+                      f"lr {cur_lr:.2e}  ({time.time()-t0:.1f}s)  "
+                      f"[{loss_space()}]{marker}", flush=True)
                 # Every epoch, not just on improvement: best.pt alone
                 # cannot resume, because the Adam moments and the epoch
                 # counter live nowhere else. Written after the curve flush so
@@ -827,7 +1021,8 @@ def main():
                 sys.exit(f"train --pairs-only: {k} moved; not exporting")
     q = export_nnue(model, args.out)
     args.out = stamp_net_hash(args.out)     # -> nnue_v1_<12 hex>.nnue
-    print(f"exported best (epoch {best_epoch}, val {best_val:.6f}"
+    print(f"exported best (epoch {best_epoch}, val {best_val:.6f} "
+          f"[{loss_space()}]"
           f"{', STOPPED EARLY' if stopped else ''}) -> {args.out}")
 
     # Pair the artifacts to the NET by its own sha, so a later run in the
@@ -863,6 +1058,8 @@ def main():
           f"{len(sample)} positions (expected ~10-20 cp: three layers of "
           "QA=127/QB=64 rounding noise; the C side matches the INT pipeline "
           "exactly, this number is float-model drift only)")
+    print_stm_offset(q, model, val, os.path.basename(args.out),
+                     offset_tool_cmd(args, args.out))
 
 
 if __name__ == "__main__":

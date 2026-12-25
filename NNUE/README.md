@@ -205,6 +205,27 @@ Other flags that exist because a multi-hour run needs them: `--checkpoint-dir`
 heartbeat so an epoch is not silent for 15 minutes. Ctrl-C exports the best
 epoch rather than discarding the run.
 
+`--loss wdl` (built 25.12.2026) trains in win-probability space instead of
+centipawns. The loss is
+`mse(sigmoid(cp/S), L*sigmoid(score/S) + (1-L)*(result+1)/2)`, with `S` from
+`--wdl-scale` (default 174) and `L` from `--lambda`. The reason is one
+measurement on 4,383 quiet positions with search scores. On the centipawn
+scale the positions above 1000 cp, which are already decided, carried more
+than half of the loss. At scale 174 they carried a few percent of it. The
+measurement was not repeated, so take it as a direction. The figures are in
+the comment at `WDL_SCALE` in `train.py`. The net still outputs centipawns,
+so the export and the engine do not change. The default is `cp`, and no net
+trained with `wdl` has been tested in play yet. Loss values of the two modes
+cannot be compared, and every loss line the trainer prints names its mode.
+
+Every export also prints the net's side-to-move offset, measured by
+`NNUE/tools/stm_offset.py`, and the command that measures the shipped net on
+the same positions. A candidate net is a fair test only when its offset plus
+`NNUE_TEMPO` equals the shipped net's. Given both nets, the tool prints the
+`NNUE_TEMPO` value to set in the candidate's shim. With `--float` it splits
+the offset into the float model's part and the rounding part. It then stops
+if the checkpoint is not the one the net was exported from.
+
 Verify the C side (run after ANY nnue.c / trainer / format change):
 
 ```
