@@ -1736,6 +1736,21 @@ check("LMR_CHIST on top of CONT_HIST: the tree moves (2 positions, d12)",
       _lc1 is not None and _lc2 is not None and _lc1 != _lc2,
       f"CONT_HIST {_lc1:,} vs +LMR_CHIST {_lc2:,} nodes"
       if _lc1 is not None and _lc2 is not None else "run failed")
+# HIST_BONUS_CHIST_DIV must reach the C side: on top of HIST_BONUS another
+# divisor gives another tree. With HIST_BONUS off the divisor is not read, so
+# the tree must not move.
+_hb1 = _toggle_nodes2(["HIST_BONUS"])
+_hb2 = _toggle_nodes2(["HIST_BONUS", "HIST_BONUS_CHIST_DIV = 6144"])
+check("HIST_BONUS_CHIST_DIV = 6144 on top of HIST_BONUS: the tree moves (2 positions, d12)",
+      _hb1 is not None and _hb2 is not None and _hb1 != _hb2,
+      f"4096 {_hb1:,} vs 6144 {_hb2:,} nodes"
+      if _hb1 is not None and _hb2 is not None else "run failed")
+_hb3 = _toggle_nodes2([])
+_hb4 = _toggle_nodes2(["HIST_BONUS_CHIST_DIV = 6144"])
+check("HIST_BONUS_CHIST_DIV = 6144 with HIST_BONUS off: the tree does not move (2 positions, d12)",
+      _hb3 is not None and _hb4 is not None and _hb3 == _hb4,
+      f"default {_hb3:,} vs 6144 {_hb4:,} nodes"
+      if _hb3 is not None and _hb4 is not None else "run failed")
 # Pin: SINGULAR_EXT alone must stay the tree of 20bbe2d. A first SE_DOUBLE
 # draft split its if/else chain and silently changed SE alone; the check
 # above could not see it. Re-pin only on a deliberate SINGULAR_EXT change

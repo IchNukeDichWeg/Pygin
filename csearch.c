@@ -2223,8 +2223,8 @@ static int g_se_tmargin = 100;
  * so the sum stays small. Measured at the LMR site (CONT_HIST on, 2
  * positions, d12, 168,350 reads): |sum| < 64 60.5%, < 256 19.8%, < 1k 19.3%,
  * 1k+ 0.4%. At 8192 the toggle never fired; at 256 about a fifth of the
- * reduced quiets move by one or two plies. HIST_BONUS, when on, reads 6144
- * here instead (its bonus is larger). */
+ * reduced quiets move by one or two plies. HIST_BONUS, when on, divides by
+ * HIST_BONUS_CHIST_DIV (4096) instead, since its bonus is larger. */
 static int g_lmr_chist = 0;
 void set_lmr_chist(int v) { g_lmr_chist = v ? 1 : 0; }
 static int g_lmrch_div = 256;
@@ -3205,21 +3205,32 @@ void set_alpha_raise(int v) { g_alpha_raise = v ? 1 : 0; }
  * Obsidian's size (min(175d + 15, 1409)). Weiss gained +23.19 +/- 10.49 at
  * 8+0.08 and +14.72 +/- 8.05 at 40+0.4 when it left depth^2, and its depth^2
  * was already scaled by 32.
- * What else moves with it, so that each keeps its weight against the cutoff
- * bonus (hist_bonus() is the one place that knows the size):
- *   LMR_CHIST    divisor 6144 instead of 256. The sum it divides grows with
+ * What else moves with it, so that the screen changes the bonus and as
+ * little else as can be (hist_bonus() is the one place that knows the size):
+ *   LMR_CHIST    divisor HIST_BONUS_CHIST_DIV instead of 256, default 4096.
+ *                It is a cengine.py class attribute handed to set_hist_bonus,
+ *                so a tune needs no rebuild. The sum it divides grows with
  *                the bonus; at 256 nearly every quiet would sit on the +-2
- *                clamp. The audit read mean R 2.18 on v70, 2.28 at 4096 and
- *                2.22 at 8192, and took 6144 between them. Counted here over
- *                the bench positions at depth 13, as the share of reduced
- *                quiets that the term moves, with mean R:
- *                               depth^2, 256  3072        4096        6144        8192
- *                  v70          21.4%  2.13   -           23.5% 2.23  12.1% 2.21  5.5% 2.25
- *                  v71 toggles   7.7%  1.99   14.2% 2.08   9.0% 2.07   3.7% 2.05  2.1% 2.08
- *                So 6144 moves about half as many quiets as the old rule, on
- *                both. Node counts cannot pick the divisor (1.62M to 1.79M
- *                for 3072 to 8192, no trend); 4096 is the pairing to try if
- *                the screen reads NULL.
+ *                clamp. Counted over the bench positions at depth 13
+ *                (25.12.2026, a counting build of this file with the same
+ *                node counts): the share of reduced quiets that the term
+ *                moves, with mean R.
+ *                               depth^2, 256  3072         4096         6144         8192
+ *                  v70          21.4%  2.13   40.1% 2.26   23.5% 2.23   12.0% 2.21   5.5% 2.25
+ *                  v71 toggles   7.7%  1.99   14.1% 2.08    9.0% 2.07    3.7% 2.05   2.1% 2.08
+ *                4096 is the closest to today's share on both bases. The mix
+ *                is not the same: more quiets are reduced one ply more and
+ *                fewer two plies less, so mean R is 0.08 to 0.10 higher (v70,
+ *                adj -2/-1/0/+1/+2 with R -= adj: 2.6/13.4/78.6/1.9/3.5%
+ *                before, 2.1/18.5/76.5/1.8/1.1% at 4096). The first build
+ *                used 6144, the audit's value. That moves about half as many
+ *                quiets as the old rule on both bases, so the arm would have
+ *                tested a larger bonus and a weaker LMR_CHIST term at once,
+ *                and LMR_CHIST is a confirmed default. These are counts, not
+ *                Elo results. Node counts cannot pick the divisor (1.62M to
+ *                1.79M for 3072 to 8192 on the v71 toggles, no trend). A
+ *                value outside 256..32768 keeps 4096 here; cengine.py raises
+ *                on it first.
  *   TT_CUT_BONUS credits hist_bonus(depth), no longer depth^2. Its rule is
  *                "a TT cutoff is worth one searched cutoff at that depth".
  *                Left at depth^2 it would be 1/170 of a cutoff at depth 1,
@@ -3227,7 +3238,7 @@ void set_alpha_raise(int v) { g_alpha_raise = v ? 1 : 0; }
  *                switched off in all but name, and the screen would measure
  *                v71 without it. Counted on the v71 toggles (bench positions,
  *                depth 13): TT cutoffs give 24.0% of the cutter credit that
- *                the main history gets with depth^2, 24.4% with this toggle
+ *                the main history gets with depth^2, 23.6% with this toggle
  *                and the scaled credit, 0.6% if the credit stayed depth^2.
  *   THREAT_HIST  nothing to scale. It has no bonus and no constant of its
  *                own: every write lands in a plane through hist_update with
@@ -3245,15 +3256,21 @@ void set_alpha_raise(int v) { g_alpha_raise = v ? 1 : 0; }
  *   LMR_HIST     (off, and unread while LMR_CHIST is on) keeps its divisor.
  * Range: |bonus| <= 1500 and the cap of 16384 is unchanged, so the int16
  * rows stay in range.
- * Bench (depth 11): 683,814 -> 609,438. On top of the v71 toggles
- * (TT_CUT_BONUS, KILLER_CLEAR, LMP_DEEP): 726,943 -> 597,144, and
- * 1,836,192 -> 1,617,347 at depth 13.
+ * Bench (depth 11): 683,814 -> 692,140. On top of the v71 toggles
+ * (TT_CUT_BONUS, KILLER_CLEAR, LMP_DEEP): 726,943 -> 552,642, and
+ * 1,836,192 -> 1,723,043 at depth 13. (At 6144: 609,438, 597,144 and
+ * 1,617,347.)
  * Off = node-exact with the code before it. */
 #define HISTB_SLOPE   170
 #define HISTB_CAP     1500
-#define HISTB_LMR_DIV 6144
 static int g_hist_bonus = 0;
-void set_hist_bonus(int v) { g_hist_bonus = v ? 1 : 0; }
+static int g_histb_lmr_div = 4096;       /* HIST_BONUS_CHIST_DIV */
+void set_hist_bonus(int v, int chist_div)
+{
+    g_hist_bonus = v ? 1 : 0;
+    g_histb_lmr_div = (chist_div >= 256 && chist_div <= 32768) ? chist_div
+                                                               : 4096;
+}
 static inline int hist_bonus(int depth)
 {
     if (!g_hist_bonus) return depth * depth;
@@ -6464,7 +6481,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                     if (ch1) hs += ch1[ck];
                     if (ch2) hs += ch2[ck];
                 }
-                int adj = hs / (g_hist_bonus ? HISTB_LMR_DIV   /* HIST_BONUS */
+                int adj = hs / (g_hist_bonus ? g_histb_lmr_div /* HIST_BONUS */
                                              : g_lmrch_div);
                 if (adj > 2) adj = 2; else if (adj < -2) adj = -2;
                 R -= adj;
@@ -7314,7 +7331,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 91; }  /* 91 = set_hist_bonus;
+int csearch_abi(void) { return 92; }  /* 92 = set_hist_bonus(2);
+                                       * 91 = set_hist_bonus;
                                        * 90 = set_lmp_formula;
                                        * 89 = set_lazy_cantwin;
                                        * 88 = set_cycle_pv(2);
