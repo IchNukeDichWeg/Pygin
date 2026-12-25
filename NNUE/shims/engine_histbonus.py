@@ -29,10 +29,12 @@ that the LMR history term moves, over the bench positions at depth 13:
     v71 toggles            7.7%    9.0%    3.7%
 
 4096 keeps the term about as active as it is today. 6144, the audit's value,
-halves it, and LMR_CHIST is a confirmed default. The mix still shifts a
-little: mean R is 0.08 to 0.10 higher at 4096. HIST_BONUS_CHIST_DIV is a
-cengine.py class attribute (range 256..32768), so an arm can try another
-divisor without a rebuild.
+halves it, and LMR_CHIST is a confirmed default. The mix still shifts: mean R
+is 0.08 to 0.10 higher at 4096. On the v71 toggles the quiets reduced one ply
+more go from 0.4% to 3.9%, and those reduced less go from 7.3% to 5.0%. So a
+NULL or a reject can still come partly from the changed LMR term.
+HIST_BONUS_CHIST_DIV is a cengine.py class attribute (range 256..32768), so an
+arm can try another divisor without a rebuild.
 
 WHY. v70 audit I-08. The update is h += bonus - h * |bonus| / 16384. With
 depth^2 the decay term is zero for most updates (19.0% non-zero in the audit's
@@ -51,9 +53,7 @@ top of the v71 toggles (TT_CUT_BONUS, KILLER_CLEAR, LMP_DEEP): 726,943 ->
 
 Search decisions only, so the screen is fixed-node:
 
-    python3 match.py NNUE/shims/engine_histbonus.py cengine.py 5000 0 \\
-        --nodes 1750000 --workers 0 --seed 70 \\
-        --sprt --sprt-min-pairs 1500
+    python3 match.py NNUE/shims/engine_histbonus.py cengine.py 5000 0 --nodes 1750000 --workers 0 --seed 70 --sprt --sprt-min-pairs 1500
 
 BASE. That command is the simple check against cengine.py as it stands. On
 25.12.2026 cengine.py has TT_CUT_BONUS, KILLER_CLEAR and LMP_DEEP off. With
@@ -61,9 +61,10 @@ TT_CUT_BONUS off the scaled TT credit is never used, so the command does not
 test that part.
 
 The screen that decides for the next release needs a base with TT_CUT_BONUS,
-KILLER_CLEAR and LMP_DEEP on, and the same three on in the arm. This arm
-inherits the cengine.py defaults. Once the three are on by default there, the
-command above is that screen. Until then both sides must be arm files that
+KILLER_CLEAR and LMP_DEEP on, and the same three on in the arm. The next
+release also carries the pawn-pair net, so both sides load that net too. This
+arm inherits the cengine.py defaults. Once the three are on by default there,
+the command above is that screen. Until then both sides must be arm files that
 set the three. The repository has no arm file with all three:
 engine_accepts5.py sets TT_CUT_BONUS and KILLER_CLEAR, engine_lmpdeep.py sets
 LMP_DEEP.
