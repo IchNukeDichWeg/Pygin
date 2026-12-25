@@ -79,6 +79,10 @@ Built on 25.12.2026 from the v70 audit, screens not run:
   divisor is `HIST_BONUS_CHIST_DIV` (4096) instead of 256, and `TT_CUT_BONUS`
   credits the new bonus. Arm: `NNUE/shims/engine_histbonus.py`.
 
+Both arms inherit the `cengine.py` defaults. The screens that decide for the
+next release need a base with `TT_CUT_BONUS`, `KILLER_CLEAR` and `LMP_DEEP`
+on. Each shim says how its command becomes that screen.
+
 ## 3. Positive NULLs: candidates for `docs/null_bundle.md`
 
 These read positive but inside the error bar on the v67 core. By the

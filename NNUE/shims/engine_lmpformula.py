@@ -37,6 +37,21 @@ Search decisions only, so the screen is fixed-node:
         --nodes 1750000 --workers 0 --seed 70 \\
         --sprt --sprt-min-pairs 1500
 
+BASE. That command is the simple check against cengine.py as it stands. On
+25.12.2026 cengine.py has TT_CUT_BONUS, KILLER_CLEAR and LMP_DEEP off, so it
+is the "base v70" row above: the formula against the depth 1 to 3 table
+alone. LMP_DEEP already gained +5.49 +/- 3.8 at 50+0.5 over the table alone
+and has the formula's limits at depth 5 to 8, so an ACCEPT of this command
+does not show that the formula should replace LMP_DEEP.
+
+The screen that decides for the next release needs a base with TT_CUT_BONUS,
+KILLER_CLEAR and LMP_DEEP on, and the same three on in the arm. This arm
+inherits the cengine.py defaults. Once the three are on by default there, the
+command above is that screen. Until then both sides must be arm files that
+set the three. The repository has no arm file with all three:
+engine_accepts5.py sets TT_CUT_BONUS and KILLER_CLEAR, engine_lmpdeep.py sets
+LMP_DEEP.
+
 A screen ACCEPT is confirmed timed on the fixed 50+0.5 budget.
 """
 

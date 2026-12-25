@@ -1380,7 +1380,8 @@ class Engine:
     #    no new stage/band, both ordering paths see the same table.
     #  FI-60 QUIET_MALUS_ALL -- a bad-capture/promo cutoff also sweeps the
     #    -depth*depth malus over the quiets already tried (cutter not in the
-    #    list, so the bound is nq); no bonus, no killer/counter write.
+    #    list, so the bound is nq); no bonus, no killer/counter write. With
+    #    HIST_BONUS on the malus is that toggle's bonus, not depth*depth.
     # ARMING DECISION (measured, not planned): FI-59 goes SOLO. Per-toggle
     # cost at d16 (3 positions) -- FI-59 -3.2% nodes (cheaper AND better
     # ordered: the warm killer slot earns its cutoffs), FI-60 **+27.3%**,
@@ -1501,7 +1502,9 @@ class Engine:
     # (AWS box), after a +7.10 nodes screen vs CONT_HIST alone. A quiet
     # move's LMR moves by its summed history (butterfly + both continuation
     # rows) / 256, clamped to +-2 ply (the history bonus here is depth^2,
-    # so the sum is small: 8192 never fired). Overrides LMR_HIST for quiets.
+    # so the sum is small: 8192 never fired). With HIST_BONUS on the bonus is
+    # larger and the divisor is HIST_BONUS_CHIST_DIV (4096), not 256.
+    # Overrides LMR_HIST for quiets.
     # Screened with CONT_HIST on (engine_lmrchist.py vs engine_conthist.py),
     # since without it only the butterfly term is left. False = v67
     # node-exact.
@@ -1532,7 +1535,8 @@ class Engine:
     # CONT_HIST + LMR_CHIST pair. When
     # a node fails low, the opponent's quiet move that led to it gains
     # depth^2 in the butterfly history (Stockfish's prior-countermove
-    # bonus). Not after a null move or a capture, not in a singular
+    # bonus; with HIST_BONUS on it gains that toggle's bonus). Not after a
+    # null move or a capture, not in a singular
     # exclusion search. The history-refinement vein here is weak (FI-04,
     # FI-12, FI-23, Q-01, HIST_KEEP_ALL, CAPT_HIST all NULL), so this is the
     # one small history item built, the one with the best prior. False =
@@ -1934,6 +1938,14 @@ class Engine:
     # 581,262. Screen:
     #   python3 match.py NNUE/shims/engine_lmpformula.py cengine.py 5000 0 \
     #       --nodes 1750000 --workers 0 --seed 70 --sprt --sprt-min-pairs 1500
+    # That command is the simple check against this file as it stands. With
+    # LMP_DEEP = False here it measures the formula against the depth 1 to 3
+    # table alone, and LMP_DEEP is already confirmed over that table and has
+    # the formula's limits at depth 5 to 8. The screen that decides for the
+    # next release needs a base with TT_CUT_BONUS, KILLER_CLEAR and LMP_DEEP on.
+    # The arm inherits these defaults, so once the three are True here the
+    # command is that screen; until then both sides must be arm files that
+    # set them.
     # False = node-exact with the code before it.
     LMP_FORMULA = False
     # HIST_BONUS (25.12.2026, PENDING --nodes screen, not run; v70 audit
@@ -1951,6 +1963,11 @@ class Engine:
     # of the v71 toggles 726,943 -> 552,642. Screen:
     #   python3 match.py NNUE/shims/engine_histbonus.py cengine.py 5000 0 \
     #       --nodes 1750000 --workers 0 --seed 70 --sprt --sprt-min-pairs 1500
+    # That command is the simple check against this file as it stands. With
+    # TT_CUT_BONUS = False here the scaled TT credit is never used. The
+    # screen that decides for the next release needs a base with
+    # TT_CUT_BONUS, KILLER_CLEAR and LMP_DEEP on (see LMP_FORMULA above for
+    # how the command becomes that screen).
     # False = node-exact with the code before it.
     HIST_BONUS = False
     # HIST_BONUS_CHIST_DIV (25.12.2026): the LMR_CHIST divisor while

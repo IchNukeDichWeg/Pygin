@@ -2044,7 +2044,8 @@ extern int see_quiet(uint64_t pawns, uint64_t knights, uint64_t bishops,
  * g_ctx[ply] holds pc+1 of the move that ENTERED ply; 0 = none (root, null
  * move). Quiet ordering adds row1[cand] + row2[cand] to butterfly history in
  * order_moves and the stager's quiet stage; quiet beta cutoffs update both
- * rows with the butterfly rule (depth^2 bonus, gravity, malus sweep).
+ * rows with the butterfly rule (depth^2 bonus, gravity, malus sweep; with
+ * HIST_BONUS on the bonus is hist_bonus(depth) here too).
  * Band: |history + 2 * cont| <= 3*16384, inside the quiet band (< the
  * counter's 700k, > ORD_BADCAP). Reads happen in negamax only; qsearch and
  * the root order without them (the root has no context: g_ctx[0] = 0).
@@ -2091,7 +2092,8 @@ static inline void cont_update(int16_t* e, int bonus)
  * to PH_BITS; 512 buckets x 768 int16 = 768 KiB per thread. Read and
  * updated exactly like the cont
  * rows: summed into the quiet score in order_moves and the stager, depth^2
- * bonus / malus at quiet cutoffs. Band with both armed: |history + 2 * cont
+ * bonus / malus at quiet cutoffs (hist_bonus(depth) with HIST_BONUS on).
+ * Band with both armed: |history + 2 * cont
  * + pawn| <= 4*16384, still inside the quiet band. Lifecycle = butterfly
  * history (wiped per
  * game move, halved under FI-12). 0 = v67 node-exact, and the pawn key is
@@ -2231,8 +2233,9 @@ static int g_lmrch_div = 256;
 
 /* PRIOR_CM: 13.12.2026, PENDING screen vs v67 (engine survey 4.17).
  * When a node fails low (no move beat alpha), the opponent's move that led
- * here was a good one: its butterfly-history entry gains depth^2, the
- * cutter's own bonus. Only a quiet prior move (Stockfish's rule: a capture
+ * here was a good one: its butterfly-history entry gains the cutter's own
+ * bonus (depth^2, or hist_bonus(depth) with HIST_BONUS on). Only a quiet
+ * prior move (Stockfish's rule: a capture
  * is ordered by MVV/SEE, not by this table), never after a null move or in
  * a singular exclusion search. g_pq[ply] = "the move into this ply was
  * quiet", written by the parent just before the call (root included).
@@ -3260,6 +3263,10 @@ void set_alpha_raise(int v) { g_alpha_raise = v ? 1 : 0; }
  * (TT_CUT_BONUS, KILLER_CLEAR, LMP_DEEP): 726,943 -> 552,642, and
  * 1,836,192 -> 1,723,043 at depth 13. (At 6144: 609,438, 597,144 and
  * 1,617,347.)
+ * Base: the screen that decides for the next release runs against
+ * TT_CUT_BONUS, KILLER_CLEAR and LMP_DEEP on, with the same three on in the
+ * arm. Against cengine.py with TT_CUT_BONUS off the scaled TT credit is never
+ * used.
  * Off = node-exact with the code before it. */
 #define HISTB_SLOPE   170
 #define HISTB_CAP     1500
@@ -3283,11 +3290,13 @@ static inline void hist_update(int color, int fromto, int bonus, uint64_t thr)
 {
     int *h = hist_ref(color, fromto, thr);
     /* The gravity formula stays bounded only while |bonus| <= HIST_MAX. The
-     * callers pass depth*depth, which crosses that at depth 128 and makes
+     * callers pass hist_bonus(depth). With HIST_BONUS off that is
+     * depth*depth, which crosses HIST_MAX at depth 128 and makes
      * (*h) * ab signed-overflow UB from depth ~216 -- reachable with
      * `go depth 245` or near-free iterations at a high halfmove clock.
      * Clamped HERE so every caller is covered; below depth 128 it never
-     * fires, so search is unchanged. */
+     * fires, so search is unchanged. With HIST_BONUS on the bonus is at most
+     * 1500 and the clamp never fires. */
     if (bonus > HIST_MAX) bonus = HIST_MAX;
     else if (bonus < -HIST_MAX) bonus = -HIST_MAX;
     int ab = bonus < 0 ? -bonus : bonus;
@@ -4498,8 +4507,10 @@ void set_fut_lmr(int v) { g_fut_lmr = v ? 1 : 0; }
  * 1.75M nodes, stopped early, LLR +2.953; CONFIRMED 24.12.2026: +5.49 +/- 3.8
  * over a fixed 10,000 games at 50+0.5, goes on in v71; engine survey 4.10
  * item 3): late move pruning at depth 4 to 8 too. The table for depth 1 to 3 (6, 10,
- * 14 quiets) stays, since tighter limits there were probed and lost. Past it
- * the limit is 3 + depth^2, halved but never under 14 when the node is not
+ * 14 quiets) stays. Tighter limits there were probed once (21.07.2026) and
+ * read +8.8% nodes at fixed depth under the hand-crafted eval. No games were
+ * played on them; LMP_FORMULA is that test. Past the table the limit is
+ * 3 + depth^2, halved but never under 14 when the node is not
  * improving (which includes nodes with no eval to compare, see FUT_IMPROVING).
  * Stockfish used (3 + d*d) / (2 - improving) without the floor.
  * LMP_FORMULA, when on, replaces these limits (and the table).
@@ -4530,9 +4541,14 @@ void set_lmp_deep(int v) { g_lmp_deep = v ? 1 : 0; }
  * measured -31.6% nodes over its depth-14 set and 257 of 311 WAC positions at
  * 200,000 nodes against 261 for the table, so the risk is tactical. Stash
  * gained +2.99 +/- 2.44 and +4.10 +/- 3.08 from such a formula. The depth 1
- * to 3 table was never played against another one: the probe that LMP_DEEP's
- * note means (21.07.2026, in the FI-24 parameter sweep) was a fixed-depth
- * node count under the hand-crafted eval (+8.8% nodes), no games.
+ * to 3 table was never played against another one: the probe in LMP_DEEP's
+ * note (21.07.2026, in the FI-24 parameter sweep) was a fixed-depth node
+ * count under the hand-crafted eval (+8.8% nodes), no games.
+ * Base: the screen that decides for the next release runs against
+ * TT_CUT_BONUS, KILLER_CLEAR and LMP_DEEP on, with the same three on in the
+ * arm. Against cengine.py with LMP_DEEP off it measures the formula against
+ * the depth 1 to 3 table alone, and LMP_DEEP already has the formula's
+ * limits at depth 5 to 8.
  * Bench (depth 11): 683,814 -> 419,554, the same with LMP_DEEP on. On top of
  * the v71 toggles (TT_CUT_BONUS, KILLER_CLEAR, LMP_DEEP): 726,943 -> 581,262,
  * and 1,836,192 -> 1,460,816 at depth 13.
@@ -4962,7 +4978,8 @@ static int g_killer_inherit = 0;
 void set_killer_inherit(int v) { g_killer_inherit = v ? 1 : 0; }
 
 /* FI-60 (same batch): quiet-history malus on ALL beta cutoffs. Today only a
- * QUIET cutter sweeps -depth*depth over the tried quiets; when a bad
+ * QUIET cutter sweeps -depth*depth (-hist_bonus(depth) with HIST_BONUS on)
+ * over the tried quiets; when a bad
  * capture or promotion cuts, the quiets that already failed keep their
  * history untouched. This extends the malus to those cutoffs (the cutter is
  * NOT in quiets[], so the bound is nq, not nq-1). No bonus to the cutter
