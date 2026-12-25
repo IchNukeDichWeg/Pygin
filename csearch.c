@@ -4415,10 +4415,44 @@ void set_fut_lmr(int v) { g_fut_lmr = v ? 1 : 0; }
  * the limit is 3 + depth^2, halved but never under 14 when the node is not
  * improving (which includes nodes with no eval to compare, see FUT_IMPROVING).
  * Stockfish used (3 + d*d) / (2 - improving) without the floor.
+ * LMP_FORMULA, when on, replaces these limits (and the table).
  * Off = v70 node-exact. */
 #define LMPD_DEPTH 8
 static int g_lmp_deep = 0;
 void set_lmp_deep(int v) { g_lmp_deep = v ? 1 : 0; }
+
+/* LMP_FORMULA (25.12.2026, PENDING --nodes screen; v70 audit I-04): ONE late
+ * move pruning limit for depth 1 to 10, 3 + depth^2 quiets, halved when the
+ * node is not improving. This is (3 + d*d) / (2 - improving), the rule of
+ * Stockfish and Obsidian, with no floor:
+ *   depth            1   2   3   4   5   6   7   8   9   10
+ *   improving        4   7  12  19  28  39  52  67  84  103
+ *   not improving    2   3   6   9  14  19  26  33  42   51
+ * It REPLACES both older rules at every depth it covers: the depth 1 to 3
+ * table (6, 10, 14) and the limits of LMP_DEEP. With both toggles on LMP_DEEP
+ * is never read, so "LMP_FORMULA on" is the same search whether LMP_DEEP is
+ * on or off. Against LMP_DEEP (CONFIRMED, on in v71) three things change:
+ *   depth 1 to 3  the table goes: 4, 7, 12 improving and 2, 3, 6 not
+ *   depth 4       no floor: 9 instead of 14 when not improving
+ *   depth 9, 10   new; LMP_DEEP stops at 8
+ * Depth 5 to 8 give LMP_DEEP's numbers, since the floor of 14 does not bind
+ * there. "Not improving" is LMP_DEEP's test: with IMPROVING off no limit is
+ * halved; with it on, nodes with no eval to compare count as not improving.
+ * Why: Pygin's table is the loosest of the engines read (they use 2 to 4
+ * moves at depth 1, and count all moves where Pygin counts quiets). The audit
+ * measured -31.6% nodes over its depth-14 set and 257 of 311 WAC positions at
+ * 200,000 nodes against 261 for the table, so the risk is tactical. Stash
+ * gained +2.99 +/- 2.44 and +4.10 +/- 3.08 from such a formula. The depth 1
+ * to 3 table was never played against another one: the probe that LMP_DEEP's
+ * note means (21.07.2026, in the FI-24 parameter sweep) was a fixed-depth
+ * node count under the hand-crafted eval (+8.8% nodes), no games.
+ * Bench (depth 11): 683,814 -> 419,554, the same with LMP_DEEP on. On top of
+ * the v71 toggles (TT_CUT_BONUS, KILLER_CLEAR, LMP_DEEP): 726,943 -> 581,262,
+ * and 1,836,192 -> 1,460,816 at depth 13.
+ * Off = node-exact with the code before it. */
+#define LMPF_DEPTH 10
+static int g_lmp_formula = 0;
+void set_lmp_formula(int v) { g_lmp_formula = v ? 1 : 0; }
 
 /* CYCLE_PV (24.12.2026, PENDING --nodes screen; audit finding L2b2-01): 1 = an
  * open window node at depth >= 1 stays a PV node when the FI-29
@@ -6203,7 +6237,13 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
     uint16_t quiets_ck[256];             /* CONT_HIST: their coloured pc */
     uint32_t caps_tried[64]; int nct = 0;    /* CAPT_HIST: searched captures */
     int lmp_lim = (g_prune && !is_pv && !in_chk && depth <= 3) ? g_lmp[depth] : 999;
-    if (g_lmp_deep && g_prune && !is_pv && !in_chk && depth > 3
+    if (g_lmp_formula) {                             /* LMP_FORMULA: replaces
+                                                      * the table above and
+                                                      * LMP_DEEP below */
+        if (g_prune && !is_pv && !in_chk && depth <= LMPF_DEPTH)
+            lmp_lim = (3 + depth * depth)
+                      / ((g_improving && !improving) ? 2 : 1);
+    } else if (g_lmp_deep && g_prune && !is_pv && !in_chk && depth > 3
             && depth <= LMPD_DEPTH) {                /* LMP_DEEP */
         lmp_lim = 3 + depth * depth;
         if (g_improving && !improving)
@@ -7203,7 +7243,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 89; }  /* 89 = set_lazy_cantwin;
+int csearch_abi(void) { return 90; }  /* 90 = set_lmp_formula;
+                                       * 89 = set_lazy_cantwin;
                                        * 88 = set_cycle_pv(2);
                                        * 87 = set_cycle_pv;
                                        * 86 = set_lmp_deep;

@@ -1916,9 +1916,25 @@ class Engine:
     # +/- 3.8 over a fixed 10,000 games at 50+0.5, on top of TT_CUT_BONUS,
     # KILLER_CLEAR and the pawn-pair net and against them; goes on in v71;
     # engine survey 4.10 item 3): late move pruning at depth 4 to 8 too, after 3 + depth^2 quiets,
-    # or half of that (at least 14) when the node is not improving. False =
-    # v70 node-exact.
+    # or half of that (at least 14) when the node is not improving.
+    # LMP_FORMULA, when on, replaces these limits. False = v70 node-exact.
     LMP_DEEP = False
+    # LMP_FORMULA (25.12.2026, PENDING --nodes screen, not run; v70 audit
+    # I-04): one late move pruning limit for depth 1 to 10, 3 + depth^2 quiets,
+    # halved when the node is not improving (Stockfish's and Obsidian's rule,
+    # no floor). It REPLACES the depth 1 to 3 table (6, 10, 14) and LMP_DEEP's
+    # limits: with both on LMP_DEEP is never read. Against LMP_DEEP it is
+    # tighter at depth 1 to 3 (4, 7, 12 improving; 2, 3, 6 not), has no floor
+    # of 14 at depth 4 (9) and adds depth 9 and 10; depth 5 to 8 are the same
+    # numbers. Why: the table is the loosest of the engines read. The audit
+    # measured -31.6% nodes at depth 14, but 257 WAC positions solved against
+    # 261, so the risk is tactical. Stash gained +2.99 and +4.10 from such a
+    # formula. Bench 683,814 -> 419,554; on top of the v71 toggles 726,943 ->
+    # 581,262. Screen:
+    #   python3 match.py NNUE/shims/engine_lmpformula.py cengine.py 5000 0 \
+    #       --nodes 1750000 --workers 0 --seed 70 --sprt --sprt-min-pairs 1500
+    # False = node-exact with the code before it.
+    LMP_FORMULA = False
     # CYCLE_PV (24.12.2026, PENDING --nodes screen; audit finding L2b2-01): 1 =
     # an open-window node at depth >= 1 stays a PV node when the
     # upcoming-repetition bound (CYCLE_DETECT) raises alpha to beta - 1.
@@ -2338,8 +2354,8 @@ class Engine:
 
         lib = ctypes.CDLL(os.path.join(_DIR, self.CSEARCH_SO))
         # BUG-04: must match the NEWEST abi whose exports this file calls
-        # (abi 89 = set_lazy_cantwin; 88 = set_cycle_pv(2); 87 = set_cycle_pv; 86 = set_lmp_deep; 85 = set_fut_lmr; 84 = set_hindsight(2); 83 = set_lmp_check; 82 = set_alpha_raise; 81 = set_threat_hist_qs; 80 = set_qs_lazy_bound; 79 = set_fut_improving; 78 = cs_pv_walk; 77 = set_eval_swing_hist; 76 = set_probcut_store; 75 = set_multicut_score; 74 = set_research_adj; 73 = set_fut_best; 72 = set_tt_eval_early; 71 = set_malus_shrink; 70 = set_killer_clear; 69 = set_tt_cut_bonus; 68 = set_threat_hist; 67 = set_cont_46; 66 = set_tt_ways; 65 = set_nn_finny; 64 = set_qs_lazy_nnue; 63 = set_se_params; 62 = set_prior_cm; 61 = set_lmr_chist; 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
-        if lib.csearch_abi() < 89:
+        # (abi 90 = set_lmp_formula; 89 = set_lazy_cantwin; 88 = set_cycle_pv(2); 87 = set_cycle_pv; 86 = set_lmp_deep; 85 = set_fut_lmr; 84 = set_hindsight(2); 83 = set_lmp_check; 82 = set_alpha_raise; 81 = set_threat_hist_qs; 80 = set_qs_lazy_bound; 79 = set_fut_improving; 78 = cs_pv_walk; 77 = set_eval_swing_hist; 76 = set_probcut_store; 75 = set_multicut_score; 74 = set_research_adj; 73 = set_fut_best; 72 = set_tt_eval_early; 71 = set_malus_shrink; 70 = set_killer_clear; 69 = set_tt_cut_bonus; 68 = set_threat_hist; 67 = set_cont_46; 66 = set_tt_ways; 65 = set_nn_finny; 64 = set_qs_lazy_nnue; 63 = set_se_params; 62 = set_prior_cm; 61 = set_lmr_chist; 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
+        if lib.csearch_abi() < 90:
             raise RuntimeError("csearch.so too old -- rebuild via ./setup.sh")
         # FI-27: csearch.so links its OWN eval_c.c -- a shortcut rebuild that
         # touched eval_c without relinking csearch would silently drift the
@@ -2373,7 +2389,7 @@ class Engine:
               self.SIMPLIFY_THRESHOLD, self.CHECK_EXT_BUDGET, self.PV_EXACT,
               self.SCORE_HYGIENE, self.EP_FILTER, self.QS_EVICT_MAX,
               self.CB2, self.CANTWIN, self.NULL_VERIFY, self.LMR_HIST,
-              self.TT_EVAL_SHARPEN, self.SEE_PRUNE, self.SEE_SCALED_K, self.SEE_QUIET_K2, self.NNUE_MATSCALE, self.NNUE_TEMPO, self.NNUE_FINNY, self.TT_WAYS, self.CONT_HIST_46, self.THREAT_HIST, self.TT_CUT_BONUS, self.KILLER_CLEAR, self.MALUS_SHRINK, self.TT_EVAL_EARLY, self.FUT_BEST, self.RESEARCH_ADJ, self.ALPHA_RAISE, self.MULTICUT_SCORE, self.PROBCUT_STORE, self.LMP_CHECK, self.FUT_LMR, self.LMP_DEEP, self.CYCLE_PV, self.LAZY_CANTWIN, self.EVAL_SWING_HIST, self.FUT_IMPROVING, self.QS_LAZY_BOUND, self.THREAT_HIST_QS, self.ROOT_ORDER,
+              self.TT_EVAL_SHARPEN, self.SEE_PRUNE, self.SEE_SCALED_K, self.SEE_QUIET_K2, self.NNUE_MATSCALE, self.NNUE_TEMPO, self.NNUE_FINNY, self.TT_WAYS, self.CONT_HIST_46, self.THREAT_HIST, self.TT_CUT_BONUS, self.KILLER_CLEAR, self.MALUS_SHRINK, self.TT_EVAL_EARLY, self.FUT_BEST, self.RESEARCH_ADJ, self.ALPHA_RAISE, self.MULTICUT_SCORE, self.PROBCUT_STORE, self.LMP_CHECK, self.FUT_LMR, self.LMP_DEEP, self.LMP_FORMULA, self.CYCLE_PV, self.LAZY_CANTWIN, self.EVAL_SWING_HIST, self.FUT_IMPROVING, self.QS_LAZY_BOUND, self.THREAT_HIST_QS, self.ROOT_ORDER,
               self.TT_BITS, self.TT_KEEP_WARM, self.HIST_PRUNE,
               self.QS_TT_SHARPEN, self.QS_KEEP_MOVE, self.CYCLE_DETECT,
               self.QS_BETA_NARROW, self.QS_TTM_EXEMPT, self.QS_CHK_D1,
@@ -2555,6 +2571,7 @@ class Engine:
         lib.set_lmp_check(1 if self.LMP_CHECK else 0)              # LMP_CHECK
         lib.set_fut_lmr(1 if self.FUT_LMR else 0)                  # FUT_LMR
         lib.set_lmp_deep(1 if self.LMP_DEEP else 0)                # LMP_DEEP
+        lib.set_lmp_formula(1 if self.LMP_FORMULA else 0)          # LMP_FORMULA
         lib.set_cycle_pv(int(self.CYCLE_PV))                       # CYCLE_PV
         lib.set_lazy_cantwin(1 if self.LAZY_CANTWIN else 0)        # LAZY_CANTWIN
         lib.set_eval_swing_hist(1 if self.EVAL_SWING_HIST else 0)  # EVAL_SWING_HIST

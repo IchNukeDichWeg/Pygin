@@ -68,6 +68,13 @@ depth 4 to 8; screen ACCEPT 24.12.2026; CONFIRMED at 50+0.5,
 +5.49 ±3.8 over 10,000 games, goes on in v71). The screen of
 `RFP_DEPTH` 8 (reverse futility pruning to depth 8, now 6) is in box run 5.
 
+Built on 25.12.2026 from the v70 audit, screens not run:
+
+- `LMP_FORMULA` (I-04): one late move pruning limit of 3 + depth^2 quiets for
+  depth 1 to 10, halved when the node is not improving. It replaces the depth
+  1 to 3 table and the limits of `LMP_DEEP`. Arm:
+  `NNUE/shims/engine_lmpformula.py`.
+
 ## 3. Positive NULLs: candidates for `docs/null_bundle.md`
 
 These read positive but inside the error bar on the v67 core. By the
