@@ -74,6 +74,10 @@ Built on 25.12.2026 from the v70 audit, screens not run:
   depth 1 to 10, halved when the node is not improving. It replaces the depth
   1 to 3 table and the limits of `LMP_DEEP`. Arm:
   `NNUE/shims/engine_lmpformula.py`.
+- `HIST_BONUS` (I-08): the bonus of a quiet cutoff is min(170 * depth, 1500)
+  instead of depth^2, for main, continuation and pawn history. The `LMR_CHIST`
+  divisor is 6144 instead of 256, and `TT_CUT_BONUS` credits the new bonus.
+  Arm: `NNUE/shims/engine_histbonus.py`.
 
 ## 3. Positive NULLs: candidates for `docs/null_bundle.md`
 

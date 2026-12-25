@@ -1604,6 +1604,7 @@ for _attr in ("RFP_BLEND", "FH_BLEND", "NMP_CUT", "HINDSIGHT",
               "KILLER_CLEAR", "MALUS_SHRINK", "TT_EVAL_EARLY", "FUT_BEST",
               "RESEARCH_ADJ", "ALPHA_RAISE", "MULTICUT_SCORE", "PROBCUT_STORE",
               "LMP_CHECK", "FUT_LMR", "LMP_DEEP", "LMP_FORMULA",
+              "HIST_BONUS",
               "EVAL_SWING_HIST", "QS_LAZY_BOUND", "THREAT_HIST_QS"):
     _tg_on = _toggle_nodes(_attr)
     check(f"{_attr} flipped from its default: the tree moves (3 positions, d10)",

@@ -2223,7 +2223,8 @@ static int g_se_tmargin = 100;
  * so the sum stays small. Measured at the LMR site (CONT_HIST on, 2
  * positions, d12, 168,350 reads): |sum| < 64 60.5%, < 256 19.8%, < 1k 19.3%,
  * 1k+ 0.4%. At 8192 the toggle never fired; at 256 about a fifth of the
- * reduced quiets move by one or two plies. */
+ * reduced quiets move by one or two plies. HIST_BONUS, when on, reads 6144
+ * here instead (its bonus is larger). */
 static int g_lmr_chist = 0;
 void set_lmr_chist(int v) { g_lmr_chist = v ? 1 : 0; }
 static int g_lmrch_div = 256;
@@ -3062,7 +3063,8 @@ static inline uint32_t pick_next(uint32_t* mv, int* sc, int i, int n)
  * v69 after one extension; CONFIRMED 23.12.2026 with KILLER_CLEAR and the
  * pawn-pair net, +4.45 +/- 3.9 vs v70 over 10,000 games at 50+0.5; engine survey
  * small items): a TT cutoff that fails high on a quiet TT move credits that
- * move's main history with the usual depth^2 bonus, as Stockfish does. The
+ * move's main history with the usual depth^2 bonus (the cutoff bonus,
+ * hist_bonus(): HIST_BONUS scales this credit with it), as Stockfish does. The
  * history otherwise only learns from cutoffs found by searching, so a move
  * that keeps cutting through the TT never gains rank as a quiet elsewhere.
  * 0 = v69 node-exact. */
@@ -3190,6 +3192,74 @@ void set_eval_swing_hist(int v) { g_eval_swing_hist = v ? 1 : 0; }
  * dropped the exact result and kept the scout's bound. 0 = v70 node-exact. */
 static int g_alpha_raise = 0;
 void set_alpha_raise(int v) { g_alpha_raise = v ? 1 : 0; }
+
+/* HIST_BONUS (25.12.2026, PENDING --nodes screen; v70 audit I-08): the bonus
+ * of a quiet cutoff is min(170 * depth, 1500) instead of depth^2, for the
+ * main history (all four THREAT_HIST planes), both continuation rows, the
+ * CONT_HIST_46 rows and the pawn history, bonus and malus alike.
+ * Why: the update is h += bonus - h * |bonus| / 16384, and with depth^2 the
+ * decay term is an integer division that is zero for most updates (the audit
+ * counted 19.0% non-zero over 1,105,002 updates at depth 14). The tables are
+ * then close to a plain sum and an old success weighs as much as a fresh one.
+ * Five engines read give 113 to 714 at depth 3, against 9 here; this is
+ * Obsidian's size (min(175d + 15, 1409)). Weiss gained +23.19 +/- 10.49 at
+ * 8+0.08 and +14.72 +/- 8.05 at 40+0.4 when it left depth^2, and its depth^2
+ * was already scaled by 32.
+ * What else moves with it, so that each keeps its weight against the cutoff
+ * bonus (hist_bonus() is the one place that knows the size):
+ *   LMR_CHIST    divisor 6144 instead of 256. The sum it divides grows with
+ *                the bonus; at 256 nearly every quiet would sit on the +-2
+ *                clamp. The audit read mean R 2.18 on v70, 2.28 at 4096 and
+ *                2.22 at 8192, and took 6144 between them. Counted here over
+ *                the bench positions at depth 13, as the share of reduced
+ *                quiets that the term moves, with mean R:
+ *                               depth^2, 256  3072        4096        6144        8192
+ *                  v70          21.4%  2.13   -           23.5% 2.23  12.1% 2.21  5.5% 2.25
+ *                  v71 toggles   7.7%  1.99   14.2% 2.08   9.0% 2.07   3.7% 2.05  2.1% 2.08
+ *                So 6144 moves about half as many quiets as the old rule, on
+ *                both. Node counts cannot pick the divisor (1.62M to 1.79M
+ *                for 3072 to 8192, no trend); 4096 is the pairing to try if
+ *                the screen reads NULL.
+ *   TT_CUT_BONUS credits hist_bonus(depth), no longer depth^2. Its rule is
+ *                "a TT cutoff is worth one searched cutoff at that depth".
+ *                Left at depth^2 it would be 1/170 of a cutoff at depth 1,
+ *                1/57 at depth 3, 1/28 at depth 6 and 1/15 at depth 10:
+ *                switched off in all but name, and the screen would measure
+ *                v71 without it. Counted on the v71 toggles (bench positions,
+ *                depth 13): TT cutoffs give 24.0% of the cutter credit that
+ *                the main history gets with depth^2, 24.4% with this toggle
+ *                and the scaled credit, 0.6% if the credit stayed depth^2.
+ *   THREAT_HIST  nothing to scale. It has no bonus and no constant of its
+ *                own: every write lands in a plane through hist_update with
+ *                the caller's bonus, so the planes grow with the bonus as the
+ *                continuation rows do, and their share of the ordering sum
+ *                and of the LMR sum stays what it was per update.
+ *   PRIOR_CM     (off) hist_bonus(depth): its rule is the cutter's own bonus.
+ *   QUIET_MALUS_ALL (off) hist_bonus(depth): the same malus as a quiet cut.
+ * Not moved, on purpose:
+ *   CAPT_HIST    (off) keeps depth^2. Its own table with its own scale
+ *                (h / 16 against 1024 per victim class): a separate question.
+ *   EVAL_SWING_HIST (REJECTED, off) keeps its clamp of [-3, 9], which was
+ *                sized against depth^2 at depth 6 (36). A retry under this
+ *                toggle must re-size it (x28: 1020 / 36).
+ *   LMR_HIST     (off, and unread while LMR_CHIST is on) keeps its divisor.
+ * Range: |bonus| <= 1500 and the cap of 16384 is unchanged, so the int16
+ * rows stay in range.
+ * Bench (depth 11): 683,814 -> 609,438. On top of the v71 toggles
+ * (TT_CUT_BONUS, KILLER_CLEAR, LMP_DEEP): 726,943 -> 597,144, and
+ * 1,836,192 -> 1,617,347 at depth 13.
+ * Off = node-exact with the code before it. */
+#define HISTB_SLOPE   170
+#define HISTB_CAP     1500
+#define HISTB_LMR_DIV 6144
+static int g_hist_bonus = 0;
+void set_hist_bonus(int v) { g_hist_bonus = v ? 1 : 0; }
+static inline int hist_bonus(int depth)
+{
+    if (!g_hist_bonus) return depth * depth;
+    int v = HISTB_SLOPE * depth;
+    return v > HISTB_CAP ? HISTB_CAP : v;
+}
 
 /* gravity update toward +-HIST_MAX (same shape as the Python history tables) */
 static inline void hist_update(int color, int fromto, int bonus, uint64_t thr)
@@ -5759,7 +5829,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                                      && !(pawnmv && ((f ^ t) & 7));  /* ep */
                             if (quiet && ((b->occ[b->turn] >> f) & 1))
                                 hist_update(b->turn, (f << 6) | t,
-                                            depth * depth,
+                                            hist_bonus(depth),   /* HIST_BONUS */
                                             g_threat_hist ? opp_threats(b) : 0);
                         }
                         return v;
@@ -6394,7 +6464,8 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                     if (ch1) hs += ch1[ck];
                     if (ch2) hs += ch2[ck];
                 }
-                int adj = hs / g_lmrch_div;
+                int adj = hs / (g_hist_bonus ? HISTB_LMR_DIV   /* HIST_BONUS */
+                                             : g_lmrch_div);
                 if (adj > 2) adj = 2; else if (adj < -2) adj = -2;
                 R -= adj;
             } else if (g_lmr_hist && quiet) {        /* FI-04: history nudge --
@@ -6472,14 +6543,14 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                                                       * (if a capture) gains,
                                                       * every other searched
                                                       * capture loses */
-                int bonus = depth * depth;
+                int bonus = depth * depth;           /* not HIST_BONUS: see there */
                 if (victim) cont_update(capth_slot(color, m), bonus);
                 for (int q = 0; q < nct; q++)
                     if ((caps_tried[q] & 0x7FFF) != (m & 0x7FFF))
                         cont_update(capth_slot(color, caps_tried[q]), -bonus);
             }
             if (quiet) {
-                int bonus = depth * depth;
+                int bonus = hist_bonus(depth);       /* HIST_BONUS */
                 hist_update(color, fromto, bonus, thr);
                 for (int q = 0; q < nq - 1; q++)
                     hist_update(color, quiets[q],
@@ -6510,7 +6581,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                  * quiets that were tried and failed. Cutter is NOT in
                  * quiets[] -> sweep the full nq. No bonus, no killer or
                  * counter write (those stay quiet-only). */
-                int bonus = depth * depth;
+                int bonus = hist_bonus(depth);       /* HIST_BONUS */
                 for (int q = 0; q < nq; q++)
                     hist_update(color, quiets[q], -bonus, thr);
                 for (int q = 0; q < nq && (ch1w || ch2w || phr || ch4w); q++) {
@@ -6548,7 +6619,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                                 * CB-02 null-verify re-search: it re-enters
                                 * THIS node, which would credit twice */
             && !CS_UNWINDING())
-        hist_update(color ^ 1, (int)prev12, depth * depth,
+        hist_update(color ^ 1, (int)prev12, hist_bonus(depth),   /* HIST_BONUS */
                     g_threat_hist ? g_thr[ply - 1] : 0);   /* parent's map */
 
     /* FH_BLEND: pull a non-mate fail-high toward beta, weighted by depth */
@@ -7243,7 +7314,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 90; }  /* 90 = set_lmp_formula;
+int csearch_abi(void) { return 91; }  /* 91 = set_hist_bonus;
+                                       * 90 = set_lmp_formula;
                                        * 89 = set_lazy_cantwin;
                                        * 88 = set_cycle_pv(2);
                                        * 87 = set_cycle_pv;
