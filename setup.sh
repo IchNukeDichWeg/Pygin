@@ -100,6 +100,12 @@ ensure () {   # ensure <command> <package>  -> install <package> if <command> mi
     local cmd="$1" pkg="$2"
     if have "$cmd"; then echo "-> $cmd: present ($(command -v "$cmd"))"; return 0; fi
     echo "-> $cmd: missing, installing '$pkg' ..."
+    # A fresh cloud image has a stale package list: the pool answers 404 for the
+    # versions it names, and the install of build-essential fails (26.12.2026, two
+    # new Ubuntu boxes). So refresh the list once, before the first install.
+    case "$PM" in
+        *apt-get*) [ -n "${APT_FRESH:-}" ] || { sudo apt-get update || true; APT_FRESH=1; } ;;
+    esac
     if [ -n "$PM" ]; then $PM "$pkg" || echo "   (install of '$pkg' failed -- do it manually)"
     else echo "   (no package manager -- install '$pkg' manually)"; fi
 }
