@@ -85,7 +85,8 @@ if [ "$LIVE" -gt 0 ]; then
     echo "  $LIVE live state file(s) present -- LEFT UNTOUCHED:"
     for f in sprt_*.json; do python3 -c "
 import json; d = json.load(open('$f'))
-print(f\"    {'$f':44s} {d['pairs']:6,d} pairs  LLR {d['llr']:+.3f}  {d['decision']}\")"; done
+llr = '   n/a' if d.get('llr') is None else format(d['llr'], '+.3f')  # None: a fixed-budget run
+print(f\"    {'$f':44s} {d.get('pairs') or 0:6,d} pairs  LLR {llr}  {d.get('decision')}\")"; done
     echo "  (a campaign is in progress; do not restart it -- --sprt-resume pools onto these)"
 else
     n=0
