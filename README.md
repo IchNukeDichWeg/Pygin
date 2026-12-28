@@ -68,26 +68,45 @@ Every version is A/B-tested against the one before it.
 
 ## Features
 
-- **Search:** PVS alpha-beta with iterative deepening and aspiration windows, all
-  in C. Quiescence search with delta pruning and check evasions
-- **Pruning:** null move, futility and reverse futility, late move reductions, one
-  late move limit for depth 1 to 10, SEE for captures, and ProbCut
-- **Extensions:** singular extensions with multicut
-- **Move ordering:** hash move, captures by MVV-LVA, killers, counter-moves,
-  continuation history, and a main history split by threatened squares
-- **Neural net:** `(6144 → 384)×2 + 16 → 16 → 32 → 1` with 8 king buckets,
-  updated incrementally and quantized to int8/int16, with NEON and AVX2 code. It
-  is skipped where a cheap bound already decides
-- **Hand-crafted eval:** gives that cheap bound, and takes over completely on
-  CPUs without SIMD
-- **Hash table:** lockless, kept warm between moves, and it evicts first the
-  entries that can no longer occur in the game
-- **Threads:** Lazy SMP on one shared hash table
-- **Clock:** its own time management, tuned together with the search for v71
-- **Play:** Chess960, pondering, MultiPV, win/draw/loss output, Polyglot book,
-  Syzygy tablebases (local, or online for 6-7 men), and Skill Level 0 to 40
+**Search**
 
-[The full list, and what was tried and switched off](docs/DETAILS.md#features)
+- PVS alpha-beta with iterative deepening and aspiration windows, all in C
+- Quiescence search with delta pruning and check evasions
+- Pruning: null move, futility and reverse futility, SEE for captures, ProbCut,
+  and one late move limit for depth 1 to 10
+- Late move reductions that read the continuation history, also at the root
+- Singular extensions with multicut, and internal iterative reduction
+- Move ordering: hash move, captures by MVV-LVA with bad ones last, killers,
+  counter-moves, continuation history, and a main history split by threatened
+  squares
+- Lazy SMP: all threads share one lockless hash table
+
+**Evaluation**
+
+- Neural net `(6144 → 384)×2 + 16 → 16 → 32 → 1` with 8 king buckets, updated
+  incrementally, quantized to int8/int16, with NEON and AVX2 code
+- The net is skipped where a cheap bound already decides
+- A hand-crafted eval gives that bound: material, piece-square tables, pawn
+  structure, king safety, mobility, threats and more. It takes over completely on
+  CPUs without SIMD
+
+**Hash table and draws**
+
+- Entries that can no longer occur in the game are evicted first (our own idea)
+- The table stays warm between moves, with a guard for the 50-move rule
+- Upcoming repetitions are seen one ply early (cuckoo tables)
+
+**Play**
+
+- Its own clock rule, tuned together with the search for v71
+- Chess960, pondering, MultiPV and win/draw/loss output
+- Polyglot opening book, and Syzygy tablebases: local, or online for 6-7 men
+- Skill Level 0 to 40 for human opponents
+
+**Tried and switched off,** because no gain was confirmed: capture history,
+correction history, pawn history, hindsight reductions and others.
+
+[The full list](docs/DETAILS.md#features)
 
 ## Setup
 
