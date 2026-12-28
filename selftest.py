@@ -2209,6 +2209,18 @@ if os.path.isdir("Old Engine"):
               else (f"NEWLY BROKEN: {', '.join(_new)}" if _new
                     else f"now build, unpin: {', '.join(_fixed)}"))
 
+    # uci/cuci_old.py drives a snapshot with the live UCI layer, which forwards
+    # RFP_MARGIN into the C core. v71 tuned that default, and v35 to v70 then
+    # searched with 62 instead of their own 80 until this was pinned.
+    if os.path.isfile("Old Engine/70/csearch.so"):
+        _b70 = subprocess.run([sys.executable, "uci/cuci_old.py", "70"],
+                              input="bench\nquit\n", capture_output=True,
+                              text=True).stdout.strip().split("\n")[-1]
+        check("uci/cuci_old.py runs v70 with v70's own settings",
+              _b70.startswith("683814 nodes"), _b70)
+    else:
+        skip("Old Engine/70 is not built -- cuci_old bench check")
+
 # --- no personal paths in a public repo ---------------------------------- #
 # scripts/pygin_server.py shipped a hardcoded /Users/<name>/... for both the engine path and the
 # working directory. It is a public repo, so that is a personal detail nobody meant to publish -- and

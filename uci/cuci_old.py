@@ -21,7 +21,9 @@ WHY THE FALLBACK IS SAFE, AND WHERE IT IS NOT: an attribute the snapshot never
 defined is one its search never consulted, so the value cuci.py reads back
 cannot change how that engine searches. The exception is a toggle cuci.py
 forwards into the C core: if the snapshot's own .so has the setter, a
-defaulted value COULD arm a feature the release shipped without. That is why
+defaulted value COULD arm a feature the release shipped without. RFP_MARGIN and
+RFP_DEPTH are such a case (v71 tuned the margin to 62, and v70 then ran with 62
+instead of its 80), so those two are read from the snapshot's csearch.c. That is why
 every defaulted name is recorded and printed -- a version with an empty list
 is faithful by construction; a version with entries needs its numbers read
 with that list in hand. Use --audit to see the list without starting a search.
@@ -106,6 +108,31 @@ def _init_defaults():
 
 _INIT_DEFAULTS = _init_defaults()
 
+
+def _own_c_defaults():
+    """RFP_MARGIN and RFP_DEPTH as THIS snapshot's csearch.c defines them.
+
+    cuci.py always forwards the two into the C core. Snapshots before v71 have
+    no Python attribute for them: v56+ have a #define, v35 to v55 a static int.
+    Before v35 there is no setter, so nothing reaches the core.
+    """
+    import re
+    try:
+        with open(os.path.join(_DIR, "csearch.c"), encoding="utf-8") as f:
+            src = f.read()
+    except OSError:
+        return {}
+    out = {}
+    for k in ("RFP_MARGIN", "RFP_DEPTH"):
+        m = (re.search(rf"^#define P26_{k}\s+(\d+)", src, re.M)
+             or re.search(rf"^static int g_{k.lower()}\s*=\s*(\d+)", src, re.M))
+        if m:
+            out[k] = int(m[1])
+    return out
+
+
+_OWN_C = _own_c_defaults()
+
 DEFAULTED = set()
 MISSING_SYMS = set()
 
@@ -155,6 +182,8 @@ class _Compat(_mod.Engine):
         # snapshot defines (instance or class) has already won.
         if name.startswith("__"):
             raise AttributeError(name)
+        if name in _OWN_C:
+            return _OWN_C[name]
         try:
             val = getattr(_live.Engine, name)
         except AttributeError:
