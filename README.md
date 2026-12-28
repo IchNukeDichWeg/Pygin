@@ -58,13 +58,24 @@ Every version is A/B-tested against the one before it.
 
 ## Features
 
-- **Search:** PVS alpha-beta in C with null move, LMR, late move and futility
-  pruning, ProbCut, singular extensions and Lazy SMP
-- **Eval:** an NNUE net, `(6144 → 384)×2 + 16 → 16 → 32 → 1`, on NEON or AVX2.
-  A hand-crafted eval gives cheap bounds and takes over on CPUs without SIMD
-- **Hash table:** lockless, and it evicts first the entries that can no longer
-  occur in the game
-- **Play:** Chess960, pondering, MultiPV, Polyglot book, Syzygy tablebases
+- **Search:** PVS alpha-beta with iterative deepening and aspiration windows, all
+  in C. Quiescence search with delta pruning and check evasions
+- **Pruning:** null move, futility and reverse futility, late move reductions, one
+  late move limit for depth 1 to 10, SEE for captures, and ProbCut
+- **Extensions:** singular extensions with multicut
+- **Move ordering:** hash move, captures by MVV-LVA, killers, counter-moves,
+  continuation history, and a main history split by threatened squares
+- **Neural net:** `(6144 → 384)×2 + 16 → 16 → 32 → 1` with 8 king buckets,
+  updated incrementally and quantized to int8/int16, with NEON and AVX2 code. It
+  is skipped where a cheap bound already decides
+- **Hand-crafted eval:** gives that cheap bound, and takes over completely on
+  CPUs without SIMD
+- **Hash table:** lockless, kept warm between moves, and it evicts first the
+  entries that can no longer occur in the game
+- **Threads:** Lazy SMP on one shared hash table
+- **Clock:** its own time management, tuned together with the search for v71
+- **Play:** Chess960, pondering, MultiPV, win/draw/loss output, Polyglot book,
+  Syzygy tablebases (local, or online for 6-7 men), and Skill Level 0 to 40
 
 [The full list, and what was tried and switched off](docs/DETAILS.md#features)
 
