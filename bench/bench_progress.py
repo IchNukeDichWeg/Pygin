@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""bench_progress.py -- regenerate the README "Version progression" table.
+"""bench_progress.py -- NPS and depth of every version (docs/VERSIONS.md).
 
     python3 bench_progress.py [seconds]     # default 5
 

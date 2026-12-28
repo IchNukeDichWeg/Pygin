@@ -11,7 +11,7 @@ GitHub palette on a transparent background, with mid-grey axes/labels that
 read on both the light and dark site themes.
 
 The DATA table below is the source of truth for the charts. Update it in the
-same commit that adds a version's README row -- ELO_DELTA is that version's
+same commit that adds a version's row in docs/VERSIONS.md -- ELO_DELTA is that version's
 A/B result, NPS_M its single-thread bench (millions of nodes/s).
 """
 import os
