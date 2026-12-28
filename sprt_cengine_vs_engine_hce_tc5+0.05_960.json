@@ -1,0 +1,49 @@
+{
+ "decision": null,
+ "llr": null,
+ "next_offset": 100,
+ "pairs": 100,
+ "penta": [
+  0,
+  0,
+  4,
+  17,
+  79
+ ],
+ "runs": [
+  {
+   "adjudicate": true,
+   "book1": null,
+   "book2": null,
+   "chess960": true,
+   "core1_md5": "95267cb336fe7ac3dfd9c1031bdfb141",
+   "core2_md5": "95267cb336fe7ac3dfd9c1031bdfb141",
+   "decision": null,
+   "engine1": "cengine",
+   "engine2": "engine_hce",
+   "fen_file": "chess960 start positions",
+   "instrument_key": "ke552a576",
+   "llr": null,
+   "mode": "clock 5.00+0.05",
+   "offset": 0,
+   "own_penta": [
+    0,
+    0,
+    4,
+    17,
+    79
+   ],
+   "positions": 100,
+   "positions_played": 100,
+   "run_id": "26592cd301ed",
+   "seed": 71,
+   "sf_elo": 3000,
+   "sf_our_clock": false,
+   "sf_version": null,
+   "smp": 1,
+   "sprt": null,
+   "started": "2026-12-28T02:21:40+01:00",
+   "workers": 9
+  }
+ ]
+}

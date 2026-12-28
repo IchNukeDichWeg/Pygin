@@ -437,16 +437,18 @@ with 11,554 legal castles against python-chess, 0 mismatches.
 `match.py --chess960` needs both engines to declare `SUPPORTS_CHESS960`.
 
 **Does the net still pay in 960?** The net was trained on standard chess only,
-so v65 played itself with the net off, 5+0.05, 200 games per arm on
-04.11.2026:
+so v71 played itself with the net off, 5+0.05, 200 games per arm on
+28.12.2026:
 
 | Openings | Score | Net over HCE |
 |---|---|---|
-| Chess960 start positions | 77.50% (132W/46D/22L) | **+214.85 ±47.1** |
-| Standard (UHO) | 73.50% (125W/44D/31L) | **+177.22 ±39.8** |
+| Chess960 start positions | 93.75% (179W/17D/4L) | **+470.44 ±79.4** |
+| Standard (UHO) | 92.75% (174W/23D/3L) | **+442.79 ±67.9** |
 
-The gap is well inside the error bars. This is relative strength only; no Chess960 strength has been
-measured against an outside engine.
+The gap between the two is well inside the error bars. The search constants were
+tuned with the net on, so this is what the net is worth to v71, not how strong
+the hand-crafted eval could be. No Chess960 strength has been measured against
+an outside engine.
 
 ---
 
