@@ -1,0 +1,55 @@
+{
+ "decision": null,
+ "llr": null,
+ "next_offset": 66026,
+ "pairs": 983,
+ "penta": [
+  20,
+  204,
+  475,
+  258,
+  26
+ ],
+ "runs": [
+  {
+   "adjudicate": true,
+   "book1": null,
+   "book2": null,
+   "chess960": false,
+   "core1_md5": "747711d7719a0148ca6d8f910b06bc35",
+   "core2_md5": "747711d7719a0148ca6d8f910b06bc35",
+   "decision": null,
+   "engine1": "engine_v71histb",
+   "engine2": "engine_v71net",
+   "fen_file": "UHO_4060_v4.epd",
+   "instrument_key": "kda0f534e",
+   "llr": null,
+   "mode": "nodes 1750000/move (NPS-calibrated)",
+   "offset": 65000,
+   "own_penta": [
+    20,
+    204,
+    475,
+    258,
+    26
+   ],
+   "positions": 5000,
+   "positions_played": 1026,
+   "run_id": "55f111eb79ea",
+   "seed": 70,
+   "sf_elo": 3000,
+   "sf_our_clock": false,
+   "sf_version": null,
+   "smp": 1,
+   "sprt": {
+    "alpha": 0.05,
+    "beta": 0.05,
+    "elo0": 0.0,
+    "elo1": 4.0,
+    "model": "normalized"
+   },
+   "started": "2026-12-27T12:55:36+00:00",
+   "workers": null
+  }
+ ]
+}
