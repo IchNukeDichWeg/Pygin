@@ -93,7 +93,7 @@ from collections import defaultdict
 
 import chess
 import numpy as np
-from scipy.optimize import curve_fit
+from scipy.optimize import curve_fit, minimize
 
 import interruptible
 
@@ -170,6 +170,15 @@ MIN_SAMPLES_PER_PHASE = 500    # a phase bucket needs at least this many samples
 # fit and clamped away from at inference time. Re-examine this constant if
 # you re-run the fit on a much larger/different corpus.
 MIN_PHASE_FOR_FIT = 6
+
+# The curve fit weights the middle of each win-rate curve and gets the tails
+# too steep: on the v17 net it called +302 cp at phase 6 a 99% win, where the
+# games say 93%. Games that match.py stopped at MAX_PLIES count as draws here,
+# as in every earlier fit (1,270 of those 10,000), and most of the drawn games
+# with a high score are such stops. The likelihood of the real results fits better on games it
+# has not seen, fitted on either half of the 10,000 (log loss 0.5418 -> 0.5391
+# and 0.5593 -> 0.5550). False = the curve fit alone, as before 28.12.2026.
+FIT_BY_LIKELIHOOD = True
 
 
 # ====================================================================== #
@@ -308,6 +317,12 @@ NEAR_EQUAL_EXTRA = {
     # New logs/box_2026-12-20/, which is not read.
     "engine_finny", "engine_ttways", "engine_ttways_base", "engine_futbest",
     "engine_qslazy", "engine_ttcutbonus", "engine_bundle2", "engine_researchadj",
+    # 2026-12-27 box run 7, the v71 net on BOTH sides: the CLOCK_V2 confirm at
+    # 50+0.5, one clock rule apart, +16.90 +/- 3.7 over 10,000 games. ABSENT on
+    # purpose: engine_v71tuned (+51.77 vs its base) and every arm that played
+    # cengine, which had the v15 net until v71 shipped. Those logs sit in
+    # New logs/box_2026-12-26/, which is not read.
+    "engine_v71p384fc", "engine_v71p384f",
 }
 _BASE_NUM_RE = re.compile(r"^engine(\d+)$")
 _MIN_C_ERA_SNAPSHOT = 53
@@ -327,8 +342,8 @@ _MIN_C_ERA_SNAPSHOT = 53
 # engine<N>) start reporting NNUE cp under the old names -- set
 # NNUE_DEFAULT_SINCE to that ship date then; nothing else needs to change.
 _NNUE_RE = re.compile(r"(?:^|_)nnue(?:_|$)")
-NNUE_MIN_DATE = "2026-10-14"     # nnue_v15_4f85b4f247cd, the net v65 ships
-                                 # (added 2026-10-14 20:32). This tracks the
+NNUE_MIN_DATE = "2026-12-27"     # nnue_v17_2a9b32f7872b, the net v71 ships
+                                 # (its first near-equal log). This tracks the
                                  # CURRENT net on purpose: a new net is a new
                                  # cp scale, and leaving this at the old
                                  # nnue_v3 date (2026-07-28) silently pooled
@@ -340,8 +355,8 @@ NNUE_MIN_DATE = "2026-10-14"     # nnue_v15_4f85b4f247cd, the net v65 ships
                                  # 2026-09-13 fit pooled v4/v12/v14 cp anyway.
                                  # BUMP THIS AND NNUE_MIN_VERSION WHENEVER THE
                                  # SHIPPED NET CHANGES.
-NNUE_MIN_VERSION = 65            # first snapshot carrying that net: a later log
-                                 # can still play engine64 (v14 net) as the
+NNUE_MIN_VERSION = 71            # first snapshot carrying that net: a later log
+                                 # can still play engine70 (v15 net) as the
                                  # adjacent-version opponent, and the date alone
                                  # would let its cp in.
 NNUE_DEFAULT_SINCE = "2026-08-03"  # v58 shipped USE_NNUE=True: from this date
@@ -807,7 +822,50 @@ def fit_wdl_model(samples):
               f"(diff {a_poly - av:+6.2f})   "
               f"b {bv:7.2f} -> {b_poly:7.2f}  (diff {b_poly - bv:+6.2f}){excl}")
 
+    if FIT_BY_LIKELIHOOD:
+        as_coef, bs_coef = refine_by_likelihood(samples, as_coef, bs_coef)
     return as_coef, bs_coef, per_phase, MIN_PHASE_FOR_FIT
+
+
+def refine_by_likelihood(samples, as_coef, bs_coef):
+    """Move the two cubics to the maximum likelihood of the real win/draw/loss
+    results, starting from the curve-fit ones. The free parameters are the
+    values of a and b at four phases, which a cubic passes through exactly:
+    the raw coefficients are too correlated for the simplex to converge."""
+    nodes = np.array([MIN_PHASE_FOR_FIT, 12, 18, PHASE_MAX]) / PHASE_MAX
+    n_by = defaultdict(int)
+    for cp, phase, y in samples:
+        if phase >= MIN_PHASE_FOR_FIT:
+            n_by[round(max(-CP_CLIP, min(CP_CLIP, cp)) / 5) * 5, phase, y] += 1
+    cp, ph, y = np.array(list(n_by), dtype=float).T
+    n = np.array(list(n_by.values()), dtype=float)
+    m = np.minimum(ph, PHASE_MAX) / PHASE_MAX
+
+    def curves(p):
+        return np.polyfit(nodes, p[:4], 3), np.polyfit(nodes, p[4:], 3)
+
+    def loss(p):
+        a_c, b_c = curves(p)
+        a, b = np.polyval(a_c, m), np.polyval(b_c, m)
+        if b.min() < 5:
+            return 1e3                      # a spread near 0 is no model
+        win = 1 / (1 + np.exp(np.clip((a - cp) / b, -60, 60)))
+        lose = 1 / (1 + np.exp(np.clip((a + cp) / b, -60, 60)))
+        q = np.where(y == 1, win, np.where(y == 0, lose, 1 - win - lose))
+        return float((-np.log(np.maximum(q, 1e-6)) * n).sum() / n.sum())
+
+    p = np.r_[np.polyval(as_coef, nodes), np.polyval(bs_coef, nodes)]
+    first = loss(p)
+    for _ in range(4):                      # restart: a simplex can stall
+        res = minimize(loss, p, method="Nelder-Mead",
+                       options={"maxiter": 4000, "xatol": 0.01, "fatol": 1e-9})
+        step, p = np.abs(res.x - p).max(), res.x
+        if step < 0.05:
+            break
+    print(f"\nLikelihood fit: log loss {first:.5f} -> {loss(p):.5f}")
+    for k, q in enumerate(nodes):
+        print(f"  phase {q * PHASE_MAX:>2.0f}: a={p[k]:+8.2f}  b={p[4 + k]:7.2f}")
+    return curves(p)
 
 
 CUCI_CONSTS = {                       # family -> (as-name, bs-name) in cuci.py

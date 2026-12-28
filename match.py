@@ -188,6 +188,14 @@ ENGINE_SMP = 1              # Lazy-SMP workers inside EACH engine subprocess.
                             # game) <= CPU cores or you oversubscribe and lose
                             # throughput.
 ADJ_WIN_P = 0.99            # per-phase cp threshold = model's P(win) 99% point
+ADJ_WIN_P_NNUE = 0.999      # the same for the net's model. Its refit for the v17
+                            # net (28.12.2026) is steeper. Replay of 10,000 games at
+                            # 50+0.5: at 0.99 it calls 4,433 wins and 78 of them
+                            # were scored as draws, at 0.999 3,328 and 2. All
+                            # but one of those draws are MAX_PLIES stops, not
+                            # real draws. The limits stay within 35 cp of the
+                            # old model's at 0.99. Not a true 99.9%: the fit
+                            # counts MAX_PLIES games as draws too.
 ADJ_WIN_COUNT = 4           # consecutive own moves (each side) for a win call.
                             # 8 -> 4 (2026-07-18): the two-sided 99%-agreement
                             # rule below (leader >= +thr AND loser <= -thr) is
@@ -1036,9 +1044,9 @@ def _eval_family(engine):
 
 
 def _wdl_win_threshold(phase, family="hce"):
-    """cp at which the fitted WDL model puts P(win) at ADJ_WIN_P for this
-    phase, or None while the model doesn't exist (adjudication then silently
-    stays off). Loaded once per process PER FAMILY -- each game worker reads
+    """cp at which the fitted WDL model puts P(win) at ADJ_WIN_P (the net's
+    model: ADJ_WIN_P_NNUE) for this phase, or None while the model doesn't
+    exist (adjudication then silently stays off). Loaded once per process PER FAMILY -- each game worker reads
     the file on its first adjudication check.
 
     'hce' reads data/wdl_model.json; 'nnue' prefers data/wdl_model_nnue.json
@@ -1070,7 +1078,11 @@ def _wdl_win_threshold(phase, family="hce"):
             AS, BS = mod["as"], mod["bs"]
             pmax, pmin = mod["phase_max"], mod["phase_clamp_min"]
             # invert w = 1/(1+exp((a-cp)/b)) = p  ->  cp = a - b*ln(1/p - 1)
-            gap = math.log(1.0 / ADJ_WIN_P - 1.0)
+            # by the file, not the family: a net without its own model falls
+            # back to the hand-crafted one, limit included
+            p = (ADJ_WIN_P_NNUE if path.endswith("wdl_model_nnue.json")
+                 else ADJ_WIN_P)
+            gap = math.log(1.0 / p - 1.0)
 
             def thr(ph):
                 x = min(max(ph, pmin), pmax) / pmax

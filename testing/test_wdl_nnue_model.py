@@ -118,14 +118,21 @@ with open(os.path.join(tmp, "wdl_model.json"), "w") as fh:
 _orig = match._data_path
 match._data_path = lambda n: os.path.join(tmp, n)
 match._WDL_THR.clear()
-try:
+_pn, match.ADJ_WIN_P_NNUE = match.ADJ_WIN_P_NNUE, match.ADJ_WIN_P
+try:                                    # one limit for both: only the shift shows
     hce = match._wdl_win_threshold(12, "hce")
     nnue = match._wdl_win_threshold(12, "nnue")
     check("nnue model present -> it is the one loaded", nnue != hce,
           f"hce {hce:.1f} vs nnue {nnue:.1f} cp")
     check("the shift lands where the model put it",
           abs((nnue - hce) - 500) < 1e-6)
+    match.ADJ_WIN_P_NNUE = _pn
+    match._WDL_THR.clear()
+    check("the net's model is read at ADJ_WIN_P_NNUE, a stricter limit",
+          _pn > match.ADJ_WIN_P
+          and match._wdl_win_threshold(12, "nnue") > nnue)
 finally:
+    match.ADJ_WIN_P_NNUE = _pn
     match._data_path = _orig
     match._WDL_THR.clear()
 

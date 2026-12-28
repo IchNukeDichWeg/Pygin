@@ -77,10 +77,10 @@ try:
     assert F.eval_family("cengine", _OLD_NET) == "nnue"
     assert not F._side_in_era("cengine", _OLD_NET)     # was True
     assert not F._side_in_era("engine64", _OLD_NET)    # was True
-    _NEW = f"engine65_vs_engine64_{_CUR}_09-00-00_1.txt"
-    assert F._side_in_era("engine65", _NEW)
-    assert not F._side_in_era("engine64", _NEW)        # older net, newer log
-    assert not F.near_equal_pair("engine65", "engine64", _NEW)
+    _NEW = f"engine71_vs_engine70_{_CUR}_09-00-00_1.txt"
+    assert F._side_in_era("engine71", _NEW)
+    assert not F._side_in_era("engine70", _NEW)        # older net, newer log
+    assert not F.near_equal_pair("engine71", "engine70", _NEW)
     _TEMPO = f"engine_tempo15_vs_cengine_{_CUR}_09-00-00_1.txt"
     assert F.near_equal_pair("engine_tempo15", "cengine", _TEMPO)
     assert F._side_usable("engine_tempo15", _TEMPO)
