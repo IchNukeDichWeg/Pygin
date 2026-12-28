@@ -76,12 +76,18 @@ DATA = {
 # nothing else. Re-sweep the whole range when the machine changes; do not
 # append a single version measured somewhere else.
 
+# v68 to v71 are from their own session, 28.12.2026 01:57-02:17 CET, Mac17,8,
+# concurrency 2 instead of 6 (load ~3-5, some other light work ran beside it).
+# v68 read 49.35 / 38.45 in the full run below, so this session is 0.80 / 0.50
+# higher, and the step v67 -> v68 is that much too large in the chart. Within
+# the session: v69 finds as many mates as v68, v70 +3.95, v71 +2.00.
+#
 # Mate-finding across the C era: matetrack on mates2000.epd @ 0.25s,
 # concurrency 6. (version, found%, best%) -- "found" is any mate, "best" is
 # the SHORTEST mate. v1-v30 predate the C core and are not runnable through
 # cuci_old, so the series starts at v31.
 #
-# WHOLE SERIES re-run in ONE session, 2026-12-15 20:02-20:59 CET, Mac17,8,
+# v31 to v67 are from ONE session, 2026-12-15 20:02-20:59 CET, Mac17,8,
 # load ~2-7, ~60s per version except v67 and v68, which took ~10 min each
 # while the load FELL to ~1.5 (the same v67 stall as the 2026-11-25 run; cause
 # still not found, a 300-position probe with syzygy runs both in ~7s). Their
@@ -118,7 +124,8 @@ MATETRACK = [
     (55, 48.70, 41.35), (56, 43.65, 36.95), (57, 43.65, 36.95), (58, 37.85, 33.70),
     (59, 39.85, 35.70), (60, 40.70, 36.00), (61, 40.65, 35.95), (62, 39.70, 35.45),
     (63, 39.85, 35.65), (64, 42.65, 36.95), (65, 41.80, 36.45), (66, 43.90, 37.80),
-    (67, 44.00, 38.05), (68, 49.35, 38.45),
+    (67, 44.00, 38.05), (68, 50.15, 38.95), (69, 50.15, 37.95), (70, 54.10, 41.20),
+    (71, 56.10, 40.95),
 ]
 
 # Knight odds win% vs FULL-STRENGTH Stockfish 18 -- the external yardstick.
@@ -331,7 +338,9 @@ def _dual_line(title, unit, series, ylo, yhi, fmt=lambda v: f"{v:.0f}%"):
         for a, b in P:
             s.append(f'<circle cx="{a:.1f}" cy="{b:.1f}" r="2.4" fill="{colour}"/>')
         ex, ey = P[-1]
-        ly = ey - 10 if li == 0 else ey + 18
+        # clear of the last few points too: the label is that wide
+        ys = [b for _, b in P[-3:]]
+        ly = min(ys) - 10 if li == 0 else max(ys) + 18
         s.append(f'<text x="{ex-6:.1f}" y="{ly:.1f}" fill="{colour}" '
                  f'font-size="13" font-weight="700" text-anchor="end">'
                  f'{pts[-1][1]:.1f}%</text>')
@@ -404,7 +413,7 @@ def main():
         "Mate-finding on mates2000.epd", "2,000 problems @ 0.25s each",
         [("any mate", "#f0883e", [(v, f) for v, f, _ in MATETRACK]),
          ("shortest mate", "#a371f7", [(v, b) for v, _, b in MATETRACK])],
-        20, 53, fmt=lambda v: f"{v:.0f}%"))
+        20, 57, fmt=lambda v: f"{v:.0f}%"))
     open("docs/odds_knight.svg", "w").write(_line_points(
         "Odds win% vs full-strength SF-18", "knight closed -> pawn active",
         [("knight", "#a371f7", ODDS_KNIGHT), ("pawn", "#3fb950", ODDS_PAWN)],

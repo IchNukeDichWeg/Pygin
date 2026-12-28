@@ -62,17 +62,19 @@ zero of this table.
 </details>
 
 <details>
-<summary><b>Speed and mate-finding, v31 to v68</b></summary>
+<summary><b>Speed (v31 to v68) and mate-finding (v31 to v71)</b></summary>
 
 <img src="docs/speed_progression.svg?v=68" width="100%" alt="Single-thread speed as a multiple of v31, peaking at 1.48x and ending at 1.16x"/>
 
-<img src="docs/mate_progression.svg?v=68" width="100%" alt="Mate-finding on mates2000.epd across the C era, rising from 23.8% at v31 to a 50-52% plateau, dipping to 37.9% at v58 and back to 49.4% at v68"/>
+<img src="docs/mate_progression.svg?v=71" width="100%" alt="Mate-finding on mates2000.epd across the C era, rising from 23.8% at v31 to a 50-52% plateau, dipping to 37.9% at v58 and climbing to 56.1% at v71"/>
 
-v69 to v71 are not swept yet. Mate-finding does **not** track Elo: it plateaus
-at ~51% by v39, then falls as the search gets more selective and the net comes
-in (v62 finds 39.9% of `mates2000.epd` at 0.25s, v51 found 52.1%), although the
-versions in between did not get weaker in games. Where a tactical suite and an
-A/B disagree, the A/B decides.
+The speed of v69 to v71 is not swept yet. v71 finds 56.1% of the 2,000 mates in
+`mates2000.epd` at 0.25 s each, the most of any version. Mate-finding does
+**not** track Elo, though: it sat at ~51% from v39 on and then fell to about 40%
+as the search got more selective and the net came in, although the versions in
+between did not get weaker in games. Where a tactical suite and an A/B disagree,
+the A/B decides. v68 to v71 were measured in a separate session, which reads
+0.8 points higher for v68.
 
 </details>
 
