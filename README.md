@@ -35,13 +35,23 @@ The chart starts at v57, the last version without the net.
 
 ## Strength
 
-| Test (v71) | Games | Result |
-|---|---|---|
-| CCRL Blitz scale, 4 rated opponents, 2'+1" | 1,920 | **~3500 ±9** |
-| Stockfish 19 at full strength, missing one pawn, 50+0.5 | 1,600 | 34.2%, best 43.25% (without f2) |
+**About 3500 ±9 on the CCRL Blitz scale.** v71 played 480 games at 2'+1" against
+each of four engines from that list on 27.12.2026 and 28.12.2026:
 
-The ~3500 is our own placement, not a CCRL rating.
-[Tables and caveats](docs/DETAILS.md#placement-on-the-ccrl-blitz-scale)
+| Opponent | Score | Elo difference | Places v71 at |
+|---|---|---|---|
+| rated 3319 | 74.06% | +182 ±21 | 3501 |
+| rated 3425 | 58.65% | +61 ±17 | 3486 |
+| rated 3530 | 47.19% | -20 ±19 | 3510 |
+| rated 3576 | 40.10% | -70 ±18 | 3506 |
+
+This is our own placement, not a CCRL rating.
+
+**Against Stockfish 19 at full strength, with Stockfish missing one pawn,** v71
+scores 34.2% over 1,600 games at 50+0.5. Its best result is 43.25% without the
+f2 pawn, its worst 26.00% without the h2 pawn.
+
+[All tables and caveats](docs/DETAILS.md#placement-on-the-ccrl-blitz-scale)
 
 ## Versions
 
@@ -131,9 +141,19 @@ There is no `UCI_Elo`, because no Elo curve has been fitted.
 
 ### Chess960
 
-Turn it on with `setoption name UCI_Chess960 value true`. Tested on 28.12.2026
-against two engines rated 3408 and 3611: estimated at **about 3620** on CCRL's
-Chess960 list. [Details](docs/DETAILS.md#chess960)
+Turn it on with `setoption name UCI_Chess960 value true`.
+
+**About 3620 ±20 on CCRL's Chess960 list.** v71 played 400 games at 50+0.5 against
+each of two engines from that list on 28.12.2026:
+
+| Opponent | Score | Elo difference | Places v71 at |
+|---|---|---|---|
+| rated 3408 | 78.88% | +229 ±34 | 3637 |
+| rated 3611 | 50.12% | +1 ±25 | 3612 |
+
+This list has its own scale, so 3620 here does not compare with 3500 on the Blitz
+list. The net was trained on standard chess only, but it helps in Chess960 just
+as much. [Details](docs/DETAILS.md#chess960)
 
 ## Running a match
 
