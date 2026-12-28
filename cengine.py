@@ -1268,6 +1268,11 @@ class Engine:
     # its static eval, margin 80 cp per ply. Never measured with the net. Most
     # surveyed engines go to 7 or deeper. 6 = v70 node-exact.
     RFP_DEPTH = 6
+    # FUT_MARGIN and DELTA_MARGIN: the depth-1 futility margin and the qsearch
+    # delta margin, in cp. They were literals in the setter calls until
+    # 28.12.2026. 150 and 200 = v70 node-exact.
+    FUT_MARGIN = 150
+    DELTA_MARGIN = 200
     LMR_DIV = 170          # v64 bundle: 170 CONFIRMED 2026-09-13 as part of the
                            # four-setting bundle (+6.19 +/- 4.1 at 50+0.5 over
                            # 11,896 games). 230 (less reduction) was REJECTED at
@@ -2267,6 +2272,30 @@ class Engine:
     PV_MAX_LEN = 128
 
     SOFT_STOP_UNSTABLE_FRAC = 0.80
+    # CLOCK_V2: how much of the clock one move may use. The engine owns the
+    # rule (clock_budget_ms), and matches and cuci.py both ask it, so a clock
+    # change can be tested one side at a time.
+    #     moves_to_go = max(CLOCK_FLOOR, CLOCK_HORIZON - own moves played)
+    #     budget      = clock / moves_to_go + CLOCK_INC_FRACTION * increment
+    # then the clamps below. The old rule (lib/time_manager.py) guesses
+    # moves_to_go from the material, spends 0.80 of the increment and left a
+    # median of 18.5 s unused at 50+0.5. Two cases always take the old
+    # rule, because CLOCK_V2 was never measured there: `go movestogo`, and a
+    # clock without increment, where it would leave under 1 s after 100 moves
+    # of a 3+0 game (the old rule about 23 s; simulated, 28.12.2026).
+    # Ceiling: own moves are counted from the moves sent with the position. A
+    # GUI that sends a bare FEN each move stays at the first-move share, which
+    # is the careful side.
+    # False = the old rule. Node-exact at fixed nodes or depth either way.
+    CLOCK_V2 = False
+    CLOCK_HORIZON = 35
+    CLOCK_FLOOR = 18
+    CLOCK_INC_FRACTION = 1.0
+    CLOCK_MAX_FRACTION = 0.40      # never more than this share of the clock...
+    CLOCK_INC_CAP_FRACTION = 0.90  # ...unless that is under 0.9 of an increment
+    CLOCK_PANIC_S = 1.5            # below this clock, in seconds:
+    CLOCK_PANIC_FRACTION = 0.50    # at most this share of what is left
+    CLOCK_MIN_THINK_S = 0.020      # floor of a budget while the clock allows it
     # NODE_TM (10.12.2026; NULL on box run 1, timed 10+0.1 vs v67, 10,000
     # games each: -0.17 +/- 4.6 at scale 1.0, +3.58 +/- 4.6 at 1.35;
     # engine survey item 4.3):
@@ -2446,6 +2475,7 @@ class Engine:
               self.TT_DEADTAG, self.TT_GROW,
               self.IIR_WEAK, self.LMR_BADCAP,
               self.NULL_BASE, self.NULL_DIV, self.RFP_MARGIN, self.RFP_DEPTH, self.LMR_DIV,
+              self.FUT_MARGIN, self.DELTA_MARGIN,
               self.NULL_NODOUBLE, self.NULL_EVALR, self.QS_EVASION_CAP,
               self.SINGULAR, self.SE_MIN_DEPTH, self.SE_MARGIN, self.SE_BUDGET,
               self.KILLER_INHERIT, self.QUIET_MALUS_ALL, self.HIST_KEEP,
@@ -2645,8 +2675,8 @@ class Engine:
         # of silently changing every non-UCI campaign).
         lib.set_rfp(int(self.RFP_MARGIN), int(self.RFP_DEPTH))     # P-26 sweep
         lib.set_null_move(int(self.NULL_BASE), int(self.NULL_DIV))  # P-26 sweep
-        lib.set_fut_margin(150)
-        lib.set_delta_margin(200)
+        lib.set_fut_margin(int(self.FUT_MARGIN))
+        lib.set_delta_margin(int(self.DELTA_MARGIN))
         lib.set_lmp(6, 10, 14)
         lib.set_lmr_div(int(self.LMR_DIV))                          # P-26 sweep
         lib.set_null_nodouble(1 if self.NULL_NODOUBLE else 0)       # FI-24a
@@ -2901,6 +2931,37 @@ class Engine:
         self._clear_stale_abort()            # FB-10
         self._go_pending = False             # FB-21: window closed
         return self._search(board, time_limit, max_depth)
+
+    def clock_budget_ms(self, board, my_ms, opp_ms, inc_ms, overhead_ms=40,
+                        movestogo=None):
+        """Milliseconds this move may use, from the raw clocks. See CLOCK_V2."""
+        if (not self.CLOCK_V2 or inc_ms <= 0
+                or (movestogo is not None and movestogo > 0)):
+            from time_manager import calculate_move_time    # lib/, on the path
+                                                            # since engine.py
+            return calculate_move_time(board, my_ms, opp_ms, inc_ms,
+                                       overhead_ms=overhead_ms,
+                                       movestogo=movestogo)
+        clock = max(0, my_ms) / 1000.0
+        inc = max(0, inc_ms) / 1000.0
+        usable = clock - overhead_ms / 1000.0
+        if usable <= self.CLOCK_MIN_THINK_S:
+            return max(0.001, usable) * 1000.0      # nearly out: what is left
+        moves_to_go = max(1.0, self.CLOCK_FLOOR,
+                          self.CLOCK_HORIZON - len(board.move_stack) // 2)
+        b = clock / moves_to_go + inc * self.CLOCK_INC_FRACTION
+        if clock < self.CLOCK_PANIC_S:
+            b = min(b, usable * self.CLOCK_PANIC_FRACTION)
+        cap = max(usable * self.CLOCK_MAX_FRACTION,
+                  min(usable, inc * self.CLOCK_INC_CAP_FRACTION))
+        return max(self.CLOCK_MIN_THINK_S, min(b, cap, usable)) * 1000.0
+
+    def get_best_move_clock(self, board, wt, bt, wi, bi):
+        """Search on the raw clocks (ms). battle_worker.py and odds.py call this
+        in a timed game when an engine has it. Depth cap 30 is match.py's."""
+        my, opp, inc = (wt, bt, wi) if board.turn else (bt, wt, bi)
+        return self.get_best_move_timed(
+            board, self.clock_budget_ms(board, my, opp, inc) / 1000.0, 30)
 
     def stop(self):
         """Host-requested abort (UCI `stop`): the search unwinds and the

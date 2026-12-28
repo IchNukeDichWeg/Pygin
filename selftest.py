@@ -204,6 +204,40 @@ check("FB-58: calculate_move_time budgets are sane and monotonic",
       f"panic(300ms) -> {_tm_budgets['low-time panic']:.0f} ms, "
       f"monotonic over 1s..300s")
 
+# CLOCK_V2: the engine's own clock rule, which matches and cuci.py both ask.
+# Checked on a bare instance, so no search state is built here.
+import cengine as _ce_clk                                         # noqa: E402
+_ck = _ce_clk.Engine.__new__(_ce_clk.Engine)
+_ck_bad = []
+for _my, _opp, _inc, _mtg in [c[1:] for c in _TM_CASES] + [(41, 9_000, 100, None)]:
+    _ck.CLOCK_V2 = False
+    if _ck.clock_budget_ms(_tm_board, _my, _opp, _inc, movestogo=_mtg) != _cmt(
+            _tm_board, _my, _opp, _inc, movestogo=_mtg):
+        _ck_bad.append(f"CLOCK_V2 off is not the old rule at {_my} ms")
+    _ck.CLOCK_V2 = True
+    _b = _ck.clock_budget_ms(_tm_board, _my, _opp, _inc, movestogo=_mtg)
+    if not 0 < _b <= _my - 40 + 1e-9:
+        _ck_bad.append(f"budget {_b:.1f} ms on a clock of {_my} ms")
+    if (_mtg or not _inc) and _b != _cmt(_tm_board, _my, _opp, _inc,
+                                         movestogo=_mtg):
+        _ck_bad.append("movestogo or no increment: not the old rule")
+_mono = [_ck.clock_budget_ms(_tm_board, ms, 60_000, 500) for ms in
+         (100, 1_000, 5_000, 20_000, 60_000, 300_000)]
+if _mono != sorted(_mono):
+    _ck_bad.append("not monotonic in remaining time")
+# The hook a match calls must read the mover's own clock and increment.
+_ck.get_best_move_timed = lambda board, sec, depth: sec * 1000.0
+_ck_black = chess.Board()
+_ck_black.push_san("e4")
+for _ckb, _own in ((_tm_board, (50_000, 9_000, 500)),
+                   (_ck_black, (9_000, 50_000, 100))):
+    _got = _ck.get_best_move_clock(_ckb, 50_000, 9_000, 500, 100)
+    if abs(_got - _ck.clock_budget_ms(_ckb, *_own)) > 1e-6:
+        _ck_bad.append("get_best_move_clock reads the wrong side's clock")
+check("CLOCK_V2: inside the clock, monotonic, off = the old rule",
+      not _ck_bad, "; ".join(_ck_bad) if _ck_bad else
+      f"50+0.5 opening move -> {_ck.clock_budget_ms(_tm_board, 50_000, 50_000, 500):.0f} ms")
+
 random.seed(42)
 e2 = engine.Engine()
 e2.use_book = False
@@ -853,6 +887,8 @@ if os.path.exists("csearch.c"):
         p26_bad = []
         for name, pyval in (("rfp_margin", cengine.Engine.RFP_MARGIN),
                             ("rfp_depth", cengine.Engine.RFP_DEPTH),
+                            ("fut_margin", cengine.Engine.FUT_MARGIN),
+                            ("delta_margin", cengine.Engine.DELTA_MARGIN),
                             ("null_base", cengine.Engine.NULL_BASE),
                             ("null_div", cengine.Engine.NULL_DIV),
                             ("lmr_div_x100", cengine.Engine.LMR_DIV)):

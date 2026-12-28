@@ -282,12 +282,12 @@ VERBOSE_MOVES         = False           # mirror every move to the terminal
                                         # (per-move info is ALWAYS written to log)
 
 # --- Misc ------------------------------------------------------------- #
-# FI-88: in "clock" mode an engine that manages its own clock (only Stockfish)
-# is handed `go wtime/btime/winc/binc` and budgets each move itself. True
+# FI-88: in "clock" mode an engine that manages its own clock (Stockfish, and
+# Pygin after v70) is handed `go wtime/btime/winc/binc` and budgets each move itself. True
 # (--sf-our-clock) restores the pre-2026-07-24 behaviour, where OUR
-# time_manager computed the ms for both sides and SF's manager never ran --
+# time_manager computed the ms for both sides and no engine's own rule ran --
 # which is how every published odds number up to and including the 2026-07-24
-# pawn-odds run (84.88%) was measured. Our engines are unaffected either way.
+# pawn-odds run (84.88%) was measured. It also bypasses cengine's CLOCK_V2.
 SF_OUR_CLOCK          = False
 ENGINE_USE_BOOK       = False           # disable opening books for an odds match
 MAX_PLIES             = 300             # hard cap -> adjudicated draw (odds games can grind)
@@ -683,9 +683,9 @@ def play_game(round_no, p_white, p_black, odds_giver, mate_score,
         t0 = time.time()
         try:
             if req_mode == "time":
-                # FI-88: hand a clock-managing engine (only Stockfish) the raw
-                # clocks so its own time manager runs; ours has none, so it
-                # keeps the budget calculate_move_time just produced.
+                # FI-88: hand an engine with its own clock rule (Stockfish, and
+                # Pygin after v70, which also caps its depth at 30 there) the
+                # raw clocks; an older Pygin gets the calculate_move_time budget.
                 if (mover.mode == "clock" and not SF_OUR_CLOCK
                         and hasattr(mover.engine, "get_best_move_clock")):
                     # An engine in time or depth mode has no clock (None);

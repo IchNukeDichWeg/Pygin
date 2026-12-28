@@ -8,7 +8,8 @@ WHAT IT DOES. match.py computes every budget itself (lib/time_manager.py) and
 gives both sides the same rule, so an edit there moves both arms and an A/B
 reads zero. battle_worker.py hands the RAW clocks to any engine that defines
 get_best_move_clock(board, wt, bt, wi, bi), in milliseconds. ClockV2 defines
-it, so this arm owns its clock and the base arm keeps the old rule. In a
+it, so this arm owns its clock and the base arm keeps the old rule (since
+28.12.2026 the base has the hook too, and CLOCK_V2 = False there is that rule). In a
 fixed-node or fixed-depth match the hook is never called: the shim is then
 node-identical to its base. With --sf-our-clock match.py sends the budget
 alone, and this arm then runs on the old rule too. Do not pass that flag.
@@ -91,16 +92,14 @@ under heavy load from other jobs it was 4 ms in one and 67 to 69 ms in the
 other two, and this arm's clock went down to 16 ms. Check in every run: zero
 losses on time in the match log.
 
-STATUS. PENDING: screen not run.
+STATUS. CONFIRMED 27.12.2026: +16.90 +/- 3.7 over a fixed 10,000 games at
+50+0.5 (screen +20.7 +/- 7.7 at 10+0.1, stopped early), no loss on time. The
+rule now lives in cengine.py as CLOCK_V2, and cuci.py asks the engine for its
+budget at both call sites. This shim stays as the record of the screen.
 
 Time control is the subject, so the screen is timed. The command is one line:
 
     python3 match.py NNUE/shims/engine_tmv2.py cengine.py 5000 0 --tc 10+0.1 --workers $(($(nproc)/2)) --seed 70 --sprt --sprt-min-pairs 1500
-
-A screen ACCEPT is confirmed on a fixed 10,000 games at 50+0.5. If it holds,
-the rule moves into lib/time_manager.py behind a visible switch, and cuci.py
-uses it at both of its call sites (go and ponderhit). Until then a UCI user
-gets the old rule: this file changes matches only.
 
 Second stage, one change each on top of ClockV2: engine_tmv2_nodetm135.py and
 engine_tmv2_hard25.py.

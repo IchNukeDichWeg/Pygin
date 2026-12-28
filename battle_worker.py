@@ -440,9 +440,9 @@ def engine_worker(conn, engine_path, use_book, pv_uci=False, book_path=None,
             if mode == "time":
                 # FI-88: in clock mode the parent sends the budget it computed
                 # (index 0, byte-identical to the pre-FI-88 number) PLUS the
-                # raw clocks. An engine that manages its own clock -- only
-                # Stockfish -- gets the clocks; ours gets the budget exactly
-                # as before, so this is a no-op for every Pygin-vs-Pygin run.
+                # raw clocks. An engine that manages its own clock (it has
+                # get_best_move_clock: Stockfish, and Pygin after v70) gets
+                # the clocks; an older Pygin gets the budget as before.
                 if isinstance(value, tuple):
                     budget_ms, wt, bt, wi, bi = value
                     if hasattr(engine, "get_best_move_clock"):

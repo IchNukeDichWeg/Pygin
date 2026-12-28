@@ -1,6 +1,6 @@
 """python3 testing/check_uci.py <repo> -- drives cuci.main() in-process through a fake
 stdin and checks what `go` really hands to the search. Reads state, no timing:
-calculate_move_time and cs_search_begin are wrapped to record their arguments."""
+clock_budget_ms and cs_search_begin are wrapped to record their arguments."""
 import os, re, sys, threading, time
 clone = os.path.abspath(sys.argv[1]); os.chdir(clone); sys.path.insert(0, clone)
 sys.dont_write_bytecode = True
@@ -14,12 +14,12 @@ def out(line):
     with cv: lines.append(line); cv.notify_all()
 cuci.out = out
 tm_calls, begins, eng = [], [], []
-_ctm = cuci.calculate_move_time
-def ctm(board, my, opp, inc=0, overhead_ms=None, movestogo=None):
+_ctm = cengine.Engine.clock_budget_ms
+def ctm(self, board, my, opp, inc=0, overhead_ms=None, movestogo=None):
     kw = {} if overhead_ms is None else {"overhead_ms": overhead_ms}
-    r = _ctm(board, my, opp, inc, movestogo=movestogo, **kw)
+    r = _ctm(self, board, my, opp, inc, movestogo=movestogo, **kw)
     tm_calls.append((my, opp, inc, overhead_ms, movestogo, r)); return r
-cuci.calculate_move_time = ctm
+cengine.Engine.clock_budget_ms = ctm
 class LibProxy:                                   # records cs_search_begin
     def __init__(s, lib): s.__dict__["_l"] = lib
     def __getattr__(s, k):

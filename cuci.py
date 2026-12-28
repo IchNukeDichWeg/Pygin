@@ -6,9 +6,8 @@ cuci.py -- UCI wrapper for the C search core (cengine.py).
 
 Speaks standard UCI for external GUIs / match runners (cutechess-ob, Arena,
 lichess-bot, ...). The engine is cengine.Engine (csearch.so under a Python
-root driver); clock handling goes through the project's standard
-time_manager.calculate_move_time, so `go wtime/btime/winc/binc` gets the
-same budgets the internal harnesses use.
+root driver); `go wtime/btime/winc/binc` asks the engine for its budget
+(cengine.Engine.clock_budget_ms), the same rule a match uses.
 
 Options:
     Threads       (spin 1..512, default 1) -- Lazy-SMP helper threads in C
@@ -65,7 +64,6 @@ import traceback
 import chess
 
 import cengine
-from time_manager import calculate_move_time
 import math
 
 # WDL model -- fitted by tuning/fit_wdl_model.py (coefficients from wdl_model.json). Converts pygin's own
@@ -875,7 +873,7 @@ def main():
             my = params.get("wtime" if board.turn else "btime", 0)
             opp = params.get("btime" if board.turn else "wtime", 0)
             inc = params.get("winc" if board.turn else "binc", 0)
-            budget = calculate_move_time(
+            budget = engine.clock_budget_ms(
                 board, my, opp, inc,
                 overhead_ms=engine.move_overhead_ms,   # FI-13b
                 movestogo=params.get("movestogo")) / 1000.0
@@ -1569,7 +1567,7 @@ def main():
                         my = p.get("wtime" if pb.turn else "btime", 0)
                         opp = p.get("btime" if pb.turn else "wtime", 0)
                         inc = p.get("winc" if pb.turn else "binc", 0)
-                        pbudget = calculate_move_time(
+                        pbudget = engine.clock_budget_ms(
                             pb, my, opp, inc,
                             overhead_ms=engine.move_overhead_ms,
                             movestogo=p.get("movestogo")) / 1000.0

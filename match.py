@@ -128,11 +128,12 @@ import os                   # config-time env read; harmlessly re-imported below
 stockfish_elo = 3000        # --sf-elo N; <= 0 = full strength.
                             # MUST match stockfish_engine.py's SF_ELO -- see
                             # the reason for 3000 there.
-# FI-88: in CLOCK mode, an engine that manages its own clock (only Stockfish)
-# is handed `go wtime/btime/winc/binc` and budgets each move itself. Set True
+# FI-88: in CLOCK mode, an engine that manages its own clock (Stockfish, and
+# Pygin since cengine.get_best_move_clock, 28.12.2026) is handed `go wtime/btime/winc/binc` and budgets each move itself. Set True
 # (--sf-our-clock) for the pre-2026-07-24 behaviour, where Pygin's own
-# time_manager computed the ms for BOTH sides and SF's manager never ran.
-# Our engines are unaffected either way -- they have no internal clock.
+# time_manager computed the ms for BOTH sides and no engine's own rule ran.
+# Snapshots up to Old Engine/70 have no clock rule and get that budget anyway.
+# So it also switches cengine's CLOCK_V2 off: never use it to compare clock rules.
 sf_our_clock = False
 
 NUM_GAMES = 5000            # number of starting POSITIONS to play (default when
