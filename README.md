@@ -447,8 +447,22 @@ so v71 played itself with the net off, 5+0.05, 200 games per arm on
 
 The gap between the two is well inside the error bars. The search constants were
 tuned with the net on, so this is what the net is worth to v71, not how strong
-the hand-crafted eval could be. No Chess960 strength has been measured against
-an outside engine.
+the hand-crafted eval could be.
+
+**How strong is it in Chess960? ~3620 ±20 on the CCRL 40/2 FRC scale**, from 800
+games of v71 on 28.12.2026 at 50+0.5 against two opponents rated on that list
+(read on 28.12.2026), 9 games at a time on an 18-core Mac:
+
+| Opponent | Games | Score | Result | Places us at |
+|---|---|---|---|---|
+| rated 3408 | 400 | 78.88% (260W/111D/29L) | **+228.86 ±33.5** | 3637 |
+| rated 3611 | 400 | 50.12% (103W/195D/102L) | **+0.87 ±24.8** | 3612 |
+
+This list has its own scale, so do not compare 3620 with the ~3500 on the Blitz
+list: the opponent rated 3611 here is rated 3425 there. The ±20 is the match
+error only. It is a placement under our conditions, not a rating from the list,
+and how close 50+0.5 on this machine comes to the list's time control is not
+measured.
 
 ---
 
