@@ -8,32 +8,32 @@ frozen in **docs/DESIGN_nnue.md -> "Phase 1 spec (FROZEN)"**: KA8T features
 plus T16 threat encoding (16 int8 aggregate scalars from one attack-union
 pass), `.nnue` format v1, `.pygdata` training data format v1.
 
-## Current state (21.12.2026, v70)
+## Current state (28.12.2026, v71)
 
 | | |
 |---|---|
-| Net | `nnue_v15_4f85b4f247cd.nnue`, shipped since v65 (14.10.2026) |
+| Net | `nnue_v17_2a9b32f7872b.nnue`, shipped since v71 (28.12.2026) |
 | Armed | `USE_NNUE = True` since v58 (04.08.2026) |
-| Shape | `(6144 -> 256)x2 + T16 -> 16 -> 32 -> 1`, int16/int8, QA=127, QB=64 (`train.py --hidden` takes H up to 512) |
+| Shape | `(6144 -> 384)x2 + T16 -> 16 -> 32 -> 1`, int16/int8, QA=127, QB=64 (H was 256 up to v70; `train.py --hidden` takes up to 512) |
 | Where it scores | negamax static eval and, since v69 (`QS_NNUE`), the qsearch stand-pat |
 | Lazy evaluation | `LAZY_NNUE = True` since v59; at the qsearch stand-pat too since v70 (`QS_LAZY_NNUE`) |
-| Tempo | `NNUE_TEMPO = 15` since v66 |
+| Tempo | `NNUE_TEMPO = 50` with this net (15 from v66 to v70) |
 | SIMD | NEON+dotprod or AVX2; a scalar build plays the hand-written eval (`NNUE_REQUIRE_SIMD`) |
-| Speed cost | the net takes ~28% of the search's NPS (v68, 5.98M nps single-thread on the Mac) |
+| Speed cost | the net takes ~28% of the search's NPS (v68, 5.98M nps single-thread on the Mac); not swept for the 384-wide net |
 
 Turning `USE_NNUE` off plays the hand-written eval only, which is the A/B
 control. The bench signature changes with every ship and every eval change,
 so check an NNUE-side change by running `bench` before and after it (it must
-not move), never against a number copied from a doc. For reference, v70
-benches 683,814.
+not move), never against a number copied from a doc. For reference, v71
+benches 362,336.
 
 ## Pawn-pair inputs (N8, built 21.12.2026, confirmed 23.12.2026)
 
 Feature set 2 adds one input for each pair of pawns on the same or adjacent
 files: 1,536 rows after the 6,144 piece rows (spec in docs/DESIGN_nnue.md).
-The shipped net has no pair rows and searches exactly as before: bench
-683,814, and the v70 path measured -0.24% NPS (nps13 d13, p=0.61, inside the
-instrument's run-to-run floor).
+The shipped nets have no pair rows. Adding the feature left the search
+node-identical (bench 683,814 on v70), and the v70 path measured -0.24% NPS
+(nps13 d13, p=0.61, inside the instrument's run-to-run floor).
 
 A pairs net costs speed. Saved with zero pair rows, so the search is
 node-identical, v15 runs 10.6% to 11.1% slower on the Mac (nps13 d13). The
@@ -46,8 +46,8 @@ The first trained pairs net was accepted against v70 on the clock, so with its
 speed cost included: 7,729 games at 10+0.1, stopped early, LLR +2.947. At
 50+0.5 it was confirmed in one arm with the search changes `TT_CUT_BONUS` and
 `KILLER_CLEAR`: **+4.45 ±3.9** over v70 in a fixed 10,000 games. The net's own
-share of that was not measured. v70's net stays the default until the next
-release.
+share of that was not measured. v71 ships the 384-wide net without pair rows;
+pairs on top of it are not tried yet.
 
 Training: `train.py --pawn-pairs --pairs-only --init <checkpoint>` trains
 only the pair rows on top of a frozen net. One cached epoch over 4M
@@ -64,6 +64,7 @@ positions takes 20.7 s on the Mac (mps), against 9.9 s for the plain net.
 | v65 | `nnue_v15` | **+61.91 ±4.3** | fixed 9,976 games, x86 50+0.5 |
 | v66 | `NNUE_TEMPO` +15 | **+25.62 ±4.2** | fixed 10,000 games, x86 50+0.5 |
 | v69 | `QS_NNUE`: the net is the qsearch stand-pat too | **+78.05 ±7.7** | fixed 3,200 games, x86 50+0.5 |
+| v71 | `nnue_v17`, 384 wide, with `NNUE_TEMPO` 50, `TT_CUT_BONUS`, `KILLER_CLEAR` and `LMP_DEEP` | **+117.90 ±4.2** | fixed 10,000 games, x86 50+0.5; the net alone was not measured |
 
 A run that stopped at an SPRT bound gives a verdict, not a size: it stops on
 a favourable swing, so its Elo reads high. Only the fixed-budget rows are

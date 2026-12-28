@@ -9,7 +9,13 @@ transposition table, pruning, quiescence and the full static eval
 positions). Born as phase-3 step 6 of the C-core plan; the shipped engine
 since Old Engine/31.
 
-ITS DEFAULTS ARE v70 (2026-12-21, frozen as Old Engine/70): v69 plus
+ITS DEFAULTS ARE v71 (2026-12-28, frozen as Old Engine/71): v70 plus the
+v17 net (384 wide, NNUE_TEMPO 50), TT_CUT_BONUS, KILLER_CLEAR, LMP_FORMULA
+(one late move pruning limit for depth 1 to 10), CLOCK_V2 (the engine's own
+clock rule) and 14 constants from one SPSA tune, measured as one bundle:
++171.07 +/- 4.2 over v70 on a fixed 10,000 games at 50+0.5. Bench signature
+362,336 (v70: 683,814).
+v70 (2026-12-21) was: v69 plus
 THREAT_HIST (main history split by threatened from/to squares),
 TT_EVAL_EARLY (a TT miss stores its static eval at once), QS_LAZY_NNUE
 (FI-106's lazy bound at the qsearch stand-pat) and CHECK_EXT_BUDGET 0 (no
@@ -888,7 +894,8 @@ class Engine:
     # 19.4% of nodes cold and 22.3% retained. 0 = off = node-exact. Screened
     # at 10+0.1 against HEAD as K=25 and K=50, two slots, because the audit's
     # reason for preferring 25 did not survive its own config correction.
-    SEE_SCALED_K = 75      # v64 bundle member. K=50 was confirmed alone into
+    SEE_SCALED_K = 74      # v71 tune; 75 in v64 to v70.
+                           # v64 bundle member. K=50 was confirmed alone into
                            # v63; 75 alone read +2.74 (NULL) and only pays
                            # inside the bundle.                      # 0 = off = the pre-FI-38 tree, node-exact
 
@@ -1254,26 +1261,36 @@ class Engine:
     # 56/230/412/258/44, ratio 1.06, LLR -0.063 dead flat) -- LMR
     # aggressiveness is measurably FLAT near the default at this
     # resolution; reverted to 200, sweep advances to the next lever.
+    #
+    # THE v71 TUNE (27.12.2026). One SPSA run at 10+0.1 moved 14 constants
+    # together: RFP_MARGIN, FUT_MARGIN, DELTA_MARGIN, PROBCUT_MARGIN,
+    # SEE_SCALED_K, QS_LAZY_MARGIN, LAZY_NNUE_MARGIN, LMR_DIV, NULL_DIV,
+    # SOFT_STOP_STABLE_FRAC, SOFT_STOP_UNSTABLE_FRAC and the three CLOCK_
+    # values. +51.8 +/- 5.7 over 4,050 games at 50+0.5 against the same engine
+    # untuned (stopped by owner call at 4,050 of 6,000, not at a bound).
+    # Measured as a set: no single value has a number of its own. "v71 tune"
+    # below means this run; the older verdicts beside it are from other trees.
     NULL_BASE = 2
-    NULL_DIV = 6
-    # RFP_MARGIN (23.12.2026, 65 and 95 are PENDING --nodes screens vs v70;
-    # engine survey 4.10 item 2): how far, in cp per ply of depth, the static
+    NULL_DIV = 4           # v71 tune; 6 in v70
+    # RFP_MARGIN (23.12.2026; engine survey 4.10 item 2; the 65 and 95 screens
+    # vs v70 were not finished and the v71 tune replaced them): how far, in cp per ply of depth, the static
     # eval must beat beta before reverse futility pruning cuts. Never swept
     # with the net; surveyed engines use about 50 to 90. Half of it is
     # also the futility term of a node that is not improving (csearch.c
     # fut_imp). 80 = v70 node-exact.
-    RFP_MARGIN = 80
-    # RFP_DEPTH (23.12.2026, 8 is PENDING --nodes screen vs v70; engine survey
+    RFP_MARGIN = 62        # v71 tune; 80 in v70
+    # RFP_DEPTH (23.12.2026, 8 is PENDING, its screen vs v70 was cut early; engine survey
     # 4.10 item 2): the deepest node that reverse futility pruning may cut on
     # its static eval, margin 80 cp per ply. Never measured with the net. Most
     # surveyed engines go to 7 or deeper. 6 = v70 node-exact.
     RFP_DEPTH = 6
     # FUT_MARGIN and DELTA_MARGIN: the depth-1 futility margin and the qsearch
     # delta margin, in cp. They were literals in the setter calls until
-    # 28.12.2026. 150 and 200 = v70 node-exact.
-    FUT_MARGIN = 150
-    DELTA_MARGIN = 200
-    LMR_DIV = 170          # v64 bundle: 170 CONFIRMED 2026-09-13 as part of the
+    # 28.12.2026. Both from the v71 tune; 150 and 200 in v70.
+    FUT_MARGIN = 154
+    DELTA_MARGIN = 226
+    LMR_DIV = 163          # v71 tune; 170 in v64 to v70.
+                           # v64 bundle: 170 CONFIRMED 2026-09-13 as part of the
                            # four-setting bundle (+6.19 +/- 4.1 at 50+0.5 over
                            # 11,896 games). 230 (less reduction) was REJECTED at
                            # -7.94 in the same batch, so the sign is a measured
@@ -1713,7 +1730,7 @@ class Engine:
     CORR_HIST = False
     CORR_CAP = 64          # max cp the correction may move prune_eval
 
-    PROBCUT_MARGIN = 200
+    PROBCUT_MARGIN = 193   # v71 tune; 200 in v70
     PROBCUT_DEPTH = 5
     PROBCUT_RED = 4
 
@@ -1839,19 +1856,19 @@ class Engine:
     # at 1.75M nodes vs v69 after its one extension: +5.56 +/- 3.7 over
     # 12,211 games, LLR +2.947. CONFIRMED 23.12.2026 together with KILLER_CLEAR
     # and the pawn-pair net: +4.45 +/- 3.9 vs v70, fixed 10,000 games at
-    # 50+0.5. Goes on by default in the next release. A TT cutoff that fails
+    # 50+0.5. On by default in v71. A TT cutoff that fails
     # high on a quiet TT move gives that move the usual depth^2 main-history
     # bonus (HIST_BONUS, when on, scales this credit with the cutoff bonus).
     # False = v69 node-exact.
-    TT_CUT_BONUS = False
+    TT_CUT_BONUS = True          # v71 default
     # KILLER_CLEAR (18.12.2026, PROMOTED 22.12.2026 by the cap rule: +3.93
     # +/- 4.0 over 10,000 games at 1.75M nodes vs v70, LLR +1.56, no accept;
     # CONFIRMED 23.12.2026 in the same bundle as TT_CUT_BONUS, on by default
-    # in the next release; survey small items): every negamax node clears the
+    # in v71; survey small items): every negamax node clears the
     # killers of ply+2 on entry, so grandchildren start from this subtree's cutoffs, not a sibling's.
     # Overlaps KILLER_INHERIT (off), which would then always copy the
     # grandparent's killers. False = v69 node-exact.
-    KILLER_CLEAR = False
+    KILLER_CLEAR = True          # v71 default
     # MALUS_SHRINK (18.12.2026, REJECTED 22.12.2026 vs v70: ACCEPT H0 after
     # 3,636 games at 1.75M nodes, -13.10 +/- 6.6, LLR -2.97; survey
     # small items): at a quiet cutoff the quiets tried before the cutter get
@@ -1924,14 +1941,15 @@ class Engine:
     # LMP_DEEP (23.12.2026, screen ACCEPT H1 24.12.2026 vs v70: 6,436 games at
     # 1.75M nodes, stopped early, LLR +2.953; CONFIRMED 24.12.2026: +5.49
     # +/- 3.8 over a fixed 10,000 games at 50+0.5, on top of TT_CUT_BONUS,
-    # KILLER_CLEAR and the pawn-pair net and against them; goes on in v71;
+    # KILLER_CLEAR and the pawn-pair net and against them; on in v71;
     # engine survey 4.10 item 3): late move pruning at depth 4 to 8 too, after 3 + depth^2 quiets,
     # or half of that (at least 14) when the node is not improving.
     # LMP_FORMULA, when on, replaces these limits. False = v70 node-exact.
-    LMP_DEEP = False
-    # LMP_FORMULA (25.12.2026, PENDING --nodes screen, not run; v70 audit
-    # I-04): one late move pruning limit for depth 1 to 10, 3 + depth^2 quiets,
-    # halved when the node is not improving (Stockfish's and Obsidian's rule,
+    LMP_DEEP = True              # v71 default; not read while LMP_FORMULA is on
+    # LMP_FORMULA (25.12.2026, CONFIRMED 27.12.2026: +10.57 +/- 3.7 over a
+    # fixed 10,000 games at 50+0.5, on top of the other v71 toggles and a
+    # 256-wide net and against them; on by default in v71; v70 audit I-04): one late move pruning limit for depth 1 to 10, 3 + depth^2
+    # quiets, halved when the node is not improving (Stockfish's and Obsidian's rule,
     # no floor). It REPLACES the depth 1 to 3 table (6, 10, 14) and LMP_DEEP's
     # limits: with both on LMP_DEEP is never read. Against LMP_DEEP it is
     # tighter at depth 1 to 3 (4, 7, 12 improving; 2, 3, 6 not), has no floor
@@ -1940,21 +1958,11 @@ class Engine:
     # measured -31.6% nodes at depth 14, but 257 WAC positions solved against
     # 261, so the risk is tactical. Stash gained +2.99 and +4.10 from such a
     # formula. Bench 683,814 -> 419,554; on top of the v71 toggles 726,943 ->
-    # 581,262. Screen:
-    #   python3 match.py NNUE/shims/engine_lmpformula.py cengine.py 5000 0 \
-    #       --nodes 1750000 --workers 0 --seed 70 --sprt --sprt-min-pairs 1500
-    # That command is the simple check against this file as it stands. With
-    # LMP_DEEP = False here it measures the formula against the depth 1 to 3
-    # table alone, and LMP_DEEP is already confirmed over that table and has
-    # the formula's limits at depth 5 to 8. The screen that decides for the
-    # next release needs a base with TT_CUT_BONUS, KILLER_CLEAR and LMP_DEEP on.
-    # The arm inherits these defaults, so once the three are True here the
-    # command is that screen; until then both sides must be arm files that
-    # set them.
-    # False = node-exact with the code before it.
-    LMP_FORMULA = False
-    # HIST_BONUS (25.12.2026, PENDING --nodes screen, not run; v70 audit
-    # I-08): the bonus of a quiet cutoff is min(170 * depth, 1500) instead of
+    # 581,262.
+    # False = LMP_DEEP's limits, then the depth 1 to 3 table.
+    LMP_FORMULA = True           # v71 default
+    # HIST_BONUS (25.12.2026, PENDING: the --nodes screen was cut at 1,966
+    # games, +11.7 +/- 8.8, no result; v70 audit I-08): the bonus of a quiet cutoff is min(170 * depth, 1500) instead of
     # depth^2, for main, continuation and pawn history. With depth^2 the decay
     # term of the update is zero for most updates (19.0% non-zero in the
     # audit's count), so the tables barely forget. Five engines read give 113
@@ -1968,11 +1976,8 @@ class Engine:
     # of the v71 toggles 726,943 -> 552,642. Screen:
     #   python3 match.py NNUE/shims/engine_histbonus.py cengine.py 5000 0 \
     #       --nodes 1750000 --workers 0 --seed 70 --sprt --sprt-min-pairs 1500
-    # That command is the simple check against this file as it stands. With
-    # TT_CUT_BONUS = False here the scaled TT credit is never used. The
-    # screen that decides for the next release needs a base with
-    # TT_CUT_BONUS, KILLER_CLEAR and LMP_DEEP on (see LMP_FORMULA above for
-    # how the command becomes that screen).
+    # Since v71 the defaults have TT_CUT_BONUS, KILLER_CLEAR and LMP_FORMULA
+    # on, so that command is the screen that decides.
     # False = node-exact with the code before it.
     HIST_BONUS = False
     # HIST_BONUS_CHIST_DIV (25.12.2026): the LMR_CHIST divisor while
@@ -2063,7 +2068,7 @@ class Engine:
     # False, with the other v70 changes back at their v69 values = v69
     # node-exact (bench 862,766).
     QS_LAZY_NNUE = True          # v70 default
-    QS_LAZY_MARGIN = 200
+    QS_LAZY_MARGIN = 257         # v71 tune; 200 in v70
 
     # CAPT_HIST (10.12.2026; NULL on box run 1: -1.53 +/- 4.3 over 10,000
     # games at 1.75M nodes vs v67; engine survey item 4.4,
@@ -2189,7 +2194,7 @@ class Engine:
     # not exist -- no silent HCE fallback).
     USE_NNUE = True
     NNUE_FILE = os.path.join("NNUE", "nets",
-                             "nnue_v15_4f85b4f247cd.nnue")   # v65
+                             "nnue_v17_2a9b32f7872b.nnue")   # v71, 384 wide
     # FI-104. The net's value is a RACE between its better judgement and the
     # nodes that judgement costs: v3 measured +5.70 +/- 4.6 while conceding
     # 30.6% of its nodes to a SIMD build. On a CPU with neither NEON nor AVX2
@@ -2231,9 +2236,10 @@ class Engine:
     # +25.62 +/-4.2 over a fixed 10,000 games @50+0.5 vs v65. v15's export
     # carries a +29 cp stm offset from rounding l2.weight, and removing it
     # cost ~55 Elo (v15b +5.80 vs v15a +60.46 @10+0.1). 0 = v65 node-exact.
-    # 15 moves bench 672,025 -> 593,598.
-    NNUE_TEMPO = 15
-    LAZY_NNUE_MARGIN = 200
+    # 15 moves bench 672,025 -> 593,598. The value belongs to the net: 50 goes
+    # with the v17 net, and the two were only ever measured together.
+    NNUE_TEMPO = 50        # v71, v17 net; 15 with the v15 net (v66 to v70)
+    LAZY_NNUE_MARGIN = 322     # v71 tune; 200 in v70
     # NNUE_FINNY (18.12.2026, NULL 20.12.2026: +1.11 +/- 4.3 over 10,000
     # games at 10+0.1 vs v69 on EPYC 7R32, LLR -0.08; engine survey N4):
     # accumulator refresh cache. A king move that changes a perspective's
@@ -2258,7 +2264,8 @@ class Engine:
                                              # OFF restores the v61 window
                                              # (flat delta, 2x growth, no
                                              # midpoint pull) for A/B only.
-    SOFT_STOP_STABLE_FRAC = 0.45   # v64 bundle member; 0.45 alone was +2.54 NULL,
+    SOFT_STOP_STABLE_FRAC = 0.441  # v71 tune; 0.45 in v64 to v70.
+                                   # v64 bundle member; 0.45 alone was +2.54 NULL,
                                    # 0.35 was REJECTED at -7.03.
     # How long a PV may get. The EXACT prefix -- the line the search actually
     # proved, from the C triangular table -- is always emitted in full, past
@@ -2271,7 +2278,7 @@ class Engine:
     # so this is a ceiling and not a target.
     PV_MAX_LEN = 128
 
-    SOFT_STOP_UNSTABLE_FRAC = 0.80
+    SOFT_STOP_UNSTABLE_FRAC = 0.799  # v71 tune; 0.80 in v70
     # CLOCK_V2: how much of the clock one move may use. The engine owns the
     # rule (clock_budget_ms), and matches and cuci.py both ask it, so a clock
     # change can be tested one side at a time.
@@ -2279,7 +2286,9 @@ class Engine:
     #     budget      = clock / moves_to_go + CLOCK_INC_FRACTION * increment
     # then the clamps below. The old rule (lib/time_manager.py) guesses
     # moves_to_go from the material, spends 0.80 of the increment and left a
-    # median of 18.5 s unused at 50+0.5. Two cases always take the old
+    # median of 18.5 s unused at 50+0.5. CONFIRMED 27.12.2026: +16.90 +/- 3.7
+    # over a fixed 10,000 games at 50+0.5 with 35 / 18 / 1.0, the untuned
+    # values; the three below are from the v71 tune. Two cases take the old
     # rule, because CLOCK_V2 was never measured there: `go movestogo`, and a
     # clock without increment, where it would leave under 1 s after 100 moves
     # of a 3+0 game (the old rule about 23 s; simulated, 28.12.2026).
@@ -2287,10 +2296,10 @@ class Engine:
     # GUI that sends a bare FEN each move stays at the first-move share, which
     # is the careful side.
     # False = the old rule. Node-exact at fixed nodes or depth either way.
-    CLOCK_V2 = False
-    CLOCK_HORIZON = 35
-    CLOCK_FLOOR = 18
-    CLOCK_INC_FRACTION = 1.0
+    CLOCK_V2 = True                # v71 default
+    CLOCK_HORIZON = 27.735         # v71 tune
+    CLOCK_FLOOR = 13.149           # v71 tune
+    CLOCK_INC_FRACTION = 1.145     # v71 tune
     CLOCK_MAX_FRACTION = 0.40      # never more than this share of the clock...
     CLOCK_INC_CAP_FRACTION = 0.90  # ...unless that is under 0.9 of an increment
     CLOCK_PANIC_S = 1.5            # below this clock, in seconds:

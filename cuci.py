@@ -1351,7 +1351,7 @@ def main():
                     engine._lib.set_fut_margin(int(value))
                 elif name == "deltamargin":
                     engine._lib.set_delta_margin(int(value))
-                elif name == "lmpscale":
+                elif name == "lmpscale":   # no effect while LMP_FORMULA is on
                     s = int(value)
                     engine._lib.set_lmp(round(6 * s / 100), round(10 * s / 100),
                                         round(14 * s / 100))

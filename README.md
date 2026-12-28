@@ -10,10 +10,10 @@ another engine at runtime.<br/>
 [`python-chess`](https://pypi.org/project/chess/) is used *only* for board
 representation, move generation and legality.
 
-![Strength](https://img.shields.io/badge/placement-~3352_CCRL_Blitz-58a6ff)
-![Speed](https://img.shields.io/badge/speed-6.0M_nps-58a6ff)
-![Versions](https://img.shields.io/badge/versions-70-8b949e)
-![C--era_gains](https://img.shields.io/badge/C--era_gains-%2B695_Elo-f0883e)
+![Strength](https://img.shields.io/badge/placement-~3500_CCRL_Blitz-58a6ff)
+![Speed](https://img.shields.io/badge/speed_(v68)-6.0M_nps-58a6ff)
+![Versions](https://img.shields.io/badge/versions-71-8b949e)
+![C--era_gains](https://img.shields.io/badge/C--era_gains-%2B866_Elo-f0883e)
 ![Source](https://img.shields.io/badge/source-MIT-green)
 &nbsp;·&nbsp; Built with **[Claude Code](https://claude.com/claude-code)**
 
@@ -22,31 +22,59 @@ representation, move generation and legality.
 ### At a glance
 
 <table>
-<tr><td><b>~3352</b></td><td>CCRL Blitz placement of v70, &plusmn;11</td><td><b>5.98M nps</b></td><td>v68; the net costs ~28% of it</td></tr>
-<tr><td><b>~+695 Elo</b></td><td>A/B-confirmed, v31&rarr;v70</td><td><b>~19 ply</b></td><td>from startpos in 5 s</td></tr>
-<tr><td><b>+90.45 Elo</b></td><td>v67&rarr;v68, the largest C-era step</td><td><b>1.16&times;</b></td><td>v68 single-thread vs v31</td></tr>
-<tr><td><b>+93.87 Elo</b></td><td>v58&rarr;v64, measured directly</td><td><b>1 dependency</b></td><td><code>python-chess</code> only</td></tr>
+<tr><td><b>~3500</b></td><td>CCRL Blitz placement of v71, &plusmn;9</td><td><b>5.98M nps</b></td><td>v68; the net costs ~28% of it</td></tr>
+<tr><td><b>~+866 Elo</b></td><td>A/B-confirmed, v31&rarr;v71</td><td><b>22 ply</b></td><td>from startpos in 5 s (v71)</td></tr>
+<tr><td><b>+171.07 Elo</b></td><td>v70&rarr;v71, the largest C-era step</td><td><b>1.16&times;</b></td><td>v68 single-thread vs v31</td></tr>
+<tr><td><b>+561 Elo</b></td><td>since the net, v57&rarr;v71</td><td><b>1 dependency</b></td><td><code>python-chess</code> only</td></tr>
 </table>
 
 <table>
 <tr>
-<td><img src="docs/elo_progression.svg?v=70" width="100%" alt="Cumulative A/B Elo across the C era, v31=0 climbing to +305 at v57, the last version before the NNUE net, and +695 at v70"/></td>
-<td><img src="docs/speed_progression.svg?v=68" width="100%" alt="Single-thread speed as a multiple of v31, peaking at 1.48x and ending at 1.16x"/></td>
+<td><img src="docs/elo_progression.svg?v=71" width="100%" alt="Cumulative A/B Elo since the neural net came in, v57=0 climbing to +561 at v71"/></td>
 </tr>
 </table>
 
-<table>
-<tr>
-<td><img src="docs/mate_progression.svg?v=68" width="100%" alt="Mate-finding on mates2000.epd across the C era, rising from 23.8% at v31 to a 50-52% plateau, dipping to 37.9% at v58 and back to 49.4% at v68"/></td>
-</tr>
-</table>
+The chart starts at v57, the last version without the net. The versions from
+v58 on add up to **+561 Elo** on top of it. A zero step means that no gain was
+booked for that version.
 
-All three charts are self-play. The v30→v31 C rewrite (~34× faster) is off the left
-edge, so v31 is the honest zero. Mate-finding is the one curve that does **not**
-track Elo: it plateaus at ~51% by v39, then falls as the search gets more
-selective and the net arms (v62 finds 39.9% of `mates2000.epd` at 0.25s, v51
-found 52.1%), while every one of those releases measured POSITIVE in games.
-Where a tactical suite and an A/B disagree, the A/B decides.
+<details>
+<summary><b>Before the net: v31 to v57, +305 Elo</b></summary>
+
+<img src="docs/elo_c_era.svg?v=71" width="100%" alt="Cumulative A/B Elo from v31=0 to +305 at v57, before the neural net"/>
+
+Each step is the A/B result against the version before it. v31 is the first
+version with the whole per-node search in C (~34× faster than v30), so it is the
+zero of this table.
+
+| Version | Step | Total | Version | Step | Total | Version | Step | Total |
+|---|---:|---:|---|---:|---:|---|---:|---:|
+| v31 | 0 (baseline) | 0 | v40 | +4.31 | +149 | v49 | +0.97 | +196 |
+| v32 | +7.30 | +7 | v41 | -2.88 | +146 | v50 | +1.60 | +198 |
+| v33 | +23.52 | +31 | v42 | +3.27 | +149 | v51 | +11.12 | +209 |
+| v34 | +6.81 | +38 | v43 | +5.18 | +155 | v52 | +6.63 | +216 |
+| v35 | +72.00 | +110 | v44 | +13.31 | +168 | v53 | +37.52 | +253 |
+| v36 | +24.67 | +134 | v45 | +13.52 | +181 | v54 | +31.20 | +284 |
+| v37 | +0.17 | +134 | v46 | +5.94 | +187 | v55 | +9.66 | +294 |
+| v38 | +1.36 | +136 | v47 | +3.16 | +191 | v56 | +11.44 | +305 |
+| v39 | +8.86 | +145 | v48 | +4.73 | +195 | v57 | +0.00 | +305 |
+
+</details>
+
+<details>
+<summary><b>Speed and mate-finding, v31 to v68</b></summary>
+
+<img src="docs/speed_progression.svg?v=68" width="100%" alt="Single-thread speed as a multiple of v31, peaking at 1.48x and ending at 1.16x"/>
+
+<img src="docs/mate_progression.svg?v=68" width="100%" alt="Mate-finding on mates2000.epd across the C era, rising from 23.8% at v31 to a 50-52% plateau, dipping to 37.9% at v58 and back to 49.4% at v68"/>
+
+v69 to v71 are not swept yet. Mate-finding does **not** track Elo: it plateaus
+at ~51% by v39, then falls as the search gets more selective and the net comes
+in (v62 finds 39.9% of `mates2000.epd` at 0.25s, v51 found 52.1%), although the
+versions in between did not get weaker in games. Where a tactical suite and an
+A/B disagree, the A/B decides.
+
+</details>
 
 ### Two engines, one eval
 
@@ -62,62 +90,80 @@ in `NNUE/nets/`.
 
 ### Measured strength
 
-**~3352 ±11 on the CCRL Blitz scale**, from 1,440 games at 2'+1" on
-23.12.2026 with **v70** against three opponents rated on that list (list of
-12.12.2026), 480 games each, on a 96-thread server with 48 games at a time:
+**~3500 ±9 on the CCRL Blitz scale**, from 1,920 games at 2'+1" on 27.12.2026
+and 28.12.2026 with **v71** against four opponents rated on that list (read on
+27.12.2026), 480 games each, on a 96-thread server with 48 games at a time:
 
 | Opponent | Games | Score | Result | Places us at |
 |---|---|---|---|---|
-| rated 3255 | 480 | 65.83% (209W/214D/57L) | **+113.94 ±20.5** | 3369 |
-| rated 3319 | 480 | 54.58% (152W/220D/108L) | **+31.94 ±19.5** | 3351 |
-| rated 3425 | 480 | 37.81% (71W/221D/188L) | **-86.43 ±19.1** | 3339 |
+| rated 3319 | 480 | 74.06% (265W/181D/34L) | **+182.27 ±21.3** | 3501 |
+| rated 3425 | 480 | 58.65% (172W/219D/89L) | **+60.69 ±17.0** | 3486 |
+| rated 3530 | 480 | 47.19% (101W/251D/128L) | **-19.56 ±19.4** | 3510 |
+| rated 3576 | 480 | 40.10% (72W/241D/167L) | **-69.68 ±17.8** | 3506 |
 
-None of the matches stopped early. The opponents are 170 points apart and the
-three placements fall within 30 Elo of each other; pooled by inverse variance
-they give 3352.
-The ±11 is the match error only; the opponents' own ratings carry ±7 to ±16
-on the list. This is a **placement on that list's scale under our
+None of the matches stopped early. The opponents are 257 points apart and the
+four placements fall within 24 Elo of each other; pooled by inverse variance
+they give 3500.
+The ±9 is the match error only; the opponents' own ratings carry an error of
+their own on the list. This is a **placement on that list's scale under our
 conditions, not a rating from it** (our openings, our machine, opponents
-built from source); reproduce with `scripts/rating_ladder.py`. The top
-opponent ran a build without AVX2 on this machine, which may make it a
-little weaker than the build the list rated; that cost is not measured.
+built from source); reproduce with `scripts/rating_ladder.py`. The build recipe
+of the 3425 opponent has no AVX2, which may make it a little weaker than the
+build the list rated; that cost is not measured.
 
-v68 placed at ~3258 ±11 on 17.12.2026 against the same three opponents, on a
-server with a different CPU. v64 placed at ~3164 ±15 in September, on a Mac
-with 7 games at a time. These numbers come from different machines, so the
-gaps between them are not clean measurements.
+v70 placed at ~3352 ±11 on 23.12.2026 on the same type of server, against
+opponents rated 3255, 3319 and 3425. v68 placed at ~3258 ±11 on 17.12.2026 and
+v64 at ~3164 ±15 in September, both on other machines, so the gaps between
+these numbers are not clean measurements.
 
 The old ~2868 Elo was retracted 2026-09-05: the run's Elo cap never reached the
 engine subprocess (T-14), and everything before 2026-08-13 came from a harness
 that mis-scored repetitions in Stockfish's favour (fixed in `45dd989`). The bug was
 near-symmetric between two Pygins, so it never inflated the A/B ledger.
 
-**Odds ladder -- every rung was played against a CAPPED Stockfish** (`odds.py`
+**Pawn odds against full-strength Stockfish 19.** v71 gives nothing and
+Stockfish starts without one pawn: 200 games per pawn at 50+0.5 from the normal
+start position, 100 with each colour, 28.12.2026. None of the matches stopped
+early.
+
+| Missing pawn | v71's score | W/D/L |
+|---|---|---|
+| f2 | 43.25% (-47 ±31) | 29/115/56 |
+| g2 | 40.75% | 9/145/46 |
+| e2 | 36.75% | 1/145/54 |
+| c2 | 35.00% | 1/138/61 |
+| b2 | 32.25% | 1/127/72 |
+| d2 | 31.50% | 0/126/74 |
+| a2 | 28.00% | 1/110/89 |
+| h2 | 26.00% (-182 ±31) | 0/104/96 |
+
+Stockfish still wins all eight matches. Knight and bishop odds at full strength are not measured.
+
+The older odds results were all played against a CAPPED Stockfish (`odds.py`
 never applied `STOCKFISH_ELO`; UCI_Elo 2900 before 2026-08-07, 3000 after, fixed
-under B-15), and the f2 series spans two opponents. The full-strength ladder is
-still **unmeasured**.
+under B-15) and cannot be compared with the table above:
 
 | Rung | Result | Vintage |
 |---|---|---|
-| Pawn odds f2 | 81.00% / 1,000 games (704W/212D/84L, +251.89 ±35.2) | v59, 2026-08-13 |
-| **Pawn odds h2** (active) | 56.75% / 200 games (75W/77D/48L, +47.19 ±38.0) | v62, 2026-09-02 |
-| Knight, rook, queen odds | 100%, saturated | v53/v54 |
+| Pawn odds f2, capped | 81.00% / 1,000 games (704W/212D/84L, +251.89 ±35.2) | v59, 2026-08-13 |
+| Pawn odds h2, capped | 56.75% / 200 games (75W/77D/48L, +47.19 ±38.0) | v62, 2026-09-02 |
+| Knight, rook, queen odds, capped | 100%, saturated | v53/v54 |
 | vs the Python engine v30 | 195W / 5D / 0L over 200 games | v59, 2026-08-12 |
 
-h2 answers the same question as f2 with 41% fewer games. Why it costs Stockfish
-so much less than the other seven pawns is **not explained** (the open-file
-hypothesis was rejected).
+The h pawn costs Stockfish the least in both tables. Why is **not explained**
+(the open-file hypothesis was rejected).
 
 ---
 
 ## Version progression
 
-Each of the 70 versions is A/B-tested against the one before it. Regenerate the list and charts with `bench/bench_progress.py` and
+Each of the 71 versions is A/B-tested against the one before it. Regenerate the list and charts with `bench/bench_progress.py` and
 `scripts/make_readme_charts.py`.
 
 <details>
 <summary><b>Every version in full</b> -- complete milestone + Elo list</summary>
 
+- **v71** -- **a wider network, a new clock rule and a full tune.** The net's first layer grows from 256 to 384 units per side. It runs at about three quarters of v70's nodes per second and still searches almost a ply deeper in games, because the search is more selective too: a late move limit for depth 1 to 10 replaces the old table that ended at depth 3. A cutoff by the hash move now counts for the move history, and every node clears the killer moves two plies further down. The engine also owns its clock rule. The old rule left a median of 18.5 s unused in a 50+0.5 game. At the end, 14 constants of the search and the clock were tuned together over 22,703 game pairs. *(Everything together: **+171.07 ±4.2** vs v70 over a **fixed** 10,000 games at 50+0.5, 5,181 wins, 4,199 draws, 620 losses. No early stop, so the ledger advances: +695 -> **~+866**. Parts at 50+0.5: the net with the first search changes +117.90 ±4.2, the clock rule +16.90 ±3.7, the late move limit +10.57 ±3.7, 10,000 games each; the tune +51.8 ±5.7 over 4,050 games. The parts were measured on different bases, so they do not add up to the total. Bench 683,814 -> 362,336. The WDL model was refit on the new net's games.)*
 - **v70** -- **threat-aware history, and no check extensions.** Four changes are on by default now. The main history table is split by threats: a quiet move gets its own score for each case of its from square and its to square being attacked or not, so moving a piece out of danger and moving it into danger no longer share one number. A node that misses the hash table stores its static eval there as soon as it computes it, so a node that pruning cuts early does not pay for the net again on its next visit. Quiescence search skips the net when the cheap material-and-tables eval is already far outside the window. Check extensions are off. *(Threat history alone: +22.48 ±3.9 vs v69; the other three together: +24.60 ±4.0; all four: **+43.38 ±4.0** vs v69 over a **fixed** 10,000 games at 50+0.5. No early stop, so the ledger advances: +652 -> **~+695**. Bench 862,766 -> 683,814. The WDL model was refit on 27.6M scored positions from Pygin's games and barely moved.)*
 - **v69** -- **the net scores the leaves too.** Quiescence search used to stand pat on the hand-written eval, while the net only gave the static eval that the pruning above it reads. The leaves were scored by a different function than the nodes that pruned on them. Now the stand-pat comes from the net as well, and the eval cache holds one scale at every depth. The score scale did not move: over 399 game positions at depth 9, the new score regresses on the old one with a slope of 1.015, so the WDL model stays as it is. *(Screen: +67.48 ±8.4 at 10+0.1, stopped early. Confirm: **+78.05 ±7.7** vs v68 over a **fixed** 3,200 games at 50+0.5. No early stop, so the ledger advances: +574 -> **~+652**. Bench 718,610 -> 862,766.)*
 - **v68** -- **singular extensions and a sharper search.** Four search changes are on by default now. Singular extensions search the hash move one ply deeper when no other move comes close to it at a lowered bound. If the search without the hash move still beats beta, the node is cut (multicut). If the hash move is not singular but its stored score is at or above beta, it is searched one ply shallower. Continuation history orders quiet moves by how they did after the opponent's last move and our own move before it, and late-move reductions now read that history. The improving flag (is the side to move's static eval better than two plies ago?) changes the pruning margins and reductions again. It had been comparing the net's evals with hand-written ones, and that is fixed. *(Measured together: **+90.45 ±4.2** vs v67 over a **fixed** 10,000 games at 50+0.5. Singular extensions alone: +39.32 ±4.0; the two history changes together: +6.95 ±4.1; the improving flag was confirmed only inside the bundle. No early stop, so the ledger advances: +483 -> **~+574**. Bench 593,598 -> 718,610.)*
@@ -223,9 +269,10 @@ Each of the 70 versions is A/B-tested against the one before it. Regenerate the 
 | **v63→v64** | 1.08× | a new net on top of a four-setting bundle: **+78.82 ±8.3** for the net, stopped early, so not in the ledger |
 | **v64→v65** | 1.08× → 1.16× | the v15 net: **+61.91 ±4.3** |
 | **v65→v66** | 1.23× | tempo term for the net (+25.62 ±4.2) and the node-identical NPS audit (+26.32 ±4.1, +11.29% on x86) |
-| **v67→v68** | 1.16× | singular extensions, continuation history, improving flag: **+90.45 ±4.2**, the largest C-era step |
+| **v67→v68** | 1.16× | singular extensions, continuation history, improving flag: **+90.45 ±4.2** |
 | **v68→v69** | not swept yet | the net scores the qsearch leaves too: **+78.05 ±7.7** |
 | **v69→v70** | not swept yet | threat-aware history, early TT eval store, lazy net in qsearch, no check extensions: **+43.38 ±4.0** |
+| **v70→v71** | not swept yet | a 384-wide net, a new clock rule, one late move limit for depth 1 to 10, 14 tuned constants: **+171.07 ±4.2**, the largest C-era step |
 
 From v58 on, the NPS column is single-thread speed as a multiple of v31, from one
 sweep of every version on one Mac (the speed chart above). A single version's
@@ -251,13 +298,13 @@ removal are nodes-to-depth gains at flat speed.
   child prefetch, and **cuckoo** upcoming-repetition detection (Stockfish's scheme).
 - **Selectivity:** null move (no double null, eval-scaled R), reverse futility,
   futility, **LMR** including root moves and reading continuation history,
-  LMP, SEE capture gating, an improving flag on the margins, and a cannot-win
+  LMP to depth 10, SEE capture gating, an improving flag on the margins, and a cannot-win
   clamp.
 - **Extensions and ordering:** singular extensions with multicut (since v68),
   single-reply and passed-pawn extensions (check extensions off since v70); TT
   move, MVV-LVA, killers, counter-moves, continuation history, and main history
   split by threatened squares, with quiet malus.
-- **NNUE (armed):** `(6144 → 256)×2 → 16 → 32 → 1`, incremental perspective
+- **NNUE (armed):** `(6144 → 384)×2 → 16 → 32 → 1`, incremental perspective
   accumulators, int8/int16 quantized (QA 127, QB 64, output cp/400), a **lazy**
   forward pass, NEON+dotprod / AVX2 kernels. Scalar builds stay on the HCE (`NNUE_REQUIRE_SIMD`),
   where the ~3× slower tail makes the engine *worse*. Trained on positions
@@ -271,6 +318,9 @@ removal are nodes-to-depth gains at flat speed.
 - **Internals:** magic-bitboard movegen matching python-chess's move order
   **byte-for-byte** (perft-verified over 1.49 billion nodes on the standard positions); **Lazy SMP** over
   pthreads on a lock-free shared TT (`Threads`).
+- **Clock:** the engine sets its own time per move from the clock and the
+  increment (since v71). Without an increment, or with `movestogo`, it keeps the
+  older rule.
 - **Play:** local **Syzygy** 3-4-5 (WDL + DTZ) with online Lichess probing for
   6-7 men; Polyglot book (`Perfect2023.bin`); pondering; **MultiPV**; certified
   instant premoves; `wdl` info lines; **Chess960** (`UCI_Chess960`, see
@@ -327,8 +377,8 @@ python3 match.py engine.py stockfish_engine.py 100 0 --sf-elo 2000   # 0 = full 
 ```
 
 **Material / time odds** are set in `odds.py`'s `CONFIG` block (default pawn
-odds, `h2`) against **full-strength SF-18**, true of the code only since
-2026-09-05. Each worker runs two engines, so `--workers 0` here means cores/2,
+odds, `h2`) against the Stockfish on your `PATH` at **full strength**, true of
+the code only since 05.09.2026. Each worker runs two engines, so `--workers 0` here means cores/2,
 not cores-1, to keep the clock unstarved:
 
 ```bash
@@ -358,9 +408,9 @@ python3 odds.py --positions 500 --workers 0
 | `Contempt` | spin | 50 | -100–100 | Draw score bias (cp) when ahead/behind |
 | `SyzygyPath` | string |  | -- | Folder of local Syzygy `.rtbw`/`.rtbz` tables; the man-count is **detected from what is on disk** |
 | `Ponder` | check | false | -- | Think on the opponent's clock; a ponderhit honours the soft-stop |
-| `SoftStop` | spin | 55 | 1–100 | Base soft-stop fraction (% of the move budget) |
-| `SoftStopStable` | spin | 40 | 1–100 | Fraction once the best move is stable |
-| `SoftStopUnstable` | spin | 90 | 1–100 | Fraction while the best move is changing |
+| `SoftStop` | spin | 55 | 0–100 | Base soft-stop fraction (% of the move budget) |
+| `SoftStopStable` | spin | 44 | 0–100 | Fraction once the best move is stable |
+| `SoftStopUnstable` | spin | 80 | 0–100 | Fraction while the best move is changing |
 | `SoftStopStableIters` | spin | 3 | 1–20 | Iterations the best move must hold to count as stable |
 
 **On `Skill Level` and the missing `UCI_Elo`.** The scheme is Stockfish's

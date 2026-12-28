@@ -292,20 +292,20 @@ check("timed search returns in budget", mv2 is not None and dt < 2.0,
 # Skipped (not failed) if csearch.c is absent (pre-phase-3 checkouts).
 CE_LADDER_FEN = "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 3 3"
 CE_LADDER = {
-    1: (87, 89),
-    2: (175, 89),
-    3: (1758, 68),
-    4: (3001, 95),
-    5: (8660, 61),
-    6: (12098, 79),
-    7: (28774, 66),
-    8: (42850, 76),
-    9: (83705, 65),
-    10: (152813, 69),
-    11: (235697, 73),
-    12: (603947, 72),
-    13: (754421, 82),
-    14: (2257244, 60),
+    1: (86, 100),
+    2: (171, 100),
+    3: (1035, 70),
+    4: (1513, 77),
+    5: (2616, 68),
+    6: (5716, 85),
+    7: (8209, 53),
+    8: (21570, 100),
+    9: (56269, 125),
+    10: (87396, 77),
+    11: (114781, 99),
+    12: (188496, 91),
+    13: (398336, 97),
+    14: (673113, 91),
 }
 if os.path.exists("csearch.c"):
     try:
@@ -651,7 +651,7 @@ if os.path.exists("csearch.c"):
         # with no such change in the diff is the regression this exists for.
         # Old Engine/62 (the b05 core) reads 3,294,864 here; v61's core and
         # HEAD both read the pinned value.
-        TT_RETAINED_NODES = 2_825_682
+        TT_RETAINED_NODES = 1_368_020
         # Measured with FI-38 OFF: this pin guards the TT store/replacement
         # path, and since K=50 became the default (2026-09-11) the shipped tree
         # reads 2,840,988 here. Isolating keeps the number the snapshot docs
@@ -661,7 +661,9 @@ if os.path.exists("csearch.c"):
         # v68 defaults (SINGULAR_EXT, CONT_HIST, LMR_CHIST, IMPROVING), and
         # 1,908,847 -> 1,817,876 for v69's QS_NNUE default, and 1,817,876 ->
         # 2,825,682 for the v70 defaults (THREAT_HIST, TT_EVAL_EARLY, whose
-        # eval-only stores are a TT store path, QS_LAZY_NNUE, no check ext).
+        # eval-only stores are a TT store path, QS_LAZY_NNUE, no check ext),
+        # and 2,825,682 -> 1,368,020 for the v71 defaults (v17 net, LMP_FORMULA,
+        # TT_CUT_BONUS, KILLER_CLEAR, the tuned margins).
         ce._lib.set_see_scaled(0)
         ce._lib.set_tt_bits(19)            # 12 MiB: real replacement pressure
         ce._lib.cs_tt_reset()
@@ -685,8 +687,8 @@ if os.path.exists("csearch.c"):
         # K=0 is proven node-exact by every pin above: the ladder, bench and
         # retained-TT all run with it off. This proves the switch ENGAGES --
         # a build whose set_see_scaled is a silent no-op would pass all of
-        # them and screen a null. K=25 kiwipete d12 reads 325,488 here (history
-        # from the checks above carries in; 356,670 on v69, 294,216 on v68, 353,215 on v67, 294,962 before
+        # them and screen a null. K=25 kiwipete d12 reads 159,218 here (history
+        # from the checks above carries in; 325,488 on v70, 356,670 on v69, 294,216 on v68, 353,215 on v67, 294,962 before
         # v66's tempo); in a
         # fresh process it reads 249,734 against 371,398 off (v15 net, 2026-10-14).
         _KIWI = "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1"
@@ -697,9 +699,9 @@ if os.path.exists("csearch.c"):
         ce._lib.set_see_scaled(int(getattr(ce, "SEE_SCALED_K", 0)))
         ce._lib.cs_tt_reset()
         check("FI-38 SEE_SCALED_K engages (K=25 kiwipete d12)",
-              _see_n == 325_488,
-              f"{_see_n:,} nodes" + ("" if _see_n == 325_488 else
-                  " != 325,488 -- the setter did not engage, or the hunk changed"))
+              _see_n == 159_218,
+              f"{_see_n:,} nodes" + ("" if _see_n == 159_218 else
+                  " != 159,218 -- the setter did not engage, or the hunk changed"))
 
         # --- 5b-seeq. FI-38 quiets half: see_quiet oracle + engagement -- #
         # see() returns 0 for every non-capture by design, which is why the
@@ -734,7 +736,7 @@ if os.path.exists("csearch.c"):
         check("FI-38 see_quiet: hand-computed quiet-move SEE (5 cases)",
               not _bad, "all match" if not _bad else
               "; ".join(f"{u} got {g} want {w}" for f, u, w, g in _bad))
-        # Engagement: K2=24 kiwipete d12 reads 501,400 here (392,135 on
+        # Engagement: K2=24 kiwipete d12 reads 167,324 here (501,400 on v70, 392,135 on
         # v69, 378,471 on v68, 389,971 on v67, 358,492 before v66's tempo); fresh process 331,861
         # against 371,398 off (v15 net, 2026-10-14).
         ce._lib.set_see_scaled(0)          # isolate: measured with captures off
@@ -746,13 +748,13 @@ if os.path.exists("csearch.c"):
         ce._lib.set_see_scaled(int(getattr(ce, "SEE_SCALED_K", 0)))
         ce._lib.cs_tt_reset()
         check("FI-38 SEE_QUIET_K2 engages (K2=24 kiwipete d12)",
-              _seeq_n == 501_400,
-              f"{_seeq_n:,} nodes" + ("" if _seeq_n == 501_400 else
-                  " != 501,400 -- the setter did not engage, or the hunk changed"))
+              _seeq_n == 167_324,
+              f"{_seeq_n:,} nodes" + ("" if _seeq_n == 167_324 else
+                  " != 167,324 -- the setter did not engage, or the hunk changed"))
 
         # --- 5b-e04. E-04 material-scaled net output: engagement pin ---- #
         # Off is proven node-exact by every pin above. On, kiwipete d12 reads
-        # 273,949 here (346,518 on v69, 560,422 on v68, 487,334 on v67, 464,599 before v66's tempo); fresh process 460,322
+        # 193,453 here (273,949 on v70, 346,518 on v69, 560,422 on v68, 487,334 on v67, 464,599 before v66's tempo); fresh process 460,322
         # against 371,398 off (v15 net, 2026-10-14). The v14-era 439,343 matched the audit's scratch build of
         # the same formula, with startpos, bench and the retained probe.
         ce._lib.set_see_scaled(0)          # isolate: measured with FI-38 off
@@ -763,15 +765,15 @@ if os.path.exists("csearch.c"):
         ce._lib.set_nn_matscale(1 if getattr(ce, "NNUE_MATSCALE", False) else 0)
         ce._lib.set_see_scaled(int(getattr(ce, "SEE_SCALED_K", 0)))
         ce._lib.cs_tt_reset()
-        check("E-04 NNUE_MATSCALE engages (kiwipete d12)", _ms_n == 273_949,
-              f"{_ms_n:,} nodes" + ("" if _ms_n == 273_949 else
-                  " != 273,949 -- the setter did not engage, or the scale changed"))
+        check("E-04 NNUE_MATSCALE engages (kiwipete d12)", _ms_n == 193_453,
+              f"{_ms_n:,} nodes" + ("" if _ms_n == 193_453 else
+                  " != 193,453 -- the setter did not engage, or the scale changed"))
 
         # --- 5b-e05. E-05 NNUE tempo: engagement pin ---------------------- #
-        # +15 is the shipped default since v66, so every pin above runs with it
-        # on and a set to 15 here would prove nothing. This proves the switch
-        # still turns OFF: tempo 0 kiwipete d12 reads 403,727 in this suite
-        # (298,084 on v69, 372,994 on v68, 520,980 on v67);
+        # The term is on by default since v66 (15, and 50 with the v17 net), so
+        # every pin above runs with it and setting it here would prove nothing. This proves the switch
+        # still turns OFF: tempo 0 kiwipete d12 reads 268,339 in this suite
+        # (403,727 on v70, 298,084 on v69, 372,994 on v68, 520,980 on v67);
         # in a fresh process 371,398 off against 347,790 on (v15 net, 2026-11-05).
         ce._lib.set_see_scaled(0)          # isolate: measured with FI-38 off
         ce._lib.set_nn_tempo(0)
@@ -781,9 +783,9 @@ if os.path.exists("csearch.c"):
         ce._lib.set_nn_tempo(int(getattr(ce, "NNUE_TEMPO", 0)))
         ce._lib.set_see_scaled(int(getattr(ce, "SEE_SCALED_K", 0)))
         ce._lib.cs_tt_reset()
-        check("E-05 NNUE_TEMPO turns off (tempo 0 kiwipete d12)", _tp_n == 403_727,
-              f"{_tp_n:,} nodes" + ("" if _tp_n == 403_727 else
-                  " != 403,727 -- the setter did not engage, or the term changed"))
+        check("E-05 NNUE_TEMPO turns off (tempo 0 kiwipete d12)", _tp_n == 268_339,
+              f"{_tp_n:,} nodes" + ("" if _tp_n == 268_339 else
+                  " != 268,339 -- the setter did not engage, or the term changed"))
 
         # --- 5c. NPS: 2s timed search, print throughput ------------------ #
         # Catches the two disasters a fixed-depth ladder can't: a slow/
@@ -1639,7 +1641,7 @@ for _attr in ("RFP_BLEND", "FH_BLEND", "NMP_CUT", "HINDSIGHT",
               "CONT_HIST_46", "THREAT_HIST", "TT_CUT_BONUS",
               "KILLER_CLEAR", "MALUS_SHRINK", "TT_EVAL_EARLY", "FUT_BEST",
               "RESEARCH_ADJ", "ALPHA_RAISE", "MULTICUT_SCORE", "PROBCUT_STORE",
-              "LMP_CHECK", "FUT_LMR", "LMP_DEEP", "LMP_FORMULA",
+              "LMP_CHECK", "FUT_LMR", "LMP_FORMULA",
               "HIST_BONUS",
               "EVAL_SWING_HIST", "QS_LAZY_BOUND", "THREAT_HIST_QS"):
     _tg_on = _toggle_nodes(_attr)
@@ -1698,12 +1700,6 @@ check("CHECK_EXT_BUDGET = 5 (v69's check extension): the tree moves (3 positions
       f"budget 5 {_ce5:,} vs default (0) {_tg_off:,} nodes"
       if None not in (_ce5, _tg_off) else "run failed")
 
-# TT_WAYS is an int (1 = v69 direct-mapped, 2 = pairs): 2 must move the tree.
-_tw2 = _toggle_nodes("TT_WAYS", "2")
-check("TT_WAYS = 2 (2-way buckets): the tree moves (3 positions, d10)",
-      None not in (_tw2, _tg_off) and _tw2 != _tg_off,
-      f"2-way {_tw2:,} vs direct-mapped {_tg_off:,} nodes"
-      if None not in (_tw2, _tg_off) else "run failed")
 # Under pressure (a 1.5 MiB table) the 2-way search must run and stay
 # within 25% of direct-mapped over 16 UHO positions at depth 11 (measured
 # 3,428,618 vs 3,263,598). Single positions swing 2x either way with the
@@ -1750,6 +1746,21 @@ def _toggle_nodes2(attrs):
             return int(ln.split()[1])
     return None
 
+# TT_WAYS is an int (1 = v69 direct-mapped, 2 = pairs): 2 must move the tree.
+# At depth 12, because v71's trees at depth 10 are too small for a collision.
+_tw1, _tw2 = (_toggle_nodes2([f"TT_WAYS = {_w}"]) for _w in (1, 2))
+check("TT_WAYS = 2 (2-way buckets): the tree moves (2 positions, d12)",
+      None not in (_tw1, _tw2) and _tw1 != _tw2,
+      f"2-way {_tw2:,} vs direct-mapped {_tw1:,} nodes"
+      if None not in (_tw1, _tw2) else "run failed")
+# LMP_DEEP is only read while LMP_FORMULA (v71 default) is off.
+_ld1, _ld0 = (_toggle_nodes2(["LMP_FORMULA = False", f"LMP_DEEP = {_v}"])
+              for _v in (True, False))
+check("LMP_DEEP with LMP_FORMULA off: the tree moves (2 positions, d12)",
+      None not in (_ld1, _ld0) and _ld1 != _ld0,
+      f"on {_ld1:,} vs off {_ld0:,} nodes"
+      if None not in (_ld1, _ld0) else "run failed")
+
 _se1 = _toggle_nodes2(["SINGULAR_EXT"])
 _se2 = _toggle_nodes2(["SINGULAR_EXT", "SE_DOUBLE"])
 check("SE_DOUBLE on top of SINGULAR_EXT: the tree moves (2 positions, d12)",
@@ -1794,12 +1805,22 @@ check("HIST_BONUS_CHIST_DIV = 6144 with HIST_BONUS off: the tree does not move (
 # Since v68 the defaults add CONT_HIST, LMR_CHIST and IMPROVING, so "alone"
 # switches those three off again: the v67 base plus SINGULAR_EXT. v69 adds
 # QS_NNUE, which goes off too; v70 adds THREAT_HIST, TT_EVAL_EARLY,
-# QS_LAZY_NNUE and CHECK_EXT_BUDGET 0, which go back to v69's values.
+# QS_LAZY_NNUE and CHECK_EXT_BUDGET 0, which go back to v69's values. v71 adds
+# the v17 net, three search toggles and the tuned constants: all back too.
+# (SEE_SCALED_K 75, LMR_DIV 170 and the v15 net are the values of the pin.)
 _se1v67 = _toggle_nodes2(["SINGULAR_EXT", "CONT_HIST = False",
                           "LMR_CHIST = False", "IMPROVING = False",
                           "QS_NNUE = False", "THREAT_HIST = False",
                           "TT_EVAL_EARLY = False", "QS_LAZY_NNUE = False",
-                          "CHECK_EXT_BUDGET = 5"])
+                          "CHECK_EXT_BUDGET = 5",
+                          "NNUE_FILE = 'NNUE/nets/nnue_v15_4f85b4f247cd.nnue'",
+                          "NNUE_TEMPO = 15", "TT_CUT_BONUS = False",
+                          "KILLER_CLEAR = False", "LMP_FORMULA = False",
+                          "LMP_DEEP = False", "RFP_MARGIN = 80",
+                          "FUT_MARGIN = 150", "DELTA_MARGIN = 200",
+                          "PROBCUT_MARGIN = 200", "SEE_SCALED_K = 75",
+                          "LAZY_NNUE_MARGIN = 200", "LMR_DIV = 170",
+                          "NULL_DIV = 6"])
 check("SINGULAR_EXT alone: the committed tree (pin 873,213, 2 positions d12)",
       _se1v67 == 873213,
       f"{_se1v67:,} nodes" if _se1v67 is not None else "run failed")

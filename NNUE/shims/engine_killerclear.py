@@ -1,6 +1,9 @@
 """NNUE/shims/engine_killerclear.py -- killers of the grandchildren cleared on entry.
 
-v70 exactly (cengine defaults), with KILLER_CLEAR = True. One variable.
+SINCE v71 THIS SHIM EQUALS cengine.py: KILLER_CLEAR is the shipped default.
+Kept so the old commands still resolve; it measures nothing new now.
+
+v70 exactly (cengine defaults of that time), with KILLER_CLEAR = True. One variable.
 
 WHAT IT DOES. Every negamax node clears the killers of ply+2 (its grandchildren, same side
 to move) on entry. Killers are indexed by ply, so without this a node

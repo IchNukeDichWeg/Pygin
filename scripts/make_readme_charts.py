@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """make_readme_charts.py -- regenerate the README's progression SVGs.
 
-    python3 make_readme_charts.py    # writes docs/elo_progression.svg
-                                     #    and docs/speed_progression.svg
+    python3 make_readme_charts.py    # writes six SVGs to docs/
 
-Two hand-rolled SVG line charts (no matplotlib): cumulative A/B Elo and the
-single-thread NPS multiplier, both across the C era (v31+). Colours are the
+Hand-rolled SVG charts (no matplotlib). The main one, elo_progression.svg, is
+the cumulative A/B Elo since the net came in (v57, the last version without it,
+is 0). elo_c_era.svg has the same line for v31 to v57. Speed and mate-finding
+run across the whole C era (v31+). Colours are the
 GitHub palette on a transparent background, with mid-grey axes/labels that
 read on both the light and dark site themes.
 
@@ -29,6 +30,7 @@ DATA = {
     59: (13.84, 6.25), 60: (0.00, 6.19), 61: (15.89, 6.23), 62: (0.00, 6.23),
     63: (0.00, 6.23), 64: (5.94, 5.57), 65: (61.91, 5.97), 66: (51.94, 6.34),
     67: (9.17, 6.35), 68: (90.45, 5.98), 69: (78.05, None), 70: (43.38, None),
+    71: (171.07, None),
 }
 # NPS None = not swept yet: the version joins the Elo chart and is left off the
 # speed chart until the next whole-column sweep (v69: the Mac was at load ~24
@@ -150,6 +152,8 @@ ODDS_PAWN = [(54, 87.66), (59, 81.00)]
 ODDS_LADDER = [("Queen", 100.0, "v-"), ("Rook", 100.0, "v54"),
                ("Knight", 100.0, "v54"), ("Pawn", 81.00, "v59")]
 
+LAST_HCE = 57        # the net is armed from v58 on
+
 W, H = 760, 300
 ML, MR, MT, MB = 58, 22, 44, 34          # margins
 AXIS = "#8b949e"                          # readable on light AND dark GitHub
@@ -159,7 +163,7 @@ SVG_OPEN = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" '
             f'font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">')
 
 
-def _chart(title, unit, xs, ys, colour, fmt, y0=None, ymax=None, mark=None):
+def _chart(title, unit, xs, ys, colour, fmt, y0=None, ymax=None, dots=False):
     y0 = min(ys) if y0 is None else y0
     ymax = max(ys) if ymax is None else ymax
     pad = (ymax - y0) * 0.08 or 1
@@ -187,7 +191,10 @@ def _chart(title, unit, xs, ys, colour, fmt, y0=None, ymax=None, mark=None):
     # x labels
     # A 5-step tick two versions from the end collides with the final label
     # -- v60 printed on top of v61 in the shipped charts. Drop it.
-    for xv in [xs[0]] + [v for v in range(35, xs[-1], 5) if xs[-1] - v > 2] + [xs[-1]]:
+    # Up to 20 versions fit with a label each.
+    ticks = xs if len(xs) <= 20 else (
+        [xs[0]] + [v for v in range(35, xs[-1], 5) if xs[-1] - v > 2] + [xs[-1]])
+    for xv in ticks:
         s.append(f'<text x="{px(xv):.1f}" y="{H-12}" fill="{AXIS}" font-size="11" '
                  f'text-anchor="middle">v{xv}</text>')
 
@@ -197,21 +204,9 @@ def _chart(title, unit, xs, ys, colour, fmt, y0=None, ymax=None, mark=None):
     s.append(f'<polyline points="{" ".join(f"{x:.1f},{y:.1f}" for x,y in pts)}" '
              f'fill="none" stroke="{colour}" stroke-width="2.5" '
              f'stroke-linejoin="round"/>')
-    # mark = (version, caption): a dashed line where that version starts and
-    # the running total of the version before it (owner ask 17.12.2026: show
-    # where the net came in and what the hand-written era had banked).
-    if mark:
-        mv, cap = mark
-        mx = px(mv)
-        s.append(f'<line x1="{mx:.1f}" y1="{MT:.1f}" x2="{mx:.1f}" y2="{py(lo):.1f}" '
-                 f'stroke="{AXIS}" stroke-dasharray="4 4"/>')
-        s.append(f'<text x="{mx+6:.1f}" y="{MT+12:.1f}" fill="{AXIS}" font-size="12" '
-                 f'font-weight="700">{cap}</text>')
-        bx, by = pts[xs.index(mv - 1)]
-        s.append(f'<circle cx="{bx:.1f}" cy="{by:.1f}" r="3.5" fill="{colour}"/>')
-        s.append(f'<text x="{bx-8:.1f}" y="{by-10:.1f}" fill="{colour}" font-size="12" '
-                 f'font-weight="700" text-anchor="end">{fmt(ys[xs.index(mv - 1)])} '
-                 f'before the net</text>')
+    if dots:
+        for x, y in pts[:-1]:
+            s.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="3" fill="{colour}"/>')
     # end dot + value
     ex, ey = pts[-1]
     s.append(f'<circle cx="{ex:.1f}" cy="{ey:.1f}" r="4" fill="{colour}"/>')
@@ -220,6 +215,10 @@ def _chart(title, unit, xs, ys, colour, fmt, y0=None, ymax=None, mark=None):
     # and the number is clipped by the chart frame -- which is exactly the
     # number a reader came for. Flip it below the dot when it would not fit.
     ly = ey - 9 if ey - 9 > MT + 12 else ey + 19
+    # After a steep last step the line runs through both places: level with
+    # the dot is free.
+    if pts[-2][1] - ey > 30:
+        ly = ey + 4
     s.append(f'<text x="{ex-8:.1f}" y="{ly:.1f}" fill="{colour}" font-size="13" '
              f'font-weight="700" text-anchor="end">{fmt(ys[-1])}</text>')
     s.append('</svg>')
@@ -386,10 +385,18 @@ def main():
     vs_nps = [v for v in vs if DATA[v][1] is not None]
     mult = [DATA[v][1] / base for v in vs_nps]
 
+    # The main chart starts at the last version without the net (owner ask
+    # 28.12.2026: the whole C era made one chart too big to show the net's
+    # gains). ymax comes from the data: a fixed 380 once put v68 off the canvas.
+    k = vs.index(LAST_HCE)
     open("docs/elo_progression.svg", "w").write(_chart(
-        "Cumulative A/B Elo", "vs v31 baseline", vs, cum, "#3fb950",
-        lambda y: f"+{y:.0f}", y0=0, mark=(58, "NNUE from v58")))     # ymax from the data: a fixed 380
-                                          # put v68's +574 above the canvas
+        "Cumulative A/B Elo since the neural net",
+        f"v{LAST_HCE}, the last version without it = 0",
+        vs[k:], [c - cum[k] for c in cum[k:]], "#3fb950",
+        lambda y: f"+{y:.0f}", y0=0, dots=True))
+    open("docs/elo_c_era.svg", "w").write(_chart(
+        "Cumulative A/B Elo before the neural net", "vs v31 baseline",
+        vs[:k + 1], cum[:k + 1], "#3fb950", lambda y: f"+{y:.0f}", y0=0))
     open("docs/speed_progression.svg", "w").write(_chart(
         "Single-thread speed", "x v31", vs_nps, mult, "#58a6ff",
         lambda y: f"{y:.2f}x", y0=0.9, ymax=1.55))
@@ -405,8 +412,9 @@ def main():
     open("docs/odds_ladder.svg", "w").write(_bars(
         "Odds it can spot full-strength SF-18 and still win", "latest each",
         ODDS_LADDER, "#f0883e"))
-    print("wrote 5 SVGs to docs/")
-    print(f"  cumulative Elo v31->newest: +{cum[-1]:.0f}   "
+    print("wrote 6 SVGs to docs/")
+    print(f"  cumulative Elo v31->newest: +{cum[-1]:.0f}, "
+          f"v31->v{LAST_HCE}: +{cum[k]:.1f}, since: +{cum[-1] - cum[k]:.1f}   "
           f"speed: {mult[-1]:.2f}x (peak {max(mult):.2f}x)")
     print(f"  mate-finding v31->newest: {MATETRACK[0][1]:.1f}% -> "
           f"{MATETRACK[-1][1]:.1f}% found, {MATETRACK[-1][2]:.1f}% shortest")

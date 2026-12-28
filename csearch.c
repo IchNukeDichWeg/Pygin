@@ -3065,8 +3065,8 @@ static inline uint32_t pick_next(uint32_t* mv, int* sc, int i, int n)
 /* TT_CUT_BONUS (18.12.2026, screen ACCEPT +5.56 +/- 3.7 at 1.75M nodes vs
  * v69 after one extension; CONFIRMED 23.12.2026 with KILLER_CLEAR and the
  * pawn-pair net, +4.45 +/- 3.9 vs v70 over 10,000 games at 50+0.5; engine survey
- * small items): a TT cutoff that fails high on a quiet TT move credits that
- * move's main history with the usual depth^2 bonus (the cutoff bonus,
+ * small items; ON in v71): a TT cutoff that fails high on a quiet TT move
+ * credits that move's main history with the usual depth^2 bonus (the cutoff bonus,
  * hist_bonus(): HIST_BONUS scales this credit with it), as Stockfish does. The
  * history otherwise only learns from cutoffs found by searching, so a move
  * that keeps cutting through the TT never gains rank as a quiet elsewhere.
@@ -3076,7 +3076,7 @@ void set_tt_cut_bonus(int v) { g_tt_cut_bonus = v ? 1 : 0; }
 
 /* KILLER_CLEAR (18.12.2026, PROMOTED 22.12.2026 by the cap rule:
  * +3.93 +/- 4.0 over 10,000 games at 1.75M nodes vs v70, LLR +1.56, no accept;
- * CONFIRMED 23.12.2026 in the same bundle as TT_CUT_BONUS;
+ * CONFIRMED 23.12.2026 in the same bundle as TT_CUT_BONUS; ON in v71;
  * engine survey small items): every negamax node clears the killers of ply+2, its
  * grandchildren (same side to move), on entry, as Stockfish did for years.
  * Killers are ply-indexed, so without this a node inherits the killers a
@@ -3196,8 +3196,8 @@ void set_eval_swing_hist(int v) { g_eval_swing_hist = v ? 1 : 0; }
 static int g_alpha_raise = 0;
 void set_alpha_raise(int v) { g_alpha_raise = v ? 1 : 0; }
 
-/* HIST_BONUS (25.12.2026, PENDING --nodes screen; v70 audit I-08): the bonus
- * of a quiet cutoff is min(170 * depth, 1500) instead of depth^2, for the
+/* HIST_BONUS (25.12.2026, PENDING: its --nodes screen was cut at 1,966 games,
+ * +11.7 +/- 8.8, no result; v70 audit I-08): the bonus of a quiet cutoff is min(170 * depth, 1500) instead of depth^2, for the
  * main history (all four THREAT_HIST planes), both continuation rows, the
  * CONT_HIST_46 rows and the pawn history, bonus and malus alike.
  * Why: the update is h += bonus - h * |bonus| / 16384, and with depth^2 the
@@ -3263,10 +3263,8 @@ void set_alpha_raise(int v) { g_alpha_raise = v ? 1 : 0; }
  * (TT_CUT_BONUS, KILLER_CLEAR, LMP_DEEP): 726,943 -> 552,642, and
  * 1,836,192 -> 1,723,043 at depth 13. (At 6144: 609,438, 597,144 and
  * 1,617,347.)
- * Base: the screen that decides for the next release runs against
- * TT_CUT_BONUS, KILLER_CLEAR and LMP_DEEP on, with the same three on in the
- * arm. Against cengine.py with TT_CUT_BONUS off the scaled TT credit is never
- * used.
+ * Base: the v71 defaults, which have TT_CUT_BONUS on, so the scaled TT credit
+ * is part of the screen.
  * Off = node-exact with the code before it. */
 #define HISTB_SLOPE   170
 #define HISTB_CAP     1500
@@ -4505,7 +4503,7 @@ void set_fut_lmr(int v) { g_fut_lmr = v ? 1 : 0; }
 
 /* LMP_DEEP (23.12.2026, screen ACCEPT H1 24.12.2026 vs v70: 6,436 games at
  * 1.75M nodes, stopped early, LLR +2.953; CONFIRMED 24.12.2026: +5.49 +/- 3.8
- * over a fixed 10,000 games at 50+0.5, goes on in v71; engine survey 4.10
+ * over a fixed 10,000 games at 50+0.5, ON in v71; engine survey 4.10
  * item 3): late move pruning at depth 4 to 8 too. The table for depth 1 to 3 (6, 10,
  * 14 quiets) stays. Tighter limits there were probed once (21.07.2026) and
  * read +8.8% nodes at fixed depth under the hand-crafted eval. No games were
@@ -4519,9 +4517,10 @@ void set_fut_lmr(int v) { g_fut_lmr = v ? 1 : 0; }
 static int g_lmp_deep = 0;
 void set_lmp_deep(int v) { g_lmp_deep = v ? 1 : 0; }
 
-/* LMP_FORMULA (25.12.2026, PENDING --nodes screen; v70 audit I-04): ONE late
- * move pruning limit for depth 1 to 10, 3 + depth^2 quiets, halved when the
- * node is not improving. This is (3 + d*d) / (2 - improving), the rule of
+/* LMP_FORMULA (25.12.2026, CONFIRMED 27.12.2026: +10.57 +/- 3.7 over a fixed
+ * 10,000 games at 50+0.5 on top of TT_CUT_BONUS, KILLER_CLEAR, LMP_DEEP and a
+ * 256-wide net; ON in v71; v70 audit I-04): ONE late move pruning limit for
+ * depth 1 to 10, 3 + depth^2 quiets, halved when the node is not improving. This is (3 + d*d) / (2 - improving), the rule of
  * Stockfish and Obsidian, with no floor:
  *   depth            1   2   3   4   5   6   7   8   9   10
  *   improving        4   7  12  19  28  39  52  67  84  103
@@ -4544,11 +4543,6 @@ void set_lmp_deep(int v) { g_lmp_deep = v ? 1 : 0; }
  * to 3 table was never played against another one: the probe in LMP_DEEP's
  * note (21.07.2026, in the FI-24 parameter sweep) was a fixed-depth node
  * count under the hand-crafted eval (+8.8% nodes), no games.
- * Base: the screen that decides for the next release runs against
- * TT_CUT_BONUS, KILLER_CLEAR and LMP_DEEP on, with the same three on in the
- * arm. Against cengine.py with LMP_DEEP off it measures the formula against
- * the depth 1 to 3 table alone, and LMP_DEEP already has the formula's
- * limits at depth 5 to 8.
  * Bench (depth 11): 683,814 -> 419,554, the same with LMP_DEEP on. On top of
  * the v71 toggles (TT_CUT_BONUS, KILLER_CLEAR, LMP_DEEP): 726,943 -> 581,262,
  * and 1,836,192 -> 1,460,816 at depth 13.
@@ -4590,16 +4584,17 @@ void set_cycle_pv(int v) { g_cycle_pv = v < 0 ? 0 : v > 2 ? 2 : v; }
  * mutable globals and the exported default table, so the two cannot diverge,
  * and cs_p26_default() lets Python assert against the compiled values rather
  * than re-typing them. */
-#define P26_RFP_MARGIN   80
+#define P26_RFP_MARGIN   62             /* v71 tune, like the four below that
+                                         * differ from v34; see cengine.py */
 #define P26_RFP_DEPTH     6
-#define P26_FUT_MARGIN  150
-#define P26_DELTA_MARGIN 200
+#define P26_FUT_MARGIN  154
+#define P26_DELTA_MARGIN 226
 #define P26_LMP1          6
 #define P26_LMP2         10
 #define P26_LMP3         14
 #define P26_NULL_BASE     2
-#define P26_NULL_DIV      6
-#define P26_LMR_DIV_X100 170            /* g_lmr_div * 100, integer transport */
+#define P26_NULL_DIV      4
+#define P26_LMR_DIV_X100 163            /* g_lmr_div * 100, integer transport */
 
 static int g_rfp_margin   = P26_RFP_MARGIN;   /* per ply, reverse-futility */
 static int g_rfp_depth    = P26_RFP_DEPTH;    /* RFP fires at depth <= this */

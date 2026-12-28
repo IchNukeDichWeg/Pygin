@@ -386,7 +386,8 @@ tail : x  = [CReLU(acc_stm) | CReLU(acc_nstm) | T16]           (528)
        h2 = CReLU(W3 h1 + b3)                                  (32 -> 32)
        out= W4 h2 + b4                                         (32 -> 1)
 ```
-H is configurable (`NNUE/config.py: HIDDEN`); 256 is the locked default.
+H is configurable (`NNUE/config.py: HIDDEN`); 256 is the default there,
+and the v17 net shipped in v71 has 384.
 A net carries its own H in the header, so `train.py --hidden` trains a wider
 one with no format change. The live engine accepts H up to 512 (`NN_H_MAX`,
 set in csearch.c; the Old Engine snapshots stay at 256 and reject a wider

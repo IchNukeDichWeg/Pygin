@@ -1,6 +1,9 @@
 """NNUE/shims/engine_lmpdeep.py -- LMP_DEEP screen arm.
 
-v70 exactly (cengine defaults), with LMP_DEEP = True. One variable.
+SINCE v71 THIS SHIM EQUALS cengine.py: LMP_DEEP is the shipped default (and LMP_FORMULA replaces its limits).
+Kept so the old commands still resolve; it measures nothing new now.
+
+v70 exactly (cengine defaults of that time), with LMP_DEEP = True. One variable.
 
 WHAT. Late move pruning at depth 4 to 8 too: after 3 + depth^2 quiet moves
 the rest are dropped, or after half of that (at least 14) when the node is not

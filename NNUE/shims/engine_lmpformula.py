@@ -1,5 +1,8 @@
 """NNUE/shims/engine_lmpformula.py -- LMP_FORMULA screen arm.
 
+SINCE v71 THIS SHIM EQUALS cengine.py: LMP_FORMULA is the shipped default.
+Kept so the old commands still resolve; it measures nothing new now.
+
 cengine defaults, with LMP_FORMULA = True. One variable.
 
 WHAT. One late move pruning limit for depth 1 to 10: after 3 + depth^2 quiet
@@ -35,23 +38,10 @@ Search decisions only, so the screen is fixed-node:
 
     python3 match.py NNUE/shims/engine_lmpformula.py cengine.py 5000 0 --nodes 1750000 --workers 0 --seed 70 --sprt --sprt-min-pairs 1500
 
-BASE. That command is the simple check against cengine.py as it stands. On
-25.12.2026 cengine.py has TT_CUT_BONUS, KILLER_CLEAR and LMP_DEEP off, so it
-is the "base v70" row above: the formula against the depth 1 to 3 table
-alone. LMP_DEEP already gained +5.49 +/- 3.8 at 50+0.5 over the table alone
-and has the formula's limits at depth 5 to 8, so an ACCEPT of this command
-does not show that the formula should replace LMP_DEEP.
-
-The screen that decides for the next release needs a base with TT_CUT_BONUS,
-KILLER_CLEAR and LMP_DEEP on, and the same three on in the arm. The next
-release also carries the pawn-pair net, so both sides load that net too. This
-arm inherits the cengine.py defaults. Once the three are on by default there,
-the command above is that screen. Until then both sides must be arm files that
-set the three. The repository has no arm file with all three:
-engine_accepts5.py sets TT_CUT_BONUS and KILLER_CLEAR, engine_lmpdeep.py sets
-LMP_DEEP.
-
-A screen ACCEPT is confirmed timed on the fixed 50+0.5 budget.
+RESULT. Screen ACCEPT H1 on the v71 toggles: +14.1 +/- 6.2 over 3,969 games at
+1.75M nodes, stopped early. CONFIRMED 27.12.2026: +10.57 +/- 3.7 over a fixed
+10,000 games at 50+0.5, with a 256-wide net and the three toggles on both
+sides. v71 has it together with the 384-wide net.
 """
 
 import cengine

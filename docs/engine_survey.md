@@ -32,14 +32,15 @@ correction history lost) and [engine_survey_ports.md](engine_survey_ports.md)
 
 ## 1. The short version
 
-Pygin's own placement is about 3352 ±11 on the CCRL Blitz scale, measured for
-v70 on 23.12.2026 in 1,440 games against three anchors at 2'+1" (see the
-README). This is a self-measured, single-thread placement, not a CCRL
-listing. v68 had placed at about 3258 ±11 on 17.12.2026 and v64 at about
-3164 ±15 in September, both on other machines.
+Pygin's own placement is about 3500 ±9 on the CCRL Blitz scale, measured for
+v71 on 27.12.2026 and 28.12.2026 in 1,920 games against four anchors at 2'+1"
+(see the README). This is a self-measured, single-thread placement, not a CCRL
+listing. v70 had placed at about 3352 ±11 on 23.12.2026. v68 at about 3258 ±11
+on 17.12.2026 and v64 at about 3164 ±15 in September were both on other
+machines.
 
 The search is where most of the gap is. Two of these four engines with **no
-net at all** are rated above that. The ratings below are the single-CPU
+net at all** were rated above v70, and one is still above v71. The ratings below are the single-CPU
 entries on the lists of 12.12.2026, the same conditions as our placement.
 An earlier version of this table mixed in multi-CPU entries (Weiss 2.0 at
 3425 on 8 CPUs, and the 4-CPU 40/15 rows for Sirius, Weiss and Stash):
@@ -50,7 +51,7 @@ An earlier version of this table mixed in multi-CPU entries (Weiss 2.0 at
 | Stash 37.0 | hand-crafted | 3419 | 3372 |
 | Weiss 2.0 | hand-crafted | 3319 | 3263 |
 | Simbelmyne 1.10.0 | hand-crafted | 3237 | 3192 |
-| Pygin v70 (self-measured placement) | NNUE, 3.2 MB | ~3352 ±11 | n/a |
+| Pygin v71 (self-measured placement) | NNUE, 4.7 MB | ~3500 ±9 | n/a |
 
 And at the other end, two engines with nets far smaller than the current
 state of the art:
@@ -125,8 +126,8 @@ main. The sections in 4 still describe the ideas as of the first pass.
 | Continuation plies 4 and 6 | CONT_HIST_46 | NULL (null bundle) | +2.75 ±4.0, 9,999 games at 1.75M nodes on the Mac, LLR +0.872 |
 | Lazy bound at the qsearch stand-pat | QS_LAZY_NNUE | SHIPPED v70 | screen +7.47 ±4.5 (stopped early); bundle confirm +24.60 ±4.0 at 50+0.5; v70 +43.38 ±4.0 |
 | 4.13 Threat-indexed main history | THREAT_HIST | SHIPPED v70 | confirm +22.48 ±3.9, 10,000 games at 50+0.5 (screen +24.57 ±7.5 at 1.75M nodes, stopped early) |
-| 4.17 TT-move history bonus on a TT cutoff | TT_CUT_BONUS | CONFIRMED in a bundle, ships next | +5.56 ±3.7, 12,211 games at 1.75M nodes, LLR +2.947; bundle confirm +4.45 ±3.9 at 50+0.5 with KILLER_CLEAR and the pawn-pair net |
-| 4.17 Clear killers on node entry | KILLER_CLEAR | CONFIRMED in a bundle, ships next | +3.93 ±4.0, 10,000 games at 1.75M nodes, LLR +1.56; the same bundle confirm |
+| 4.17 TT-move history bonus on a TT cutoff | TT_CUT_BONUS | SHIPPED v71 | +5.56 ±3.7, 12,211 games at 1.75M nodes, LLR +2.947; bundle confirm +4.45 ±3.9 at 50+0.5 with KILLER_CLEAR and the pawn-pair net |
+| 4.17 Clear killers on node entry | KILLER_CLEAR | SHIPPED v71 | +3.93 ±4.0, 10,000 games at 1.75M nodes, LLR +1.56; the same bundle confirm |
 | 4.17 Quiet malus that shrinks with move index | MALUS_SHRINK | REJECTED | −13.10 ±6.6 (stopped early), H0 at 3,636 games at 1.75M nodes |
 | 4.6 Singular margin and depth | bundle 2 (SINGEXT_MARGIN 1 + SINGEXT_MIN_DEPTH 6) | NULL, both closed | +1.04 ±4.1, 10,000 games at 1.75M nodes, LLR −0.08 |
 | 4.17 Static eval into the TT on first compute | TT_EVAL_EARLY | SHIPPED v70 | screen +14.68 ±6.6 (stopped early); bundle confirm +24.60 ±4.0 at 50+0.5 with QS_LAZY_NNUE and CHECK_EXT_BUDGET 0 |
@@ -206,7 +207,7 @@ than the rated build, the matrix marks the cells that differ.
 | [Frozenight](https://github.com/MinusKelvin/frozenight) | 6.0.0 | 3361 (1) | 3336 (4) | Rust | tag `1b89891` | 768 -> 384, SCReLU, 16 out | ~0.6 | net in qsearch, tiny search |
 | [Svart](https://github.com/1337crisis/svart) | 6.0.0 | 3255 (1) | 3239 (1) | Rust | tag `f7fd183` | 768 -> 512, CReLU | 0.8 | no SE, no corrhist |
 | [Simbelmyne](https://github.com/sroelants/simbelmyne) | 1.10.0 | 3239 (1) | 3192 (1) | Rust | tag `025efdb` | none (hand-crafted) | n/a | every search PR has an Elo number |
-| **Pygin** | v70 placement | ~3352 | n/a | Python + C | `89e4fa6` (read) | 8 kb x 768 + 16 threat scalars -> 256, 16-32-1, 1 out | 3.2 | the matrix shows `89e4fa6`, before v68; section 4 lists what shipped since |
+| **Pygin** | v71 placement | ~3500 | n/a | Python + C | `89e4fa6` (read) | 8 kb x 768 + 16 threat scalars -> 384, 16-32-1, 1 out | 4.7 | the matrix shows `89e4fa6`, before v68; section 4 lists what shipped since |
 
 "kb" is king buckets. "out" is output buckets. Sizes are MB; "~" means
 inferred from the net's struct, not stated. Full commit hashes are in
@@ -1214,13 +1215,13 @@ from the last 200 Hobbes and JustBot commits.
 ## 5. Net ideas
 
 Pygin's net is small: 6144 king-bucketed inputs (8 buckets, horizontal
-mirror) plus 16 aggregate threat scalars, 256 per perspective, a 528 -> 32 ->
-32 -> 1 tail, one output, CReLU, QA 127 / QB 64, 3.2 MB. The net costs about
-28% of NPS. H=512 was rejected at −33.92 ±8.1 (b89654b): worse validation loss
-and −12.4% NPS.
+mirror) plus 16 aggregate threat scalars, 384 per perspective since v71 (256
+before), a 784 -> 32 -> 32 -> 1 tail, one output, CReLU, QA 127 / QB 64, 4.7 MB.
+The 256-wide net cost about 28% of NPS. H=512 was rejected at −33.92 ±8.1
+(b89654b): worse validation loss and −12.4% NPS.
 
 Two facts matter here. First, a small net alone does not hold Pygin back:
-Frozenight (~0.6 MB) is rated 3361, level with Pygin's placement of ~3352, and
+Frozenight (~0.6 MB) is rated 3361, level with v70's placement of ~3352, and
 Svart (0.8 MB) is rated 3255.
 Second, most of the top tier has threat inputs and 1024 widths, and every
 engine there trained on billions of positions. JustBot reached 3749 with no

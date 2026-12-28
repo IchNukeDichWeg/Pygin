@@ -1,5 +1,8 @@
 """NNUE/shims/engine_rfp8.py -- RFP_DEPTH 8 screen arm.
 
+Written for v70. Since v71 the base is different (RFP_MARGIN is 62 there, and the net
+and the tree changed), so every number below is about v70.
+
 v70 exactly (cengine defaults), with RFP_DEPTH = 8. One variable.
 
 WHAT. Reverse futility pruning cuts a non-PV node when its static eval beats

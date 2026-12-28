@@ -1,6 +1,9 @@
 """NNUE/shims/engine_ttcutbonus.py -- history bonus on a TT cutoff.
 
-v70 exactly (cengine defaults), with TT_CUT_BONUS = True. One variable.
+SINCE v71 THIS SHIM EQUALS cengine.py: TT_CUT_BONUS is the shipped default.
+Kept so the old commands still resolve; it measures nothing new now.
+
+v70 exactly (cengine defaults of that time), with TT_CUT_BONUS = True. One variable.
 
 WHAT IT DOES. A TT cutoff that fails high on a quiet TT move gives that
 move the usual depth^2 main-history bonus. The history otherwise learns

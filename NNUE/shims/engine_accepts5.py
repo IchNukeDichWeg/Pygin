@@ -1,6 +1,9 @@
 """NNUE/shims/engine_accepts5.py -- the accepted run-5 changes together.
 
-v70 exactly (cengine defaults), with TT_CUT_BONUS and every run-5 screen that
+SINCE v71 THIS SHIM EQUALS cengine.py: both changes are the shipped default.
+Kept so the old commands still resolve; it measures nothing new now.
+
+v70 exactly (cengine defaults of that time), with TT_CUT_BONUS and every run-5 screen that
 accepts or that the cap rule promotes. The rule is in docs/null_bundle.md:
 several accepts in one batch share one 50+0.5 confirm.
 

@@ -65,23 +65,21 @@ Also built on 23.12.2026, from survey item 4.10: `FUT_LMR` (futility on the
 reduced depth; screen ACCEPT, but the 50+0.5
 confirm read −0.63 ±3.8, closed) and `LMP_DEEP` (late move pruning at
 depth 4 to 8; screen ACCEPT 24.12.2026; CONFIRMED at 50+0.5,
-+5.49 ±3.8 over 10,000 games, goes on in v71). The screen of
++5.49 ±3.8 over 10,000 games, on in v71). The screen of
 `RFP_DEPTH` 8 (reverse futility pruning to depth 8, now 6) is in box run 5.
 
-Built on 25.12.2026 from the v70 audit, screens not run:
+Built on 25.12.2026 from the v70 audit:
 
 - `LMP_FORMULA` (I-04): one late move pruning limit of 3 + depth^2 quiets for
   depth 1 to 10, halved when the node is not improving. It replaces the depth
-  1 to 3 table and the limits of `LMP_DEEP`. Arm:
-  `NNUE/shims/engine_lmpformula.py`.
+  1 to 3 table and the limits of `LMP_DEEP`. CONFIRMED 27.12.2026: +10.57 ±3.7
+  over 10,000 games at 50+0.5. Shipped in v71.
 - `HIST_BONUS` (I-08): the bonus of a quiet cutoff is min(170 * depth, 1500)
   instead of depth^2, for main, continuation and pawn history. The `LMR_CHIST`
   divisor is `HIST_BONUS_CHIST_DIV` (4096) instead of 256, and `TT_CUT_BONUS`
-  credits the new bonus. Arm: `NNUE/shims/engine_histbonus.py`.
-
-Both arms inherit the `cengine.py` defaults. The screens that decide for the
-next release need a base with `TT_CUT_BONUS`, `KILLER_CLEAR` and `LMP_DEEP`
-on. Each shim says how its command becomes that screen.
+  credits the new bonus. Arm: `NNUE/shims/engine_histbonus.py`. The
+  screen was cut at 1,966 games (+11.7 ±8.8, no result). A new one runs against
+  the v71 defaults.
 
 ## 3. Positive NULLs: candidates for `docs/null_bundle.md`
 

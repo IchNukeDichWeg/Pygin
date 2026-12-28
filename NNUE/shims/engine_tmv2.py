@@ -1,5 +1,11 @@
 """NNUE/shims/engine_tmv2.py -- ClockV2: the engine allocates its own clock.
 
+SINCE v71 this rule is in cengine.py and on by default (CLOCK_V2), with tuned
+constants: 27.735 / 13.149 / 1.145 instead of 35 / 18 / 1.0 here. CONFIRMED at
++16.90 +/- 3.7 over a fixed 10,000 games at 50+0.5. Run against today's
+cengine.py, this shim compares the two sets of constants, not the two rules.
+The text below is from before v71.
+
 v70 exactly (cengine defaults), with a new rule for how much of the clock one
 move may use. One variable: the budget. The search and every soft-stop
 fraction inside the budget stay as they are.
