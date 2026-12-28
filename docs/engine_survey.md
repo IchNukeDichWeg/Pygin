@@ -1216,7 +1216,7 @@ from the last 200 Hobbes and JustBot commits.
 
 Pygin's net is small: 6144 king-bucketed inputs (8 buckets, horizontal
 mirror) plus 16 aggregate threat scalars, 384 per perspective since v71 (256
-before), a 784 -> 32 -> 32 -> 1 tail, one output, CReLU, QA 127 / QB 64, 4.7 MB.
+before), a 784 -> 16 -> 32 -> 1 tail, one output, CReLU, QA 127 / QB 64, 4.7 MB.
 The 256-wide net cost about 28% of NPS. H=512 was rejected at −33.92 ±8.1
 (b89654b): worse validation loss and −12.4% NPS.
 

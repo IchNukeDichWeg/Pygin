@@ -139,19 +139,8 @@ early.
 
 Stockfish still wins all eight matches. Knight and bishop odds at full strength are not measured.
 
-The older odds results were all played against a CAPPED Stockfish (`odds.py`
-never applied `STOCKFISH_ELO`; UCI_Elo 2900 before 2026-08-07, 3000 after, fixed
-under B-15) and cannot be compared with the table above:
-
-| Rung | Result | Vintage |
-|---|---|---|
-| Pawn odds f2, capped | 81.00% / 1,000 games (704W/212D/84L, +251.89 ±35.2) | v59, 2026-08-13 |
-| Pawn odds h2, capped | 56.75% / 200 games (75W/77D/48L, +47.19 ±38.0) | v62, 2026-09-02 |
-| Knight, rook, queen odds, capped | 100%, saturated | v53/v54 |
-| vs the Python engine v30 | 195W / 5D / 0L over 200 games | v59, 2026-08-12 |
-
-The h pawn costs Stockfish the least in both tables. Why is **not explained**
-(the open-file hypothesis was rejected).
+The h pawn costs Stockfish the least. Why is **not explained** (the open-file
+hypothesis was rejected).
 
 ---
 
@@ -251,7 +240,8 @@ Each of the 71 versions is A/B-tested against the one before it. Regenerate the 
 
 </details>
 
-### The biggest jumps
+<details>
+<summary><b>The biggest jumps</b></summary>
 
 | Jump | NPS | What |
 |---|---|---|
@@ -275,7 +265,7 @@ Each of the 71 versions is A/B-tested against the one before it. Regenerate the 
 | **v70→v71** | not swept yet | a 384-wide net, a new clock rule, one late move limit for depth 1 to 10, 14 tuned constants: **+171.07 ±4.2**, the largest C-era step |
 
 From v58 on, the NPS column is single-thread speed as a multiple of v31, from one
-sweep of every version on one Mac (the speed chart above). A single version's
+sweep of every version on one Mac (the speed chart in the section above). A single version's
 step in that sweep is only good to about 10%, so a paired measurement is given
 where one exists. The ×-figures this table used to show for v54 to v58 came from
 an older column that mixed machines, so they are replaced.
@@ -283,33 +273,37 @@ an older column that mixed machines, so they are replaced.
 *Not visible as NPS:* v39→v40 (ep-key merge) and the v41→v43 verified-null
 removal are nodes-to-depth gains at flat speed.
 
+</details>
+
 ---
 
 ## Features
 
 - **Search:** PVS alpha-beta, iterative deepening with **aspiration windows**,
-  partial-iteration salvage, **quiescence** with delta pruning, check evasions and an exact
-  lazy stand-pat, Internal Iterative Reduction, and **ProbCut** confirmed by a
-  reduced-depth search.
+  partial-iteration salvage, **quiescence** with delta pruning and check evasions,
+  Internal Iterative Reduction, and **ProbCut** confirmed by a reduced-depth
+  search.
 - **Transposition table** (24-byte lockless entries, `Hash` MB): **dead-entry
   replacement (FI-115, ours)** evicts first any entry whose piece count exceeds
   the root's, since material is irreversible. Kept warm across moves with a
   rule-50 guard; depth-preferred replacement, depth-independent mate scores, a
-  child prefetch, and **cuckoo** upcoming-repetition detection (Stockfish's scheme).
+  child prefetch, and the static eval is stored before the node is searched.
+  **Cuckoo** upcoming-repetition detection (Stockfish's scheme).
 - **Selectivity:** null move (no double null, eval-scaled R), reverse futility,
-  futility, **LMR** including root moves and reading continuation history,
-  LMP to depth 10, SEE capture gating, an improving flag on the margins, and a cannot-win
-  clamp.
-- **Extensions and ordering:** singular extensions with multicut (since v68),
-  single-reply and passed-pawn extensions (check extensions off since v70); TT
-  move, MVV-LVA, killers, counter-moves, continuation history, and main history
-  split by threatened squares, with quiet malus.
-- **NNUE (armed):** `(6144 → 384)×2 → 16 → 32 → 1`, incremental perspective
-  accumulators, int8/int16 quantized (QA 127, QB 64, output cp/400), a **lazy**
-  forward pass, NEON+dotprod / AVX2 kernels. Scalar builds stay on the HCE (`NNUE_REQUIRE_SIMD`),
-  where the ~3× slower tail makes the engine *worse*. Trained on positions
-  labelled by search, with a cosine LR schedule -- the schedule alone was worth
-  +19 Elo.
+  futility, **LMR** including root moves and reading continuation history, one
+  late move limit for depth 1 to 10, SEE capture gating, an improving flag on
+  the margins, and a cannot-win clamp. The margins were tuned together for v71.
+- **Extensions:** singular extensions with multicut and a negative extension.
+  Check extensions are off since v70.
+- **Move ordering:** TT move, MVV-LVA with bad captures last, killers,
+  counter-moves, continuation history, and main history split by threatened
+  squares, with quiet malus. A cutoff by the TT move counts for the history too.
+- **NNUE (armed):** `(6144 → 384)×2 + 16 → 16 → 32 → 1` with 8 king buckets,
+  incremental perspective accumulators, int8/int16 quantized (QA 127, QB 64,
+  output cp/400), NEON+dotprod / AVX2 kernels. A **lazy** bound skips the net
+  where the cheap material-and-tables eval is already far outside the window, in
+  the main search and in quiescence. Scalar builds stay on the hand-crafted eval
+  (`NNUE_REQUIRE_SIMD`), where the ~3× slower tail makes the engine *worse*.
 - **Hand-crafted eval** (the whole eval on non-SIMD hosts; the qsearch
   stand-pat until v68): tapered material and PSTs, pawn structure, king safety, mobility, rook
   files, bishop pair, threats, pins, tempo, endgame mop-up and cannot-win
@@ -327,8 +321,9 @@ removal are nodes-to-depth gains at flat speed.
   [Chess960](#chess960)).
 - **Built, measured, and deliberately OFF:** outpost and king-shelter terms,
   subtree-count root ordering, history-driven quiet pruning, capture history,
-  correction history, pawn history, several qsearch-TT variants, a growing TT. Each measured null or
-  negative and stays in the tree at its default.
+  correction history, pawn history, hindsight reductions, several qsearch-TT
+  variants, a growing TT. None of them showed a confirmed gain, and each stays in
+  the tree, switched off.
 
 ## Setup
 
@@ -394,7 +389,7 @@ python3 odds.py --positions 500 --workers 0
 | Option | Type | Default | Range | Purpose |
 |:-------|:-----|--------:|:------|:--------|
 | `Threads` | spin | 1 | 1–512 | Lazy-SMP search threads. Above your **physical** core count they cost strength |
-| `Hash` | spin | 192 | 2–24576 | TT size (MB), rounded **down** to a power of two (6144 / 12288 / 24576 near the top); resizing wipes it. **Raise it for long games or analysis** -- at 50+0.20 the default is full by move 16 |
+| `Hash` | spin | 192 | 2–24576 | TT size (MB), rounded **down** to a power of two (6144 / 12288 / 24576 near the top); resizing wipes it. **Raise it for long games or analysis** -- at 50+0.5 the default is about 90% full after 16 moves |
 | `MultiPV` | spin | 1 | 1–20 | PV lines reported. >1 is an analysis mode that bypasses the book |
 | `Skill Level` | spin | 40 | 0–40 | Weaker play for human opponents. **40 = full strength**. **Not an Elo scale** -- see below |
 | `OwnBook` | check | false | -- | Play from the bundled Polyglot book |
@@ -440,8 +435,8 @@ with 11,554 legal castles against python-chess, 0 mismatches.
 `match.py --chess960` needs both engines to declare `SUPPORTS_CHESS960`.
 
 **Does the net still pay in 960?** The net was trained on standard chess only,
-so the shipped engine played itself with the net off, 5+0.05, 200 games per arm
-on 2026-11-04:
+so v65 played itself with the net off, 5+0.05, 200 games per arm on
+04.11.2026:
 
 | Openings | Score | Net over HCE |
 |---|---|---|
