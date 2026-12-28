@@ -189,8 +189,8 @@ def main():
           "for you):\n")
     for lv in levels:
         print(f"python3 match.py NNUE/shims/engine_skill{lv:02d}.py "
-              f"NNUE/shims/engine_v61b_deadtag.py {args.positions} 0 "
-              f"--workers $(($(nproc)/2)) --tc 10+0.1 --seed 59 "
+              f"cengine.py {args.positions} 0 "
+              f"--workers $(($(getconf _NPROCESSORS_ONLN)/2)) --tc 10+0.1 --seed 71 "
               f"2>&1 | tee skillcal_skill{lv:02d}.log")
         print()
     print("Then:  python3 scripts/calibrate_skill.py --fit")
