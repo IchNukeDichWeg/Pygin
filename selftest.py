@@ -1642,7 +1642,7 @@ for _attr in ("RFP_BLEND", "FH_BLEND", "NMP_CUT", "HINDSIGHT",
               "KILLER_CLEAR", "MALUS_SHRINK", "TT_EVAL_EARLY", "FUT_BEST",
               "RESEARCH_ADJ", "ALPHA_RAISE", "MULTICUT_SCORE", "PROBCUT_STORE",
               "LMP_CHECK", "FUT_LMR", "LMP_FORMULA",
-              "HIST_BONUS",
+              "HIST_BONUS", "TT_KEEP_MOVE",
               "EVAL_SWING_HIST", "QS_LAZY_BOUND", "THREAT_HIST_QS"):
     _tg_on = _toggle_nodes(_attr)
     check(f"{_attr} flipped from its default: the tree moves (3 positions, d10)",
@@ -1691,6 +1691,13 @@ check("CORR_FULL = 2 (damped): its own tree, not off and not mode 1",
       None not in (_cf2, _cf1, _tg_off) and _cf2 not in (_cf1, _tg_off),
       f"mode 2 {_cf2:,} vs mode 1 {_cf1:,} vs off {_tg_off:,} nodes"
       if None not in (_cf2, _cf1, _tg_off) else "run failed")
+
+_cf3 = _toggle_nodes("CORR_FULL", "3")
+check("CORR_FULL = 3 (corrected first, residual target): its own tree",
+      None not in (_cf3, _cf2, _cf1, _tg_off)
+      and _cf3 not in (_cf2, _cf1, _tg_off),
+      f"mode 3 {_cf3:,} vs mode 2 {_cf2:,} vs off {_tg_off:,} nodes"
+      if None not in (_cf3, _cf2, _tg_off) else "run failed")
 
 # CHECK_EXT_BUDGET must reach the C side. v70's default is 0 (no check
 # extension), so v69's budget of 5 must give another tree.
@@ -1783,6 +1790,13 @@ check("LMR_CHIST on top of CONT_HIST: the tree moves (2 positions, d12)",
       _lc1 is not None and _lc2 is not None and _lc1 != _lc2,
       f"CONT_HIST {_lc1:,} vs +LMR_CHIST {_lc2:,} nodes"
       if _lc1 is not None and _lc2 is not None else "run failed")
+# ASP_DEPTH_CUT lives in the Python aspiration loop, not in the C setters
+_adc, _adc0 = _toggle_nodes2(["ASP_DEPTH_CUT = True"]), _toggle_nodes2([])
+check("ASP_DEPTH_CUT: the tree moves (2 positions, d12)",
+      None not in (_adc, _adc0) and _adc != _adc0,
+      f"{_adc:,} vs default {_adc0:,} nodes"
+      if None not in (_adc, _adc0) else "run failed")
+
 # HIST_BONUS_CHIST_DIV must reach the C side: on top of HIST_BONUS another
 # divisor gives another tree. With HIST_BONUS off the divisor is not read, so
 # the tree must not move.

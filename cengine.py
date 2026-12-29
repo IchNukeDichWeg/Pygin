@@ -1517,6 +1517,11 @@ class Engine:
     # per game. Independent of CORR_HIST (FI-109, pawn-only, prune_eval
     # only), which stays off. 18 of 22 surveyed engines. False = v67
     # node-exact.
+    # 3 (29.12.2026, PENDING, --nodes 1.75M vs v71): mode 2's tables with the
+    # three code differences to the other engines removed: correct the raw
+    # eval first and let the TT value replace it, learn against the corrected
+    # eval, and let a capture block the update only when it raised alpha.
+    # That is the new reason for a retry; docs/engine_survey_corr.md, V1.
     CORR_FULL = False
 
     # LMR_CHIST (10.12.2026; engine survey 4.8). CONFIRMED together with
@@ -1991,6 +1996,13 @@ class Engine:
     # bonus. These are counts, not Elo results; the table is in csearch.c.
     # Range 256..32768, checked before the setter call.
     HIST_BONUS_CHIST_DIV = 4096
+
+    # TT_KEEP_MOVE (29.12.2026, PENDING, --nodes 1.75M vs v71): a fail-low
+    # store keeps the move that the same position's TT entry already holds,
+    # and stores none when there is none. No move of a fail-low node is proven
+    # better than another, so its "best" move is a guess that the next visit
+    # tries first. Stockfish does the same. False = v71 node-exact.
+    TT_KEEP_MOVE = False
     # CYCLE_PV (24.12.2026, PENDING --nodes screen; audit finding L2b2-01): 1 =
     # an open-window node at depth >= 1 stays a PV node when the
     # upcoming-repetition bound (CYCLE_DETECT) raises alpha to beta - 1.
@@ -2264,6 +2276,14 @@ class Engine:
                                              # OFF restores the v61 window
                                              # (flat delta, 2x growth, no
                                              # midpoint pull) for A/B only.
+    # ASP_DEPTH_CUT (29.12.2026, PENDING, --nodes 1.75M vs v71): after a
+    # fail-high the re-search runs one ply shallower, up to three, and at full
+    # depth again after a fail-low or in the full-window fallback. The root
+    # move has just proven better than expected, so the re-search mostly pays
+    # for an exact score. A mate score adds no cut. The reported depth stays
+    # the iteration's. Stockfish, Obsidian and Weiss do this. Python-only.
+    # False = v71 node-exact.
+    ASP_DEPTH_CUT = False
     SOFT_STOP_STABLE_FRAC = 0.441  # v71 tune; 0.45 in v64 to v70.
                                    # v64 bundle member; 0.45 alone was +2.54 NULL,
                                    # 0.35 was REJECTED at -7.03.
@@ -2438,8 +2458,8 @@ class Engine:
 
         lib = ctypes.CDLL(os.path.join(_DIR, self.CSEARCH_SO))
         # BUG-04: must match the NEWEST abi whose exports this file calls
-        # (abi 92 = set_hist_bonus(2); 91 = set_hist_bonus; 90 = set_lmp_formula; 89 = set_lazy_cantwin; 88 = set_cycle_pv(2); 87 = set_cycle_pv; 86 = set_lmp_deep; 85 = set_fut_lmr; 84 = set_hindsight(2); 83 = set_lmp_check; 82 = set_alpha_raise; 81 = set_threat_hist_qs; 80 = set_qs_lazy_bound; 79 = set_fut_improving; 78 = cs_pv_walk; 77 = set_eval_swing_hist; 76 = set_probcut_store; 75 = set_multicut_score; 74 = set_research_adj; 73 = set_fut_best; 72 = set_tt_eval_early; 71 = set_malus_shrink; 70 = set_killer_clear; 69 = set_tt_cut_bonus; 68 = set_threat_hist; 67 = set_cont_46; 66 = set_tt_ways; 65 = set_nn_finny; 64 = set_qs_lazy_nnue; 63 = set_se_params; 62 = set_prior_cm; 61 = set_lmr_chist; 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
-        if lib.csearch_abi() < 92:
+        # (abi 93 = set_tt_keep_move, set_corr_full(3); 92 = set_hist_bonus(2); 91 = set_hist_bonus; 90 = set_lmp_formula; 89 = set_lazy_cantwin; 88 = set_cycle_pv(2); 87 = set_cycle_pv; 86 = set_lmp_deep; 85 = set_fut_lmr; 84 = set_hindsight(2); 83 = set_lmp_check; 82 = set_alpha_raise; 81 = set_threat_hist_qs; 80 = set_qs_lazy_bound; 79 = set_fut_improving; 78 = cs_pv_walk; 77 = set_eval_swing_hist; 76 = set_probcut_store; 75 = set_multicut_score; 74 = set_research_adj; 73 = set_fut_best; 72 = set_tt_eval_early; 71 = set_malus_shrink; 70 = set_killer_clear; 69 = set_tt_cut_bonus; 68 = set_threat_hist; 67 = set_cont_46; 66 = set_tt_ways; 65 = set_nn_finny; 64 = set_qs_lazy_nnue; 63 = set_se_params; 62 = set_prior_cm; 61 = set_lmr_chist; 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
+        if lib.csearch_abi() < 93:
             raise RuntimeError("csearch.so too old -- rebuild via ./setup.sh")
         # FI-27: csearch.so links its OWN eval_c.c -- a shortcut rebuild that
         # touched eval_c without relinking csearch would silently drift the
@@ -2489,7 +2509,7 @@ class Engine:
               self.SINGULAR, self.SE_MIN_DEPTH, self.SE_MARGIN, self.SE_BUDGET,
               self.KILLER_INHERIT, self.QUIET_MALUS_ALL, self.HIST_KEEP,
               self.HIST_KEEP_ALL, self.SINGULAR_EXT, self.SE_DOUBLE,
-              self.CORR_FULL, self.LMR_CHIST, self.IMPROVING, self.PRIOR_CM,
+              self.CORR_FULL, self.TT_KEEP_MOVE, self.LMR_CHIST, self.IMPROVING, self.PRIOR_CM,
               self.SINGEXT_MIN_DEPTH, self.SINGEXT_MARGIN,
             self.QS_TTFIRST, self.REP_STRICT, self.QS_SEE_MARGIN,
             self.CUTNODE_LMR, self.TTPV_LMR,
@@ -2709,8 +2729,9 @@ class Engine:
                           int(self.SINGEXT_MARGIN))                 # 4.6
         lib.set_improving(1 if self.IMPROVING else 0)               # P-04
         lib.set_prior_cm(1 if self.PRIOR_CM else 0)                 # 4.17
-        lib.set_corr_full(2 if self.CORR_FULL == 2                  # 4.5
+        lib.set_corr_full(self.CORR_FULL if self.CORR_FULL in (2, 3)  # 4.5
                           else (1 if self.CORR_FULL else 0))
+        lib.set_tt_keep_move(1 if self.TT_KEEP_MOVE else 0)         # TT_KEEP_MOVE
         lib.set_lmr_chist(1 if self.LMR_CHIST else 0)               # 4.8
         lib.set_hist_keep(2 if self.HIST_KEEP_ALL                   # FI-12 /
                           else 1 if self.HIST_KEEP else 0)          # 4.7
@@ -3364,8 +3385,10 @@ class Engine:
         alpha = max(-CS_INF, prev_score - delta)   # FB-26: well-formed even
         beta = min(CS_INF, prev_score + delta)     # at near-mate prev_score
         provisional = 0                      # CB-02/FB-23: best PROVEN move
+        cut = 0                              # ASP_DEPTH_CUT: plies off
         while True:
-            res = self._root(bargs, depth, alpha, beta, prev_key, hmc)
+            res = self._root(bargs, max(1, depth - cut), alpha, beta,
+                             prev_key, hmc)
             if res[4]:                       # aborted: caller handles
                 if self.CB2 and res[3] == 0 and provisional:
                     # FB-23a: the re-search died before finishing its first
@@ -3386,6 +3409,7 @@ class Engine:
                     # that otherwise pays the full ladder to the 1920 cap.
                     beta = (alpha + beta) // 2
                 alpha = max(-CS_INF, score - delta)
+                cut = 0
             elif score >= beta:              # fail high: widen upward
                 if self.CB2 and res[0]:
                     # FB-23b: adopt the proven-better move as this depth's
@@ -3394,6 +3418,8 @@ class Engine:
                     provisional = res[0]
                     prev_key = res[0]
                 beta = min(CS_INF, score + delta)
+                if self.ASP_DEPTH_CUT and abs(score) < CS_MATE_THRESH:
+                    cut = min(cut + 1, 3)
             else:
                 return res
             delta += delta // 2 if self.ASPIRATION_FI21 else delta

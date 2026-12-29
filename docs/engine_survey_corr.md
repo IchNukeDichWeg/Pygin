@@ -3,6 +3,14 @@
 A companion to [engine_survey.md](engine_survey.md), section 4.5. Read-only
 survey, 18.12.2026. Nothing was built or run.
 
+**Update 29.12.2026.** V1 (section 5) is built as `CORR_FULL = 3`, off by
+default, screen pending. Counts on v71 (depth 15 or 16, 8 positions) change
+two weights in section 4. D1 is smaller than written there: about 4% of the
+evaluated nodes take the TT value, 6% with the correction on. D3 no longer
+shows: mode 1 now averages 37 cp with 0.3% at the cap, against 64 cp and 47%
+on v67. D2 holds: the mean correction falls from 43 cp to 25 cp when the
+tables learn against the corrected eval.
+
 Pygin checkout: current main (c2636ef). Pygin line numbers are `csearch.c:N` and
 `cengine.py:N` in that tree.
 

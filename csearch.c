@@ -4200,7 +4200,19 @@ static inline void corr_update(const Board* b, int diff, int depth)
  * bonus = clamp(gap * depth / 8, +-256) and pulls the entry back by
  * entry * |bonus| / 1024, so entries live in +-1024; the correction is
  * (2*pawn + np_white + np_black) * 25 / 1024, at most 100 cp by
- * construction. Locally: mean 28 cp, 0.1% at the cap. */
+ * construction. Locally: mean 28 cp, 0.1% at the cap.
+ * CORR_FULL mode 3 (29.12.2026, PENDING): mode 2's tables, gravity and
+ * read-out, in the order every surveyed engine uses. Modes 1 and 2 differed
+ * from them in three places (docs/engine_survey_corr.md, variant V1):
+ *   - the raw eval is corrected FIRST and the TT value then replaces the
+ *     corrected eval. The old modes add the correction on top of a value
+ *     that is already a search result;
+ *   - the tables learn best - CORRECTED eval. Gravity has no fixed point on
+ *     the raw gap: a small one-sided gap reads out as about 40 cp;
+ *   - a capture as best move blocks the update only when it raised alpha. At
+ *     a fail-low node the "best" move is just the highest bound.
+ * `improving` compares corrected evals. The TT stores the raw one. The three
+ * keys are computed once per node. */
 static int g_corr_full = 0;
 static int g_cf_cap = 100;
 /* g_cf_pawn: in SearchTLS */
@@ -4208,7 +4220,7 @@ static int g_cf_cap = 100;
 /* g_cf_seen: in SearchTLS */                  /* new-game generation */
 void set_corr_full(int v)
 {
-    int m = (v == 2) ? 2 : (v ? 1 : 0);
+    int m = (v == 2 || v == 3) ? v : (v ? 1 : 0);
     if (m != g_corr_full) {              /* the modes store on different
                                           * scales: never read one's table
                                           * with the other's rule (main
@@ -4235,18 +4247,28 @@ static inline uint64_t np_key(const Board* b, int c)
          ^ cf_mix((b->queens & o) ^ 0x85EBCA77C2B2AE63ULL)
          ^ cf_mix((b->kings & o) + 0xC2B2AE3D27D4EB4FULL);
 }
-static inline int corr_full_get(const Board* b)
+/* the three table slots of a position: pawns, White's pieces, Black's */
+typedef struct { uint32_t p, w, b; } CfKeys;
+static inline CfKeys cf_keys(const Board* b)
 {
-    int t = b->turn;
-    int v = 2 * g_cf_pawn[t][pawn_key(b) & (CORR_SIZE - 1)]
-          + g_cf_np[t][0][np_key(b, 0) & (CORR_SIZE - 1)]
-          + g_cf_np[t][1][np_key(b, 1) & (CORR_SIZE - 1)];
-    if (g_corr_full == 2)
+    CfKeys k = { (uint32_t)(pawn_key(b) & (CORR_SIZE - 1)),
+                 (uint32_t)(np_key(b, 0) & (CORR_SIZE - 1)),
+                 (uint32_t)(np_key(b, 1) & (CORR_SIZE - 1)) };
+    return k;
+}
+static inline int corr_full_read(int t, CfKeys k)
+{
+    int v = 2 * g_cf_pawn[t][k.p] + g_cf_np[t][0][k.w] + g_cf_np[t][1][k.b];
+    if (g_corr_full >= 2)
         return v * 25 / 1024;                /* |v| <= 4096 -> <= 100 cp */
     v /= 4 * CORR_GRAIN;
     if (v >  g_cf_cap) v =  g_cf_cap;
     if (v < -g_cf_cap) v = -g_cf_cap;
     return v;
+}
+static inline int corr_full_get(const Board* b)
+{
+    return corr_full_read(b->turn, cf_keys(b));
 }
 static inline void cf_ewma(int16_t* e, int diff, int w)
 {
@@ -4262,22 +4284,34 @@ static inline void cf_gravity(int16_t* e, int bonus)
     if (v < -1024) v = -1024;
     *e = (int16_t)v;
 }
-static inline void corr_full_update(const Board* b, int diff, int depth)
+static inline void corr_full_update(int t, CfKeys k, int diff, int depth)
 {
-    int t = b->turn, w = depth + 1 > 16 ? 16 : depth + 1;
-    if (g_corr_full == 2) {
+    int w = depth + 1 > 16 ? 16 : depth + 1;
+    if (g_corr_full >= 2) {
         int bonus = diff * depth / 8;
         if (bonus >  256) bonus =  256;
         if (bonus < -256) bonus = -256;
-        cf_gravity(&g_cf_pawn[t][pawn_key(b) & (CORR_SIZE - 1)], bonus);
-        cf_gravity(&g_cf_np[t][0][np_key(b, 0) & (CORR_SIZE - 1)], bonus);
-        cf_gravity(&g_cf_np[t][1][np_key(b, 1) & (CORR_SIZE - 1)], bonus);
+        cf_gravity(&g_cf_pawn[t][k.p], bonus);
+        cf_gravity(&g_cf_np[t][0][k.w], bonus);
+        cf_gravity(&g_cf_np[t][1][k.b], bonus);
         return;
     }
-    cf_ewma(&g_cf_pawn[t][pawn_key(b) & (CORR_SIZE - 1)], diff, w);
-    cf_ewma(&g_cf_np[t][0][np_key(b, 0) & (CORR_SIZE - 1)], diff, w);
-    cf_ewma(&g_cf_np[t][1][np_key(b, 1) & (CORR_SIZE - 1)], diff, w);
+    cf_ewma(&g_cf_pawn[t][k.p], diff, w);
+    cf_ewma(&g_cf_np[t][0][k.w], diff, w);
+    cf_ewma(&g_cf_np[t][1][k.b], diff, w);
 }
+
+/* TT_KEEP_MOVE (29.12.2026, PENDING). A fail-low node proves no move better
+ * than another: its best_move is the one with the highest upper bound. With
+ * this on, a fail-low store in negamax keeps the move the same position's
+ * entry already holds and stores none when there is none, as Stockfish does.
+ * Keeping without the second half would freeze the first fail-low move: in a
+ * count at depth 14, 83% of the entries whose move a fail-low store replaces
+ * were fail-low entries themselves. A node without a TT move then also gets
+ * IIR, which is part of what the screen tests. Root and qsearch stores are
+ * unchanged. */
+static int g_tt_keep_move = 0;
+void set_tt_keep_move(int v) { g_tt_keep_move = v ? 1 : 0; }
 
 /* FI-107 (R10): ProbCut -- absent entirely, and one of Stockfish's biggest
  * node savers. The fail-HIGH mirror of FI-106: if a SHALLOW search at a
@@ -5973,6 +6007,18 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         g_hs_eval[ply] = hv;
     }
 
+    /* CORR_FULL mode 3: the corrected eval, before anything reads it.
+     * static_eval stays raw for the TT; ceval is static_eval in every other
+     * mode, so they are unchanged. */
+    int ceval = static_eval;
+    CfKeys cfk = { 0, 0, 0 };
+    const int cf3 = g_corr_full == 3 && want_eval && !lazy_used && !in_chk
+                    && static_eval > -MATE_THRESH && static_eval < MATE_THRESH;
+    if (cf3) {
+        cfk = cf_keys(b);
+        ceval += corr_full_read(b->turn, cfk);
+    }
+
     /* P-04: record this ply's eval and compare to our own two plies ago.
      * Every ancestor on the current path wrote its slot on the way down, so
      * ply-2 is always fresh; the root loop writes g_seval[0]. */
@@ -5981,10 +6027,10 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         /* 13.12.2026: a FI-106 lazy eval is the cheap HCE bound, not the
          * net's number -- record none, as HINDSIGHT does (lazy_used is 0
          * without the net, so the HCE path is unchanged) */
-        g_seval[ply] = (in_chk || lazy_used) ? SEVAL_NONE : static_eval;
+        g_seval[ply] = (in_chk || lazy_used) ? SEVAL_NONE : ceval;
         if (g_seval[ply] != SEVAL_NONE && ply >= 2
                 && g_seval[ply - 2] != SEVAL_NONE)
-            improving = static_eval > g_seval[ply - 2];
+            improving = ceval > g_seval[ply - 2];
     }
     const int fut_imp = !(g_improving && !improving) ? 0        /* FUT_IMPROVING */
                         : g_fut_imp == 1 ? -(g_rfp_margin / 2)
@@ -6003,8 +6049,8 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
 
     /* FI-25: sharpen the PRUNING eval with the TT's search value when its
      * bound provably improves the estimate (after the seval stack recorded
-     * the raw value; the FI-03 stores below also keep static_eval raw). */
-    int prune_eval = static_eval;
+     * the value without it; the FI-03 stores below also keep static_eval raw). */
+    int prune_eval = ceval;
     if (g_tt_eval_sharpen && tt_sh_flag >= 0 && want_eval
             && tt_sh_val > -MATE_THRESH && tt_sh_val < MATE_THRESH) {
         if (tt_sh_flag == TT_EXACT
@@ -6026,7 +6072,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         if (cv < -g_corr_cap) cv = -g_corr_cap;
         prune_eval += cv;
     }
-    if (g_corr_full && want_eval && !lazy_used                /* CORR_FULL */
+    if (g_corr_full && g_corr_full != 3 && want_eval && !lazy_used  /* CORR_FULL */
             && prune_eval > -MATE_THRESH && prune_eval < MATE_THRESH)
         prune_eval += corr_full_get(b);
 
@@ -6698,14 +6744,22 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                 && ((best < static_eval && flag != TT_LOWER)
                     || (best > static_eval && flag != TT_UPPER)))
             corr_update(b, best - static_eval, depth);
-        if (g_corr_full && want_eval && !lazy_used && !in_chk  /* CORR_FULL */
+        if (g_corr_full && g_corr_full != 3 && want_eval && !lazy_used && !in_chk  /* CORR_FULL */
                 && !excluded
                 && !(best_move && (((best_move >> MV_SHIFT_VICTIM) & 7)
                                    || ((best_move >> 12) & 7)))
                 && best > -MATE_THRESH && best < MATE_THRESH
                 && ((best < static_eval && flag != TT_LOWER)
                     || (best > static_eval && flag != TT_UPPER)))
-            corr_full_update(b, best - static_eval, depth);
+            corr_full_update(b->turn, cf_keys(b), best - static_eval, depth);
+        if (cf3 && !excluded                                   /* mode 3 */
+                && best > -MATE_THRESH && best < MATE_THRESH
+                && !(best > alpha_orig
+                     && (((best_move >> MV_SHIFT_VICTIM) & 7)
+                         || ((best_move >> 12) & 7)))
+                && ((best < ceval && flag != TT_LOWER)
+                    || (best > ceval && flag != TT_UPPER)))
+            corr_full_update(b->turn, cfk, best - ceval, depth);
         int replace = (cur_key == key)
                     ? (TT_DEPTH(cur) <= depth + ar_cut
                        && !tt_exact_shield(cur, depth, flag))   /* FI-48 */
@@ -6720,8 +6774,11 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
              * `(m & 0x7FFF) == tt_move` never match for odd mover PTs
              * (pawn/bishop/queen) -- TT-move ordering was silently dead
              * for those movers. */
+            uint32_t sm = best_move & 0x7FFF;
+            if (g_tt_keep_move && flag == TT_UPPER)  /* TT_KEEP_MOVE */
+                sm = cur_key == key ? TT_MOVE(cur) & 0x7FFF : 0;
             PC_RESYNC(b);
-            tt_store_raw(tte, key, sv, best_move & 0x7FFF, depth, flag,
+            tt_store_raw(tte, key, sv, sm, depth, flag,
                          store_eval, ttpv);                       /* FI-104 */
         }
     }
@@ -7343,7 +7400,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 92; }  /* 92 = set_hist_bonus(2);
+int csearch_abi(void) { return 93; }  /* 93 = set_tt_keep_move, set_corr_full(3);
+                                       * 92 = set_hist_bonus(2);
                                        * 91 = set_hist_bonus;
                                        * 90 = set_lmp_formula;
                                        * 89 = set_lazy_cantwin;
