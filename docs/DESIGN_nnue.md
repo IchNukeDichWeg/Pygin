@@ -409,6 +409,12 @@ The float model is trained to predict `cp / 400`, clamped to [-5, 5].
   `out32 = sum(W_q * a) + b_q`; next activation
   `a' = min(max(out32, 0), 8128) >> 6` -- clamp FIRST to [0, 127*64],
   then shift (pure, exact, identical in C and the numpy reference).
+- Layer 1 (W2, b2) can use a scale of 128 instead of 64 since 29.12.2026:
+  `W2_q = round(W2 * 128)` with |w| <= 127/128, `b2_q = round(b2*127*128)`,
+  and its activation is `min(max(out32, 0), 16256) >> 7`. On the v71 net
+  half of the weights of that layer are at most 2 steps of 1/64, and that
+  rounding is most of what the export costs. The header says which one a
+  net uses.
 - Output layer: `W4_q = round(W4 * 64)` int8, `b4_q = round(b4*127*64)`
   int32; `cp = (int)((int64)out32 * 400 / 8128)` (C truncating division;
   the numpy reference uses trunc-division to match).
@@ -430,6 +436,8 @@ offset  size  field
 28      4     u32 king_buckets   (8 / 1)
 32      4     u32 d2, 36 u32 d3  (tail dims, 32/32)
 40      4     u32 qa, 44 u32 qb, 48 u32 out_cp   (127, 64, 400)
+              (qb: the high 16 bits hold the W2 scale when it differs,
+              128 or 0 = the same 64; since 29.12.2026)
 52      4     u32 crc32 of the payload (everything after offset 64)
 56      8     u64 payload size in bytes
 64      --     payload, in order:

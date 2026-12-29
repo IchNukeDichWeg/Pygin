@@ -2122,7 +2122,14 @@ if os.path.exists(os.path.join("NNUE", "verify_c.py")):
             ("forward", ["--positions", "2000"],
              "NNUE H=512 forward == numpy reference (2,000 pos)"),
             ("increment", ["--pushes", "200000"],
-             "NNUE H=512 incremental accumulator == full refresh")):
+             "NNUE H=512 incremental accumulator == full refresh"),
+            # layer 1 on the 1/128 weight grid has its own activation shift, in
+            # the general tail (d2 32) and in the arm64 kernel (d2 16)
+            ("forward", ["--positions", "2000", "--l1-grid", "128"],
+             "NNUE layer-1 grid 128: forward == numpy reference (2,000 pos)"),
+            ("forward", ["--positions", "2000", "--l1-grid", "128", "--d2",
+                         "16"],
+             "NNUE layer-1 grid 128, d2 16: forward == numpy reference")):
         try:
             r = subprocess.run(
                 [sys.executable, os.path.join("NNUE", "verify_c.py"), _gate,

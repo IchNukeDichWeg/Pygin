@@ -187,8 +187,10 @@ def int_evals(q, recs):
     thr = recs["threat"].astype(np.int64)            # White vec, Black vec
     out = {1: np.empty(len(recs), np.int64), 0: np.empty(len(recs), np.int64)}
 
-    def act(v):
-        return np.clip(v, 0, ACT_MAX) >> 6
+    def act(v, s=6):
+        return np.clip(v, 0, QA << s) >> s
+
+    s2 = 7 if q.qb2 == 128 else 6            # layer-1 grid, as nnue.c
 
     for lo in range(0, len(recs), _ROWS):
         hi = min(len(recs), lo + _ROWS)
@@ -201,7 +203,7 @@ def int_evals(q, recs):
         tw, tb = thr[lo:hi, :8], thr[lo:hi, 8:]
         for stm, x in ((1, np.concatenate([cw, cb, tw, tb], 1)),
                        (0, np.concatenate([cb, cw, tb, tw], 1))):
-            h1 = act(q.b2.astype(np.int64) + x @ w2.T)
+            h1 = act(q.b2.astype(np.int64) + x @ w2.T, s2)
             h2 = act(q.b3.astype(np.int64) + h1 @ w3.T)
             o = q.b4 + h2 @ w4
             # trunc toward zero, as the C division
@@ -305,8 +307,8 @@ def report_lines(name, q, r, split_note=""):
     return lines
 
 
-def quant_of_float(sd):
-    """The QuantNet a float state dict exports to. The same tensors in the
+def quant_of_float(sd, qb2=64):
+    """The QuantNet a float state dict exports to (qb2: layer-1 scale). The same tensors in the
     same order as train.py's export_nnue, and float32 as the checkpoint
     holds them (from_float rounds float64 differently at .5 ties)."""
     w1 = sd["ft.weight"][:-1]                    # drop the PAD row
@@ -316,7 +318,7 @@ def quant_of_float(sd):
         w1, sd["ft_bias"],
         sd["l2.weight"], sd["l2.bias"],
         sd["l3.weight"], sd["l3.bias"],
-        sd["out.weight"][0], sd["out.bias"][0])
+        sd["out.weight"][0], sd["out.bias"][0], qb2=qb2)
 
 
 def float_mismatch(q, sd):
@@ -326,7 +328,7 @@ def float_mismatch(q, sd):
     check a wrong checkpoint gives a float/bias split that still adds up to
     the offset and says nothing about q."""
     try:
-        e = quant_of_float(sd)
+        e = quant_of_float(sd, q.qb2)
     except Exception as ex:                      # wrong keys, overflow assert
         return [f"the checkpoint does not export: {type(ex).__name__}: {ex}"]
     diffs = []

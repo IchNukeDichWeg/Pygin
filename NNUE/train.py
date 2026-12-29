@@ -440,9 +440,30 @@ def export_nnue(model, path):
         w1, sd["ft_bias"],
         sd["l2.weight"], sd["l2.bias"],
         sd["l3.weight"], sd["l3.bias"],
-        sd["out.weight"][0], sd["out.bias"][0])
+        sd["out.weight"][0], sd["out.bias"][0], qb2=model.l1_grid)
     q.save(path)
     return q
+
+
+def _resolve_l1_grid(args):
+    """The layer-1 weight scale of this run. The checkpoints hold weights
+    only, so the scale lies next to them in l1_grid.txt (no file = 64, every
+    checkpoint before 29.12.2026). A --resume or --export-only that names
+    another scale stops: it would clip or re-round layer 1 without a word."""
+    kept = 64
+    p = os.path.join(args.checkpoint_dir, "l1_grid.txt")
+    if args.resume or args.export_only:
+        if os.path.isfile(p):
+            with open(p) as f:
+                kept = int(f.read())
+        if args.l1_grid not in (None, kept):
+            sys.exit(f"train: --l1-grid {args.l1_grid}, but the checkpoints "
+                     f"in {args.checkpoint_dir} were trained at {kept}")
+    grid = kept if args.l1_grid is None else args.l1_grid
+    if args.pairs_only and grid != 64:
+        sys.exit("train --pairs-only: the frozen base must keep its own "
+                 "layer-1 grid, so only --l1-grid 64 works")
+    return grid
 
 
 def _ckpt_has_pairs(args):
@@ -526,6 +547,15 @@ def main():
                          "layer-1 cost of an evaluation. The engine needs no "
                          "change: nnue.c reads H from the .nnue header."
                          % (HIDDEN, HIDDEN_MAX))
+    ap.add_argument("--l1-grid", type=int, choices=(64, 128), default=None,
+                    help="integer weight scale of the first tail layer "
+                         "(default 64). 128 halves its rounding step; its "
+                         "weights are then clipped at 0.99 instead of 1.98. "
+                         "On the v71 net it wins back about half of what the "
+                         "export rounding costs. Kept in l1_grid.txt next to "
+                         "the checkpoints, so --resume and --export-only "
+                         "take the right one. Needs an engine from "
+                         "29.12.2026 or later; older ones refuse the net.")
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--wd", type=float, default=0.0,
                     help="AdamW decoupled weight decay (0 = plain Adam, "
@@ -642,6 +672,8 @@ def main():
     # mismatch after the dataset read. Decided here because prepare() needs it.
     PAIRS = _ckpt_has_pairs(args) or args.pawn_pairs   # always run the check
 
+    args.l1_grid = _resolve_l1_grid(args)
+
     torch.manual_seed(args.seed)
     if args.export_only:
         # Recovery path. best.pt is written every time val improves, but only
@@ -660,7 +692,7 @@ def main():
         model = NNUEModel(d2=sd["l2.weight"].shape[0],
                           d3=sd["l3.weight"].shape[0],
                           hidden=sd["ft.weight"].shape[1],
-                          pairs="pp.weight" in sd)
+                          pairs="pp.weight" in sd, l1_grid=args.l1_grid)
         model.load_state_dict(sd)
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
         q = export_nnue(model, args.out)
@@ -762,7 +794,7 @@ def main():
                     args.hidden = int(_sd["ft.weight"].shape[1])
                 break
     model = NNUEModel(d2=args.d2 or D2, hidden=args.hidden or HIDDEN,
-                      pairs=PAIRS).to(DEVICE)
+                      pairs=PAIRS, l1_grid=args.l1_grid).to(DEVICE)
     print(f"net: H={model.hidden} x2 + T{THREAT_DIM} -> {model.d2} -> "
           f"{model.d3} -> 1{' + pawn pairs' if PAIRS else ''}", flush=True)
     if args.init:
@@ -781,6 +813,11 @@ def main():
         else:
             model.load_state_dict(_init_sd)
         print(f"warm start: loaded weights from {args.init}", flush=True)
+        _over = int((model.l2.weight.abs() > QA / args.l1_grid).sum())
+        if _over:
+            print(f"warm start: {_over} layer-1 weights lie outside the "
+                  f"--l1-grid {args.l1_grid} range and get clipped",
+                  flush=True)
     # --wd: decoupled weight decay (AdamW) to fight int8 saturation. Measured
     # on the gen200m nets 2026-08-26: 7.3% of feature-transformer weights
     # pinned at the int8 clip against v12's 0.02% -- clip_weights() pins
@@ -947,6 +984,8 @@ def main():
     # single unlink of it -- a stray cleanup, a full disk, another process
     # sharing the checkpoint dir -- destroyed a completed 20-epoch run once.
     # Nothing about the export needs the file to still be there.
+    with open(os.path.join(args.checkpoint_dir, "l1_grid.txt"), "w") as f:
+        f.write(f"{args.l1_grid}\n")
     best_state = None
     stopped = False
     last_done = start_ep - 1               # newest epoch with a curve row

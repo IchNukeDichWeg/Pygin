@@ -190,7 +190,10 @@ assert _HDR.size == 64
 class QuantNet:
     """Quantized tensors, exactly as stored on disk (unpadded rows)."""
 
-    def __init__(self, w1, b1, w2, b2, w3, b3, w4, b4):
+    def __init__(self, w1, b1, w2, b2, w3, b3, w4, b4, qb2=QB):
+        if qb2 not in (QB, 2 * QB):
+            raise ValueError(f"layer-1 scale {qb2}: only {QB} or {2 * QB}")
+        self.qb2 = int(qb2)      # weight scale of the first tail layer
         self.w1 = np.asarray(w1, dtype=np.int16)     # [IN][H]
         # feature set 2 (N8): IN_DIM piece rows, then PAIR_DIM pair rows
         if len(self.w1) not in (IN_DIM, IN_DIM + PAIR_DIM):
@@ -205,10 +208,11 @@ class QuantNet:
         self.b4 = int(b4)
 
     @classmethod
-    def from_float(cls, w1, b1, w2, b2, w3, b3, w4, b4):
+    def from_float(cls, w1, b1, w2, b2, w3, b3, w4, b4, qb2=QB):
         """Float tensors (trainer layout) -> quantized (with the frozen
         clips applied, so export == what training simulated). w1 may carry
-        PAIR_DIM pair rows after the IN_DIM piece rows (feature set 2)."""
+        PAIR_DIM pair rows after the IN_DIM piece rows (feature set 2).
+        qb2 = 128 stores the first tail layer on the finer grid."""
         w1 = np.array(w1)    # copy, KEEP the dtype: float32 * QA rounds
                              # differently from float64 at .5 ties, and a
                              # float64 export of v15 moved w1 bytes
@@ -217,12 +221,12 @@ class QuantNet:
         q = cls(
             np.round(w1 * QA),
             np.round(np.clip(b1, -FT_BIAS_CLIP, FT_BIAS_CLIP) * QA),
-            np.round(np.clip(w2, -TAIL_WEIGHT_CLIP, TAIL_WEIGHT_CLIP) * QB),
-            np.round(np.asarray(b2) * QA * QB),
+            np.round(np.clip(w2, -QA / qb2, QA / qb2) * qb2),
+            np.round(np.asarray(b2) * QA * qb2),
             np.round(np.clip(w3, -TAIL_WEIGHT_CLIP, TAIL_WEIGHT_CLIP) * QB),
             np.round(np.asarray(b3) * QA * QB),
             np.round(np.clip(w4, -TAIL_WEIGHT_CLIP, TAIL_WEIGHT_CLIP) * QB),
-            round(float(b4) * QA * QB),
+            round(float(b4) * QA * QB), qb2,
         )
         a = np.abs(q.w1.astype(np.int32))
         maxw = int(a[:IN_DIM].max())
@@ -245,7 +249,8 @@ class QuantNet:
                         len(self.w1),
                         self.w1.shape[1], THREAT_DIM, KING_BUCKETS,
                         self.w2.shape[0], self.w3.shape[0],   # actual, not config
-                        QA, QB, OUT_CP, zlib.crc32(payload), len(payload))
+                        QA, QB | (0 if self.qb2 == QB else self.qb2 << 16),
+                        OUT_CP, zlib.crc32(payload), len(payload))
         with open(path, "wb") as f:
             f.write(hdr)
             f.write(payload)
@@ -256,6 +261,9 @@ class QuantNet:
             (magic, ver, fs, ind, h, td, kb, d2, d3, qa, qb, ocp,
              crc, psz) = _HDR.unpack(f.read(64))
             payload = f.read()
+        if qb >> 16 not in (0, 128):             # as nnue.c
+            raise ValueError("unknown layer-1 weight scale")
+        qb2, qb = (qb >> 16) or QB, qb & 0xFFFF
         if magic != NNUE_MAGIC or ver != NNUE_VERSION:
             raise ValueError("bad magic/version")
         # d2/d3 are read from the FILE, not required to equal config's --
@@ -291,7 +299,7 @@ class QuantNet:
         b3 = take("<i4", d3)
         w4 = take("i1", d3)
         b4 = int(take("<i4", 1)[0])
-        return cls(w1, b1, w2, b2, w3, b3, w4, b4)
+        return cls(w1, b1, w2, b2, w3, b3, w4, b4, qb2)
 
     # ------------------ the quantized reference forward ------------------
     def forward(self, idx_w, idx_b, threat, stm):
@@ -314,10 +322,11 @@ class QuantNet:
                             tus, tthem]) if THREAT_DIM else \
             np.concatenate([np.clip(us, 0, QA), np.clip(them, 0, QA)])
 
-        def act(v):
-            return np.minimum(np.maximum(v, 0), ACT_MAX) >> 6
+        def act(v, s=6):
+            return np.minimum(np.maximum(v, 0), QA << s) >> s
 
-        h1 = act(self.b2 + self.w2.astype(np.int32) @ x)
+        h1 = act(self.b2 + self.w2.astype(np.int32) @ x,
+                 7 if self.qb2 == 128 else 6)
         h2 = act(self.b3 + self.w3.astype(np.int32) @ h1)
         out = int(self.b4 + self.w4.astype(np.int32) @ h2)
         q = abs(out) * OUT_CP // ACT_MAX           # trunc toward zero,

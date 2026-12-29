@@ -803,8 +803,11 @@ function loadNet(buf){
      scales, so those must match. The LAYER WIDTHS are read from the file:
      the tail has been 32 and 16 wide across shipped nets, and pinning d2
      here rejected every net from v3 onward with "architecture mismatch". */
+  /* the high half of qb is the layer-1 weight scale: 0 = 64, or 128 */
+  const qb2=qb>>>16;
+  if(qb2!==0&&qb2!==128) throw new Error(`unknown layer-1 weight scale ${qb2}`);
   const want={fs:A.FS,inD:A.IN,td:A.T,kb:A.KB,qa:A.QA,qb:A.QB,ocp:A.OUT_CP};
-  const got={fs,inD,td,kb,qa,qb,ocp};
+  const got={fs,inD,td,kb,qa,qb:qb&0xFFFF,ocp};
   for(const k in want) if(want[k]!==got[k])
     throw new Error(`architecture mismatch: ${k} is ${got[k]}, this page expects ${want[k]}`);
   if(h<8||d2<1||d3<1) throw new Error(`implausible widths h=${h} d2=${d2} d3=${d3}`);
@@ -815,7 +818,7 @@ function loadNet(buf){
     `${crc.toString(16)} \u2014 the file is truncated or corrupt`);
   let o=64; const in2=2*h+td;
   const take=(Ctor,n)=>{const a=new Ctor(buf.slice(o,o+n*Ctor.BYTES_PER_ELEMENT));o+=a.byteLength;return a;};
-  const net={h,d2,d3,td,in2};
+  const net={h,d2,d3,td,in2,s2:qb2===128?7:6};
   net.w1=take(Int16Array,inD*h); net.b1=take(Int16Array,h);
   net.w2=take(Int8Array,d2*in2); net.b2=take(Int32Array,d2);
   net.w3=take(Int8Array,d3*d2);  net.b3=take(Int32Array,d3);
@@ -824,7 +827,7 @@ function loadNet(buf){
 }
 
 /* ---------- exact integer forward (mirrors QuantNet.forward) ---------- */
-const act=v=>Math.min(Math.max(v,0),A.ACT_MAX)>>6;
+const act=(v,s=6)=>Math.min(Math.max(v,0),A.QA<<s)>>s;
 function accumulate(net,feats){
   const H=net.h, acc=new Int32Array(H);
   for(let i=0;i<H;i++) acc[i]=net.b1[i];
@@ -840,7 +843,7 @@ function forward(net,accW,accB,tBytes,stm){
   for(let i=0;i<8;i++){x[2*H+i]=tUs[i]; x[2*H+8+i]=tTh[i];}
   const h1=new Int32Array(net.d2);
   for(let j=0;j<net.d2;j++){let s=net.b2[j],b=j*net.in2;
-    for(let i=0;i<net.in2;i++) s+=net.w2[b+i]*x[i]; h1[j]=act(s);}
+    for(let i=0;i<net.in2;i++) s+=net.w2[b+i]*x[i]; h1[j]=act(s,net.s2);}
   const h2=new Int32Array(net.d3);
   for(let j=0;j<net.d3;j++){let s=net.b3[j],b=j*net.d2;
     for(let i=0;i<net.d2;i++) s+=net.w3[b+i]*h1[i]; h2[j]=act(s);}

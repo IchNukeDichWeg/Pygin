@@ -76,6 +76,8 @@ typedef struct {
     int32_t* b3;
     int8_t*  w4;                        /* [d3p] */
     int32_t  b4;
+    int      s2;                        /* layer-1 shift: 6 = weights in 1/64,
+                                         * 7 = 1/128 (header, see nnue_load) */
     int      d2p, d3p;                  /* padded strides */
     int8_t*  w23;                       /* NN_TAIL_NEON: w2 and w3 re-ordered
                                          * for the 16/32 kernel, else NULL */
@@ -1128,14 +1130,16 @@ static inline void nn_dot_row_x4(const int8_t* w, size_t stride,
 }
 #endif
 
-/* clamp-then-shift activation: a' = min(max(v,0), 8128) >> 6 (exact, and
- * identical in the numpy reference -- see DESIGN_nnue.md quantization). */
-static inline int8_t nn_act(int32_t v)
+/* clamp-then-shift activation: a' = min(max(v,0), 127 << s) >> s (exact, and
+ * identical in the numpy reference -- see DESIGN_nnue.md quantization). s is
+ * 6 (bound 8128) everywhere but in layer 1 of a net with the finer grid. */
+static inline int8_t nn_act_s(int32_t v, int s)
 {
     if (v < 0) v = 0;
-    if (v > NN_ACT_MAX) v = NN_ACT_MAX;
-    return (int8_t)(v >> 6);
+    if (v > (NN_QA << s)) v = NN_QA << s;
+    return (int8_t)(v >> s);
 }
+static inline int8_t nn_act(int32_t v) { return nn_act_s(v, 6); }
 
 /* FI-110: THE tail, except where NN_TAIL_NEON's nn_net_neon runs the whole
  * pass for the shipped net shape. One definition, called by nn_forward and by nnue_profile
@@ -1158,12 +1162,13 @@ static inline int nn_tail(const int8_t* x)
     for (; j + 4 <= g_net.d2; j += 4) {
         nn_dot_row_x4(g_net.w2 + (size_t)j * g_net.in2p, g_net.in2p, x,
                       g_net.in2p, acc4);
-        for (int k = 0; k < 4; k++) h1[j + k] = nn_act(g_net.b2[j + k] + acc4[k]);
+        for (int k = 0; k < 4; k++) h1[j + k] = nn_act_s(g_net.b2[j + k] + acc4[k],
+                                                      g_net.s2);
     }
     for (; j < g_net.d2; j++)
-        h1[j] = nn_act(g_net.b2[j]
-                       + nn_dot_row(g_net.w2 + (size_t)j * g_net.in2p, x,
-                                    g_net.in2p));
+        h1[j] = nn_act_s(g_net.b2[j]
+                         + nn_dot_row(g_net.w2 + (size_t)j * g_net.in2p, x,
+                                      g_net.in2p), g_net.s2);
     for (j = g_net.d2; j < g_net.d2p; j++) h1[j] = 0;
 
     int8_t h2[NN_D3_MAX + 16] __attribute__((aligned(16)));
@@ -1347,9 +1352,14 @@ static inline int nn_net_neon(const NNAccum* acc, int us, int8x16_t t)
 #undef NN_S
 #define NN_R4(a, b, c, d, k) vaddq_s32(vld1q_s32(g_net.b2 + k),              \
         vpaddq_s32(vpaddq_s32(a, b), vpaddq_s32(c, d)))
-    int8x16_t y = nn_act16(NN_R4(a0, a1, a2, a3, 0), NN_R4(a4, a5, a6, a7, 4),
-                           NN_R4(a8, a9, a10, a11, 8),
-                           NN_R4(a12, a13, a14, a15, 12));
+    /* the narrowing shift takes an immediate, so the layer-1 shift goes in
+     * front of it: v >> (s2 - 6) >> 6 = v >> s2, negative v clamp to 0 */
+    const int32x4_t pre = vdupq_n_s32(6 - g_net.s2);
+    int8x16_t y = nn_act16(
+        vshlq_s32(NN_R4(a0, a1, a2, a3, 0), pre),
+        vshlq_s32(NN_R4(a4, a5, a6, a7, 4), pre),
+        vshlq_s32(NN_R4(a8, a9, a10, a11, 8), pre),
+        vshlq_s32(NN_R4(a12, a13, a14, a15, 12), pre));
 #undef NN_R4
     int32x4_t z[8];
     for (int k = 0; k < 8; k++) {
@@ -1479,6 +1489,12 @@ int nnue_load(const char* path)
     n.d3     = (int)nn_rd32(hdr + 36);
     uint32_t qa = nn_rd32(hdr + 40), qb = nn_rd32(hdr + 44),
              ocp = nn_rd32(hdr + 48);
+    /* Layer 1 may use a finer weight grid (29.12.2026): the high half of the
+     * qb field holds its scale, 0 = the same 64 as the other layers. Older
+     * builds refuse such a net at the qb test instead of misreading it. */
+    uint32_t qb2 = qb >> 16;
+    qb &= 0xFFFF;
+    n.s2 = qb2 == 128 ? 7 : 6;
     uint32_t crc = nn_rd32(hdr + 52);
     uint64_t psz = nn_rd64(hdr + 56);
 #ifdef NN_PAIRS
@@ -1492,7 +1508,8 @@ int nnue_load(const char* path)
         || n.in_dim != n.kb * 768 + (n.has_pairs ? NN_PAIR_DIM : 0)
         || (n.feature_set == 0 && (n.kb != 1 || n.tdim != 0))
         || (n.feature_set >= 1 && (n.kb != 8 || n.tdim != 16))
-        || qa != NN_QA || qb != NN_QB || ocp != 400) {
+        || qa != NN_QA || qb != NN_QB || ocp != 400
+        || (qb2 != 0 && qb2 != 128)) {
         fclose(f); return 5;
     }
     n.pair_base = n.kb * 768;      /* after the range test: kb is file data */

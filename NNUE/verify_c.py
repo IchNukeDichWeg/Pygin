@@ -77,7 +77,8 @@ def load_lib():
     return lib
 
 
-def random_net(path, seed=1234, hidden=HIDDEN, pairs=False):
+def random_net(path, seed=1234, hidden=HIDDEN, pairs=False, l1_grid=64,
+               d2=D2):
     rng = np.random.default_rng(seed)
     # Written to a private temp file and renamed into place: the default
     # paths are shared, and a concurrent run (selftest in a parallel
@@ -86,10 +87,10 @@ def random_net(path, seed=1234, hidden=HIDDEN, pairs=False):
     QuantNet.from_float(
         rng.normal(0, 0.05, (IN_DIM + (PAIR_DIM if pairs else 0), hidden)),
         rng.normal(0, 0.2, hidden),
-        rng.normal(0, 0.3, (D2, 2 * hidden + THREAT_DIM)),
-        rng.normal(0, 0.2, D2),
-        rng.normal(0, 0.3, (D3, D2)), rng.normal(0, 0.2, D3),
-        rng.normal(0, 0.3, D3), 0.05).save(tmp)
+        rng.normal(0, 0.3, (d2, 2 * hidden + THREAT_DIM)),
+        rng.normal(0, 0.2, d2),
+        rng.normal(0, 0.3, (D3, d2)), rng.normal(0, 0.2, D3),
+        rng.normal(0, 0.3, D3), 0.05, qb2=l1_grid).save(tmp)
     os.replace(tmp, path)
     return path
 
@@ -100,15 +101,17 @@ def default_net(args):
     # A non-default width goes to the temp dir, not NNUE/nets: .gitignore
     # un-ignores every *.nnue there (the live nets ride in git), so a 6 MB
     # random net would sit in `git status` as an untracked file.
-    if args.hidden == HIDDEN and not args.pairs:
+    if (args.hidden, args.pairs, args.l1_grid, args.d2) == (HIDDEN, False, 64, D2):
         os.makedirs(NETS_DIR, exist_ok=True)
         p = os.path.join(NETS_DIR, "verify_random.nnue")
     else:
         import tempfile
         p = os.path.join(tempfile.gettempdir(),
                          f"pygin_verify_random_h{args.hidden}"
-                         f"{'_pairs' if args.pairs else ''}.nnue")
-    random_net(p, hidden=args.hidden, pairs=args.pairs)
+                         f"{'_pairs' if args.pairs else ''}"
+                         f"_g{args.l1_grid}_d{args.d2}.nnue")
+    random_net(p, hidden=args.hidden, pairs=args.pairs, l1_grid=args.l1_grid,
+               d2=args.d2)
     print(f"(using seeded random net {p}, H={args.hidden}"
           f"{', pawn pairs' if args.pairs else ''})")
     return p
@@ -297,7 +300,7 @@ def cmd_zeropairs(args):
         sys.exit(42)
     z = QuantNet(np.vstack([q.w1, np.zeros((PAIR_DIM, q.w1.shape[1]),
                                            dtype=np.int16)]),
-                 q.b1, q.w2, q.b2, q.w3, q.b3, q.w4, q.b4)
+                 q.b1, q.w2, q.b2, q.w3, q.b3, q.w4, q.b4, q.qb2)
     zp = os.path.join(tempfile.gettempdir(),
                       f"pygin_zeropairs_{os.getpid()}.nnue")
     z.save(zp)
@@ -347,6 +350,11 @@ def main():
     ap.add_argument("--hidden", type=int, default=HIDDEN,
                     help="accumulator width of the seeded random net when no "
                          "--net is given (default %(default)s)")
+    ap.add_argument("--l1-grid", type=int, choices=(64, 128), default=64,
+                    help="layer-1 weight scale of the seeded random net")
+    ap.add_argument("--d2", type=int, default=D2,
+                    help="first tail layer width of the seeded random net; 16 "
+                         "takes the fast arm64 kernel (default %(default)s)")
     ap.add_argument("--pairs", action="store_true",
                     help="give the seeded random net the N8 pawn-pair rows")
     args = ap.parse_args()

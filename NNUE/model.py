@@ -13,13 +13,14 @@ import torch
 import torch.nn as nn
 
 from config import (IN_DIM, HIDDEN, HIDDEN_MAX, THREAT_DIM, D2, D3,
-                    FT_WEIGHT_CLIP, FT_BIAS_CLIP, TAIL_WEIGHT_CLIP,
+                    FT_WEIGHT_CLIP, FT_BIAS_CLIP, TAIL_WEIGHT_CLIP, QA, QB,
                     PAIR_DIM, PAIR_WEIGHT_CLIP)
 from nnue_ref import PAD_IDX, PAIR_PAD
 
 
 class NNUEModel(nn.Module):
-    def __init__(self, d2=D2, d3=D3, hidden=HIDDEN, pairs=False):
+    def __init__(self, d2=D2, d3=D3, hidden=HIDDEN, pairs=False,
+                 l1_grid=QB):
         """d2/d3 default to the frozen config. They are parameters because the
         first tail layer is 94% of the tail's MACs (528x32 = 16,896 of 17,952)
         and the tail is ~96% of an evaluation, so narrowing it is the largest
@@ -34,9 +35,14 @@ class NNUEModel(nn.Module):
         pairs adds the N8 pawn-pair rows (feature set 2) as a second
         embedding summed into the same accumulator. It starts at ZERO, so a
         pairs model warm-started from a plain checkpoint computes exactly
-        that checkpoint's function until training moves it."""
+        that checkpoint's function until training moves it.
+
+        l1_grid is the integer weight scale of the first tail layer: 64 like
+        the other layers, or 128 (half the rounding step, half the range).
+        It only sets the clip here and the scale at export."""
         super().__init__()
         self.d2, self.d3, self.hidden = int(d2), int(d3), int(hidden)
+        self.l1_grid = int(l1_grid)
         if not 8 <= self.hidden <= HIDDEN_MAX:
             raise ValueError(f"hidden={self.hidden} outside 8..{HIDDEN_MAX}")
         self.ft = nn.Embedding(IN_DIM + 1, self.hidden, padding_idx=PAD_IDX)
@@ -80,5 +86,7 @@ class NNUEModel(nn.Module):
         if self.pairs:
             self.pp.weight.clamp_(-PAIR_WEIGHT_CLIP, PAIR_WEIGHT_CLIP)
             self.pp.weight[PAIR_PAD].zero_()
-        for lin in (self.l2, self.l3, self.out):
+        l1 = QA / self.l1_grid
+        self.l2.weight.clamp_(-l1, l1)
+        for lin in (self.l3, self.out):
             lin.weight.clamp_(-TAIL_WEIGHT_CLIP, TAIL_WEIGHT_CLIP)
