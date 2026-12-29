@@ -78,8 +78,8 @@ Built on 25.12.2026 from the v70 audit:
   instead of depth^2, for main, continuation and pawn history. The `LMR_CHIST`
   divisor is `HIST_BONUS_CHIST_DIV` (4096) instead of 256, and `TT_CUT_BONUS`
   credits the new bonus. Arm: `NNUE/shims/engine_histbonus.py`. The
-  screen was cut at 1,966 games (+11.7 ±8.8, no result). A new one runs against
-  the v71 defaults.
+  screen against v71 passed on 30.12.2026: +23.35 ±6.6 over 3,010 games at 1.75M
+  nodes, stopped early. The 50+0.5 confirm is owed.
 
 ## 3. Positive NULLs: candidates for `docs/null_bundle.md`
 

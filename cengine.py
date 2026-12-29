@@ -1966,8 +1966,10 @@ class Engine:
     # 581,262.
     # False = LMP_DEEP's limits, then the depth 1 to 3 table.
     LMP_FORMULA = True           # v71 default
-    # HIST_BONUS (25.12.2026, PENDING: the --nodes screen was cut at 1,966
-    # games, +11.7 +/- 8.8, no result; v70 audit I-08): the bonus of a quiet cutoff is min(170 * depth, 1500) instead of
+    # HIST_BONUS (25.12.2026, SCREEN PASSED on 30.12.2026: +23.35 +/- 6.6 over
+    # 3,010 games at 1.75M nodes against v71, LLR +3.995, stopped early, so the
+    # size reads high. The 50+0.5 confirm is owed. An earlier screen was cut at
+    # 1,966 games, +11.7 +/- 8.8; v70 audit I-08): the bonus of a quiet cutoff is min(170 * depth, 1500) instead of
     # depth^2, for main, continuation and pawn history. With depth^2 the decay
     # term of the update is zero for most updates (19.0% non-zero in the
     # audit's count), so the tables barely forget. Five engines read give 113
@@ -1981,8 +1983,8 @@ class Engine:
     # of the v71 toggles 726,943 -> 552,642. Screen:
     #   python3 match.py NNUE/shims/engine_histbonus.py cengine.py 5000 0 \
     #       --nodes 1750000 --workers 0 --seed 70 --sprt --sprt-min-pairs 1500
-    # Since v71 the defaults have TT_CUT_BONUS, KILLER_CLEAR and LMP_FORMULA
-    # on, so that command is the screen that decides.
+    # (seed 71 on the box). Since v71 the defaults have TT_CUT_BONUS,
+    # KILLER_CLEAR and LMP_FORMULA on.
     # False = node-exact with the code before it.
     HIST_BONUS = False
     # HIST_BONUS_CHIST_DIV (25.12.2026): the LMR_CHIST divisor while
