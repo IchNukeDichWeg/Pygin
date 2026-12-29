@@ -8,7 +8,7 @@ own neural net. It never calls another engine at runtime;
 representation, move generation and legality.
 
 ![Strength](https://img.shields.io/badge/placement-~3500_CCRL_Blitz-58a6ff)
-![Speed](https://img.shields.io/badge/speed_(v68)-6.0M_nps-58a6ff)
+![Chess960](https://img.shields.io/badge/Chess960-~3620_CCRL_FRC-58a6ff)
 ![Versions](https://img.shields.io/badge/versions-71-8b949e)
 ![C--era_gains](https://img.shields.io/badge/C--era_gains-%2B866_Elo-f0883e)
 ![Source](https://img.shields.io/badge/source-MIT-green)
@@ -19,9 +19,9 @@ representation, move generation and legality.
 ### At a glance
 
 <table>
-<tr><td><b>~3500</b></td><td>CCRL Blitz placement of v71, &plusmn;9</td><td><b>5.98M nps</b></td><td>v68; the net costs ~28% of it</td></tr>
+<tr><td><b>~3500</b></td><td>CCRL Blitz placement of v71, &plusmn;9</td><td><b>~3620</b></td><td>CCRL Chess960 placement of v71, &plusmn;20</td></tr>
 <tr><td><b>~+866 Elo</b></td><td>A/B-confirmed, v31&rarr;v71</td><td><b>22 ply</b></td><td>from startpos in 5 s (v71)</td></tr>
-<tr><td><b>+171.07 Elo</b></td><td>v70&rarr;v71, the largest C-era step</td><td><b>1.16&times;</b></td><td>v68 single-thread vs v31</td></tr>
+<tr><td><b>+171.07 Elo</b></td><td>v70&rarr;v71, the largest C-era step</td><td><b>34.2%</b></td><td>against full-strength Stockfish 19 minus one pawn</td></tr>
 <tr><td><b>+561 Elo</b></td><td>since the net, v57&rarr;v71</td><td><b>1 dependency</b></td><td><code>python-chess</code> only</td></tr>
 </table>
 
