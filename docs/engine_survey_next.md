@@ -76,7 +76,7 @@ Built on 30.12.2026, PENDING at 10+0.1 on top of the v72 package unless noted:
   NULL 30.12.2026, −1.91 ±3.8 over 10,000 games.
 - `LMR_CHECK`: late quiet checks are reduced too, by one ply less.
 - `CONT_LMR`: a reduced move that is searched again at full depth updates the
-  continuation history.
+  continuation history. NULL 30.12.2026, +1.02 ±2.7 over 20,000 games.
 - `QUIET_HIST_PRUNE` (rank 5 above): skip quiets with a very bad history at
   depth 1 to 4.
 - `CUTNODE_LMR = 2`: the cut-node reduction with correct cut and all labels.

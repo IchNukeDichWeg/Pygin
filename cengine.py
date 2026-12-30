@@ -1935,7 +1935,8 @@ class Engine:
     LMR_FAILHIGH = False       # +1 ply after three cutoffs at the child ply;
                                # NULL 30.12.2026, -1.91 +/- 3.8, 10,000 games
     LMR_CHECK = False          # late quiet checks are reduced too, 1 ply less
-    CONT_LMR = False           # an LMR re-search writes the continuation rows
+    CONT_LMR = False           # an LMR re-search writes the continuation rows;
+                               # NULL 30.12.2026, +1.02 +/- 2.7, 20,000 games
     QUIET_HIST_PRUNE = 0       # K: skip a quiet with history < -K * depth
     # (the sixth is CUTNODE_LMR = 2: NULL 30.12.2026, +0.24 +/- 3.9, 10,000 games)
     # RESEARCH_ADJ (20.12.2026, NULL 21.12.2026: +3.09 +/- 4.1 over 10,000
