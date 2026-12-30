@@ -2314,6 +2314,8 @@ class Engine:
     # rule, because CLOCK_V2 was never measured there: `go movestogo`, and a
     # clock without increment, where it would leave under 1 s after 100 moves
     # of a 3+0 game (the old rule about 23 s; simulated, 28.12.2026).
+    # CLOCK_FLOOR 18, which keeps more clock for the moves after 40, was
+    # REJECTED on 30.12.2026: -11.24 +/- 6.0 over 4,266 games at 10+0.1.
     # Ceiling: own moves are counted from the moves sent with the position. A
     # GUI that sends a bare FEN each move stays at the first-move share, which
     # is the careful side.

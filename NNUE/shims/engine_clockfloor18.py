@@ -2,6 +2,8 @@
 
 v71 exactly (cengine defaults), with one variable changed.
 
+REJECTED on 30.12.2026: -11.24 +/- 6.0 over 4,266 games at 10+0.1, LLR -2.957.
+
 CLOCK_V2 spends at least 1/13.1 of the clock per move from about move 15 on.
 This arm spends 1/18, so the early moves get less and the later ones more.
 
