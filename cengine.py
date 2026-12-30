@@ -2035,7 +2035,8 @@ class Engine:
     # Range 256..32768, checked before the setter call.
     HIST_BONUS_CHIST_DIV = 4096
 
-    # TT_KEEP_MOVE (29.12.2026, PENDING, --nodes 1.75M vs v71): a fail-low
+    # TT_KEEP_MOVE (29.12.2026; PASSED 30.12.2026 at 10+0.1 vs v71, +12.10
+    # +/- 5.8 at an early stop; on with the next version): a fail-low
     # store keeps the move that the same position's TT entry already holds,
     # and stores none when there is none. No move of a fail-low node is proven
     # better than another, so its "best" move is a guess that the next visit

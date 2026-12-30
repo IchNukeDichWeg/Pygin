@@ -4374,7 +4374,8 @@ static inline void corr_full_update(int t, CfKeys k, int diff, int depth)
     cf_ewma(&g_cf_np[t][1][k.b], diff, w);
 }
 
-/* TT_KEEP_MOVE (29.12.2026, PENDING). A fail-low node proves no move better
+/* TT_KEEP_MOVE (29.12.2026; PASSED 30.12.2026 at 10+0.1 vs v71, +12.10
+ * +/- 5.8 at an early stop; on with the next version). A fail-low node proves no move better
  * than another: its best_move is the one with the highest upper bound. With
  * this on, a fail-low store in negamax keeps the move the same position's
  * entry already holds and stores none when there is none, as Stockfish does.
