@@ -81,7 +81,7 @@ Built on 30.12.2026, PENDING at 10+0.1 on top of the v72 package unless noted:
   depth 1 to 4.
 - `CUTNODE_LMR = 2`: the cut-node reduction with correct cut and all labels.
   The first test ran with labels that marked 96% of the zero-window nodes as cut
-  nodes.
+  nodes. NULL 30.12.2026, +0.24 ±3.9 over 10,000 games.
 
 Built on 25.12.2026 from the v70 audit:
 
