@@ -2315,7 +2315,8 @@ class Engine:
                                              # OFF restores the v61 window
                                              # (flat delta, 2x growth, no
                                              # midpoint pull) for A/B only.
-    # ASP_DEPTH_CUT (29.12.2026, PENDING, --nodes 1.75M vs v71): after a
+    # ASP_DEPTH_CUT (29.12.2026; NULL 30.12.2026 at 10+0.1 vs v71, -0.87 +/-
+    # 4.0 over 10,000 games, stays off): after a
     # fail-high the re-search runs one ply shallower, up to three, and at full
     # depth again after a fail-low or in the full-window fallback. The root
     # move has just proven better than expected, so the re-search mostly pays

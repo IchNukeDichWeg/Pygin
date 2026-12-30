@@ -117,7 +117,7 @@ main. The sections in 4 still describe the ideas as of the first pass.
 | 4.5 Correction history | CORR_FULL | REJECTED twice | −99.90 ±8.2 (undamped), −66.63 ±8.1 (damped); likely causes in [engine_survey_corr.md](engine_survey_corr.md) |
 | 4.5 Correction history, the minimal port | CORR_FULL 3 | SCREEN PASSED | 30.12.2026: +41.46 ±6.8 over 3,014 games at 1.75M nodes, stopped early; corrected first, learned against the corrected eval |
 | A fail-low store keeps the old TT move | TT_KEEP_MOVE | PASSED | +12.10 ±5.8 at 10+0.1, stopped early 30.12.2026; on with the next version. Built 29.12.2026: a fail-low store keeps the entry's move, or stores none |
-| Shallower root re-search after a fail-high | ASP_DEPTH_CUT | PENDING | built 29.12.2026 |
+| Shallower root re-search after a fail-high | ASP_DEPTH_CUT | NULL | −0.87 ±4.0 over 10,000 games at 10+0.1, 30.12.2026 |
 | 4.6 Double extension | SE_DOUBLE | NULL | +1.63 ±3.9 over 10,000 games |
 | 4.11 NMP at cut nodes | NMP_CUT | REJECTED | −4.99 ±4.5, H0 at 8,912 games |
 | 4.12 Hindsight | HINDSIGHT | mode 1 NULL; mode 2 (net offset removed) screen ACCEPT, not confirmed | mode 1 +1.29 ±4.3; mode 2 +8.24 ±4.7, 7,419 games at 1.75M nodes, stopped early, LLR +2.961; confirm −1.60 ±3.8 over 10,000 games at 50+0.5 |
