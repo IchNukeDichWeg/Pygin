@@ -71,7 +71,7 @@ depth 4 to 8; screen ACCEPT 24.12.2026; CONFIRMED at 50+0.5,
 Built on 30.12.2026, PENDING at 10+0.1 on top of the v72 package unless noted:
 
 - `LMR_TTCAP`: one ply more reduction for late quiets when the table move is a
-  capture.
+  capture. NULL 30.12.2026, +1.60 ±3.8 over 10,000 games.
 - `LMR_FAILHIGH`: one ply more when the child ply already had three cutoffs.
   NULL 30.12.2026, −1.91 ±3.8 over 10,000 games.
 - `LMR_CHECK`: late quiet checks are reduced too, by one ply less.
