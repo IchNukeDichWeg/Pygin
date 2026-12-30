@@ -4238,7 +4238,7 @@ static inline void corr_update(const Board* b, int diff, int depth)
  * entry * |bonus| / 1024, so entries live in +-1024; the correction is
  * (2*pawn + np_white + np_black) * 25 / 1024, at most 100 cp by
  * construction. Locally: mean 28 cp, 0.1% at the cap.
- * CORR_FULL mode 3 (29.12.2026, PENDING): mode 2's tables, gravity and
+ * CORR_FULL mode 3 (29.12.2026, SCREEN PASSED, see cengine.py): mode 2's tables, gravity and
  * read-out, in the order every surveyed engine uses. Modes 1 and 2 differed
  * from them in three places (docs/engine_survey_corr.md, variant V1):
  *   - the raw eval is corrected FIRST and the TT value then replaces the

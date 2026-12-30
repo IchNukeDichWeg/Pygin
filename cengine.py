@@ -1543,7 +1543,9 @@ class Engine:
     # per game. Independent of CORR_HIST (FI-109, pawn-only, prune_eval
     # only), which stays off. 18 of 22 surveyed engines. False = v67
     # node-exact.
-    # 3 (29.12.2026, PENDING, --nodes 1.75M vs v71): mode 2's tables with the
+    # 3 (29.12.2026, SCREEN PASSED 30.12.2026 vs v71: +41.46 +/- 6.8 over
+    # 3,014 games at 1.75M nodes, LLR +6.69, stopped early, so the size reads
+    # high; goes into the v72 package): mode 2's tables with the
     # three code differences to the other engines removed: correct the raw
     # eval first and let the TT value replace it, learn against the corrected
     # eval, and let a capture block the update only when it raised alpha.
