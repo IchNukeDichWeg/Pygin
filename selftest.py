@@ -1836,6 +1836,18 @@ check("tune constants: each of the 16 moves the tree, the default comes back, a 
       f"nodes {_tnl[0][1]} / {_tnl[0][2]} after, refused {_tnl[0][3]}, without effect: {_tnl[0][4]}"
       if _tnl else "run failed: " + _tn.stderr[-200:])
 
+# The six quiet-move ideas of 30.12.2026: each must move the tree on top of
+# HIST_BONUS (QUIET_HIST_PRUNE needs its larger history values).
+_qi0 = _toggle_nodes2(["HIST_BONUS"])
+_qi1 = _toggle_nodes2(["HIST_BONUS", "CUTNODE_LMR"])
+_qi = {_v: _toggle_nodes2(["HIST_BONUS", _v]) for _v in
+       ("LMR_TTCAP", "LMR_FAILHIGH", "LMR_CHECK", "CONT_LMR",
+        "QUIET_HIST_PRUNE = 1000", "CUTNODE_LMR = 2")}
+check("LMR_TTCAP, LMR_FAILHIGH, LMR_CHECK, CONT_LMR, QUIET_HIST_PRUNE, CUTNODE_LMR 2: each moves the tree (2 positions, d12)",
+      None not in (_qi0, _qi1, *_qi.values())
+      and _qi0 not in _qi.values() and _qi["CUTNODE_LMR = 2"] != _qi1,
+      f"default {_qi0}, " + ", ".join(f"{_k} {_n}" for _k, _n in _qi.items()))
+
 # HIST_BONUS_CHIST_DIV must reach the C side: on top of HIST_BONUS another
 # divisor gives another tree. With HIST_BONUS off the divisor is not read, so
 # the tree must not move.

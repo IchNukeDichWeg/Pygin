@@ -68,6 +68,20 @@ depth 4 to 8; screen ACCEPT 24.12.2026; CONFIRMED at 50+0.5,
 +5.49 ±3.8 over 10,000 games, on in v71). The screen of
 `RFP_DEPTH` 8 (reverse futility pruning to depth 8, now 6) is in box run 5.
 
+Built on 30.12.2026, all PENDING at 10+0.1 on top of the v72 package:
+
+- `LMR_TTCAP`: one ply more reduction for late quiets when the table move is a
+  capture.
+- `LMR_FAILHIGH`: one ply more when the child ply already had three cutoffs.
+- `LMR_CHECK`: late quiet checks are reduced too, by one ply less.
+- `CONT_LMR`: a reduced move that is searched again at full depth updates the
+  continuation history.
+- `QUIET_HIST_PRUNE` (rank 5 above): skip quiets with a very bad history at
+  depth 1 to 4.
+- `CUTNODE_LMR = 2`: the cut-node reduction with correct cut and all labels.
+  The first test ran with labels that marked 96% of the zero-window nodes as cut
+  nodes.
+
 Built on 25.12.2026 from the v70 audit:
 
 - `LMP_FORMULA` (I-04): one late move pruning limit of 3 + depth^2 quiets for

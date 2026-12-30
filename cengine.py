@@ -1928,6 +1928,14 @@ class Engine:
     # the futility value instead of staying at the best searched score.
     # False = v69 node-exact.
     FUT_BEST = False
+    # Six quiet-move ideas (30.12.2026, PENDING, 10+0.1 on top of the v72
+    # package; csearch.c has the rules). Off = v71 node-exact.
+    LMR_TTCAP = False          # late quiets: +1 ply when the TT move captures
+    LMR_FAILHIGH = False       # +1 ply after three cutoffs at the child ply
+    LMR_CHECK = False          # late quiet checks are reduced too, 1 ply less
+    CONT_LMR = False           # an LMR re-search writes the continuation rows
+    QUIET_HIST_PRUNE = 0       # K: skip a quiet with history < -K * depth
+    # (the sixth is CUTNODE_LMR = 2)
     # RESEARCH_ADJ (20.12.2026, NULL 21.12.2026: +3.09 +/- 4.1 over 10,000
     # games at 1.75M nodes vs v69, LLR +1.06, in null bundle list 2; engine survey
     # 4.17, JustBot +7.29 / +3.67): a reduced scout that beats alpha is
@@ -2490,8 +2498,8 @@ class Engine:
 
         lib = ctypes.CDLL(os.path.join(_DIR, self.CSEARCH_SO))
         # BUG-04: must match the NEWEST abi whose exports this file calls
-        # (abi 94 = set_tune; 93 = set_tt_keep_move, set_corr_full(3); 92 = set_hist_bonus(2); 91 = set_hist_bonus; 90 = set_lmp_formula; 89 = set_lazy_cantwin; 88 = set_cycle_pv(2); 87 = set_cycle_pv; 86 = set_lmp_deep; 85 = set_fut_lmr; 84 = set_hindsight(2); 83 = set_lmp_check; 82 = set_alpha_raise; 81 = set_threat_hist_qs; 80 = set_qs_lazy_bound; 79 = set_fut_improving; 78 = cs_pv_walk; 77 = set_eval_swing_hist; 76 = set_probcut_store; 75 = set_multicut_score; 74 = set_research_adj; 73 = set_fut_best; 72 = set_tt_eval_early; 71 = set_malus_shrink; 70 = set_killer_clear; 69 = set_tt_cut_bonus; 68 = set_threat_hist; 67 = set_cont_46; 66 = set_tt_ways; 65 = set_nn_finny; 64 = set_qs_lazy_nnue; 63 = set_se_params; 62 = set_prior_cm; 61 = set_lmr_chist; 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
-        if lib.csearch_abi() < 94:
+        # (abi 95 = set_lmr_ttcap and four more; 94 = set_tune; 93 = set_tt_keep_move, set_corr_full(3); 92 = set_hist_bonus(2); 91 = set_hist_bonus; 90 = set_lmp_formula; 89 = set_lazy_cantwin; 88 = set_cycle_pv(2); 87 = set_cycle_pv; 86 = set_lmp_deep; 85 = set_fut_lmr; 84 = set_hindsight(2); 83 = set_lmp_check; 82 = set_alpha_raise; 81 = set_threat_hist_qs; 80 = set_qs_lazy_bound; 79 = set_fut_improving; 78 = cs_pv_walk; 77 = set_eval_swing_hist; 76 = set_probcut_store; 75 = set_multicut_score; 74 = set_research_adj; 73 = set_fut_best; 72 = set_tt_eval_early; 71 = set_malus_shrink; 70 = set_killer_clear; 69 = set_tt_cut_bonus; 68 = set_threat_hist; 67 = set_cont_46; 66 = set_tt_ways; 65 = set_nn_finny; 64 = set_qs_lazy_nnue; 63 = set_se_params; 62 = set_prior_cm; 61 = set_lmr_chist; 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
+        if lib.csearch_abi() < 95:
             raise RuntimeError("csearch.so too old -- rebuild via ./setup.sh")
         # FI-27: csearch.so links its OWN eval_c.c -- a shortcut rebuild that
         # touched eval_c without relinking csearch would silently drift the
@@ -2525,7 +2533,7 @@ class Engine:
               self.SIMPLIFY_THRESHOLD, self.CHECK_EXT_BUDGET, self.PV_EXACT,
               self.SCORE_HYGIENE, self.EP_FILTER, self.QS_EVICT_MAX,
               self.CB2, self.CANTWIN, self.NULL_VERIFY, self.LMR_HIST,
-              self.TT_EVAL_SHARPEN, self.SEE_PRUNE, self.SEE_SCALED_K, self.SEE_QUIET_K2, self.NNUE_MATSCALE, self.NNUE_TEMPO, self.NNUE_FINNY, self.TT_WAYS, self.CONT_HIST_46, self.THREAT_HIST, self.TT_CUT_BONUS, self.KILLER_CLEAR, self.MALUS_SHRINK, self.TT_EVAL_EARLY, self.FUT_BEST, self.RESEARCH_ADJ, self.ALPHA_RAISE, self.MULTICUT_SCORE, self.PROBCUT_STORE, self.LMP_CHECK, self.FUT_LMR, self.LMP_DEEP, self.LMP_FORMULA, self.HIST_BONUS, self.HIST_BONUS_CHIST_DIV, self.CYCLE_PV, self.LAZY_CANTWIN, self.EVAL_SWING_HIST, self.FUT_IMPROVING, self.QS_LAZY_BOUND, self.THREAT_HIST_QS, self.ROOT_ORDER,
+              self.TT_EVAL_SHARPEN, self.SEE_PRUNE, self.SEE_SCALED_K, self.SEE_QUIET_K2, self.NNUE_MATSCALE, self.NNUE_TEMPO, self.NNUE_FINNY, self.TT_WAYS, self.CONT_HIST_46, self.THREAT_HIST, self.TT_CUT_BONUS, self.KILLER_CLEAR, self.MALUS_SHRINK, self.TT_EVAL_EARLY, self.FUT_BEST, self.RESEARCH_ADJ, self.LMR_TTCAP, self.LMR_FAILHIGH, self.LMR_CHECK, self.CONT_LMR, self.QUIET_HIST_PRUNE, self.ALPHA_RAISE, self.MULTICUT_SCORE, self.PROBCUT_STORE, self.LMP_CHECK, self.FUT_LMR, self.LMP_DEEP, self.LMP_FORMULA, self.HIST_BONUS, self.HIST_BONUS_CHIST_DIV, self.CYCLE_PV, self.LAZY_CANTWIN, self.EVAL_SWING_HIST, self.FUT_IMPROVING, self.QS_LAZY_BOUND, self.THREAT_HIST_QS, self.ROOT_ORDER,
               self.TT_BITS, self.TT_KEEP_WARM, self.HIST_PRUNE,
               self.QS_TT_SHARPEN, self.QS_KEEP_MOVE, self.CYCLE_DETECT,
               self.QS_BETA_NARROW, self.QS_TTM_EXEMPT, self.QS_CHK_D1,
@@ -2703,6 +2711,11 @@ class Engine:
         lib.set_tt_eval_early(1 if self.TT_EVAL_EARLY else 0)      # TT_EVAL_EARLY
         lib.set_fut_best(1 if self.FUT_BEST else 0)                # FUT_BEST
         lib.set_research_adj(1 if self.RESEARCH_ADJ else 0)        # RESEARCH_ADJ
+        lib.set_lmr_ttcap(1 if self.LMR_TTCAP else 0)              # LMR_TTCAP
+        lib.set_lmr_failhigh(1 if self.LMR_FAILHIGH else 0)        # LMR_FAILHIGH
+        lib.set_lmr_check(1 if self.LMR_CHECK else 0)              # LMR_CHECK
+        lib.set_cont_lmr(1 if self.CONT_LMR else 0)                # CONT_LMR
+        lib.set_quiet_hist_prune(int(self.QUIET_HIST_PRUNE))       # QUIET_HIST_PRUNE
         lib.set_alpha_raise(1 if self.ALPHA_RAISE else 0)          # ALPHA_RAISE
         lib.set_multicut_score(1 if self.MULTICUT_SCORE else 0)    # MULTICUT_SCORE
         lib.set_probcut_store(1 if self.PROBCUT_STORE else 0)      # PROBCUT_STORE
@@ -2770,7 +2783,7 @@ class Engine:
         lib.set_qs_ttfirst(1 if self.QS_TTFIRST else 0)             # FI-67
         lib.set_rep_strict(1 if self.REP_STRICT else 0)             # FI-89
         lib.set_qs_see_margin(int(self.QS_SEE_MARGIN))              # FI-90
-        lib.set_cutnode_lmr(1 if self.CUTNODE_LMR else 0)           # FI-103
+        lib.set_cutnode_lmr(int(self.CUTNODE_LMR))           # FI-103
         lib.set_ttpv_lmr(1 if self.TTPV_LMR else 0)                 # FI-104
         lib.set_razor(int(self.RAZOR_MARGIN), int(self.RAZOR_DEPTH))  # FI-106
         lib.set_probcut(int(self.PROBCUT_MARGIN), int(self.PROBCUT_DEPTH),

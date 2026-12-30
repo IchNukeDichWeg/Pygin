@@ -1960,6 +1960,7 @@ typedef struct {
     int hs_red[CS_MAXPLY + 8];
     int hs_eval[CS_MAXPLY + 8];
     uint32_t excl[CS_MAXPLY + 8];
+    int fh_cnt[CS_MAXPLY + 8];
     uint8_t pq[CS_MAXPLY + 8];
     uint64_t thr[CS_MAXPLY + 8];
     uint64_t path[CS_MAXPLY + 62];
@@ -1992,6 +1993,7 @@ static __thread SearchTLS g_tls;
 #define g_hs_red (g_tls.hs_red)
 #define g_hs_eval (g_tls.hs_eval)
 #define g_excl (g_tls.excl)
+#define g_fh_cnt (g_tls.fh_cnt)
 #define g_pq (g_tls.pq)
 #define g_thr (g_tls.thr)
 #define g_path (g_tls.path)
@@ -3164,6 +3166,35 @@ void set_tt_eval_early(int v) { g_tt_eval_early = v ? 1 : 0; }
 static int g_fut_best = 0;
 void set_fut_best(int v) { g_fut_best = v ? 1 : 0; }
 
+/* Five quiet-move ideas (30.12.2026, PENDING, 10+0.1 on top of the v72
+ * package; docs/engine_survey_next.md). Each 0 = node-exact with v71.
+ *   LMR_TTCAP    late quiets get one ply more reduction when the TT move is a
+ *                capture (Stockfish, Obsidian, Weiss).
+ *   LMR_FAILHIGH one ply more when the child ply has had more than two
+ *                cutoffs since this node's parent was entered. As in
+ *                Stockfish's cutoffCnt that counts the children of earlier
+ *                sibling nodes and of the singular search too.
+ *   LMR_CHECK    late quiet checks enter LMR too, with one ply less.
+ *   CONT_LMR     a reduced quiet that beat alpha and was searched again at
+ *                full depth writes the continuation rows: + if it still
+ *                holds, - if not (Stockfish, Obsidian).
+ *   QUIET_HIST_PRUNE  K > 0: skip a quiet at depth <= 4 when its history plus
+ *                both continuation rows is below -K * depth. FI-23 lost with
+ *                one depth^2 table under the old eval; the tables are others
+ *                now. Needs HIST_BONUS to reach such values. */
+static int g_lmr_ttcap = 0;
+void set_lmr_ttcap(int v) { g_lmr_ttcap = v ? 1 : 0; }
+static int g_lmr_failhigh = 0;
+void set_lmr_failhigh(int v) { g_lmr_failhigh = v ? 1 : 0; }
+/* g_fh_cnt: in SearchTLS */                       /* cutoffs per ply */
+static int g_lmr_check = 0;
+void set_lmr_check(int v) { g_lmr_check = v ? 1 : 0; }
+static int g_cont_lmr = 0;
+void set_cont_lmr(int v) { g_cont_lmr = v ? 1 : 0; }
+static int g_quiet_hist_prune = 0;
+void set_quiet_hist_prune(int k) { g_quiet_hist_prune = k > 0 ? k : 0; }
+#define QHP_DEPTH 4
+
 /* RESEARCH_ADJ (20.12.2026, NULL 21.12.2026: +3.09 +/- 4.1 at 1.75M nodes
  * vs v69, null bundle list 2; engine survey
  * 4.17, JustBot PR 194: +7.29 at 8+0.08, +3.67 at 40+0.4): when a reduced
@@ -4109,7 +4140,11 @@ void set_prune(int v) { g_prune = v; }
  * lets this be aggressive without over-reducing lines that once mattered, and
  * FI-105/FI-107 cannot be honestly tested until the signal exists at all. */
 static int g_cutnode_lmr = 0;
-void set_cutnode_lmr(int v) { g_cutnode_lmr = v ? 1 : 0; }
+/* 2 (30.12.2026, PENDING) = the same term with the cut/all labels of NMP_CUT.
+ * Under the old labels 96.1% of the zero-window nodes were "cut" nodes, so
+ * value 1 only reduced everything by one ply more. */
+void set_cutnode_lmr(int v) { g_cutnode_lmr = v == 2 ? 2 : (v ? 1 : 0); }
+#define CUT_LABELS (g_nmp_cut || g_cutnode_lmr == 2)
 
 /* FI-104 (R10 wave 1): ttPv -- remember which nodes were ever on a PV, and
  * reduce them LESS, permanently.
@@ -6156,7 +6191,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             g_pq[ply + 1] = 0;               /* PRIOR_CM: no prior move */
             int ns = -negamax(&c, depth - 1 - R, -beta, -beta + 1, ply + 1,
                               0xFFFFFFFF, 0, 0, chk, srb,
-                              g_nmp_cut ? 0 : 1);   /* FI-103; NMP_CUT: the
+                              CUT_LABELS ? 0 : 1);  /* FI-103; NMP_CUT: the
                                                      * null child is an
                                                      * expected ALL node */
             if (CS_UNWINDING()) return 0;            /* ns is garbage */
@@ -6256,7 +6291,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                 g_pq[ply + 1] = 0;               /* PRIOR_CM: a capture */
                 v = -negamax(&c, depth - g_probcut_red, -pbeta, -pbeta + 1,
                              ply + 1, pcp, gc, 0, chk, srb,
-                             g_nmp_cut ? !cutnode : 0);   /* NMP_CUT: SF label */
+                             CUT_LABELS ? !cutnode : 0);   /* NMP_CUT: SF label */
                 if (CS_UNWINDING()) return 0;
                 if (v >= pbeta && g_probcut_store && g_use_tt && tte) {
                     /* PROBCUT_STORE: v is a bound at the verified depth */
@@ -6433,6 +6468,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         if (g_improving && !improving)
             lmp_lim = lmp_lim / 2 > 14 ? lmp_lim / 2 : 14;
     }
+    if (g_lmr_failhigh) g_fh_cnt[ply + 2] = 0;       /* LMR_FAILHIGH */
     CheckInfo ci; int ci_state = 0;      /* XFUT: 0 not built, 1 built */
     for (int i = 0; ; i++) {
         uint32_t m;
@@ -6533,6 +6569,15 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                    < -g_see_quiet * depth * depth)
             continue;
 
+        if (g_quiet_hist_prune && quiet && !is_pv && !in_chk && !gives_check
+                && depth <= QHP_DEPTH && best > -MATE_THRESH) {  /* QUIET_HIST_PRUNE */
+            int hs = *hist_ref(b->turn, ((m & 63) << 6) | ((m >> 6) & 63), thr);
+            int ck = cont_pc(color, m);
+            if (ch1) hs += ch1[ck];
+            if (ch2) hs += ch2[ck];
+            if (hs < -g_quiet_hist_prune * depth) continue;
+        }
+
         if (g_prune && quiet && !is_pv && !in_chk && !gives_check && depth == 1
                 && best > -MATE_THRESH
                 && prune_eval + g_fut_margin
@@ -6553,7 +6598,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             caps_tried[nct++] = m;                   /* CAPT_HIST */
         }
 
-        /* P-01 check extension (never combines with LMR: R needs !gives_check)
+        /* P-01 check extension (off since v70; with LMR_CHECK it can meet LMR)
          * + P-43 single-reply (node-level; can stack, but n==1 => one line). */
         int ext = (g_check_ext && gives_check && chk > 0) ? 1 : 0;
         int nd = depth - 1 + ext + sr_ext;
@@ -6562,13 +6607,19 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         int child_chk = chk - ext;
         int child_srb = srb - sr_ext;
 
-        /* late-move reduction on quiet, late, non-checking moves */
+        /* late-move reduction on quiet, late moves; checks only with LMR_CHECK */
         int R = 0;
-        if (g_prune && depth >= 3 && i >= 3 && !in_chk && !gives_check
+        if (g_prune && depth >= 3 && i >= 3 && !in_chk
+                && (!gives_check || (g_lmr_check && quiet))
                 && (quiet || (g_lmr_badcap && badcap))) {   /* FI-64 */
             R = g_lmr[depth < 64 ? depth : 63][i < 64 ? i : 63];
             if (is_pv && R) R--;
             if (g_cutnode_lmr && cutnode && !is_pv) R++;   /* FI-103 */
+            if (g_lmr_ttcap && quiet && tt_move              /* LMR_TTCAP */
+                    && ((b->occ[b->turn ^ 1] >> ((tt_move >> 6) & 63)) & 1))
+                R++;
+            if (g_lmr_failhigh && g_fh_cnt[ply + 1] > 2) R++; /* LMR_FAILHIGH */
+            if (gives_check && R) R--;                       /* LMR_CHECK */
             if (g_ttpv_lmr && ttpv && R) R--;             /* FI-104 */
             if (g_improving && !improving) R++;      /* P-04: sharpen declining lines */
             if (g_lmr_chist && quiet) {              /* LMR_CHIST */
@@ -6618,9 +6669,9 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
          * expects a cut; an unreduced scout and the re-search after a
          * reduced fail-high flip the parent's label. Off: v67's labels
          * (first child inherits, every scout is a cut node). */
-        int cn_first = g_nmp_cut ? (!is_pv && !cutnode) : cutnode;
-        int cn_scout = g_nmp_cut ? (R ? 1 : !cutnode) : 1;
-        int cn_full  = g_nmp_cut ? !cutnode : 1;
+        int cn_first = CUT_LABELS ? (!is_pv && !cutnode) : cutnode;
+        int cn_scout = CUT_LABELS ? (R ? 1 : !cutnode) : 1;
+        int cn_full  = CUT_LABELS ? !cutnode : 1;
         if (i == 0) {
             v = -negamax(&c, nd, -beta, -alpha, ply + 1, cp, gives_check, child_hmc, child_chk, child_srb, cn_first);
         } else {                                     /* PVS scout (reduced) */
@@ -6633,8 +6684,15 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                     if (ply + depth + 16 < CS_MAXPLY) nd++;
                 } else if (v < best + RESEARCH_SHALLOW) nd--;
             }
-            if (R && v > alpha && nd > rd)           /* reduced scout beat alpha */
+            if (R && v > alpha && nd > rd) {         /* reduced scout beat alpha */
                 v = -negamax(&c, nd, -alpha - 1, -alpha, ply + 1, cp, gives_check, child_hmc, child_chk, child_srb, cn_full);
+                if (g_cont_lmr && quiet && !CS_UNWINDING()) { /* CONT_LMR */
+                    int bb = v > alpha ? hist_bonus(depth) : -hist_bonus(depth);
+                    int ck = cont_pc(color, m);
+                    if (ch1w) cont_update(&ch1w[ck], bb);
+                    if (ch2w) cont_update(&ch2w[ck], bb);
+                }
+            }
             if (v > alpha && v < beta)               /* full-window PV re-search */
                 v = -negamax(&c, nd, -beta, -alpha, ply + 1, cp, gives_check, child_hmc, child_chk, child_srb, 0);
         }
@@ -6653,6 +6711,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         }
         if (v > alpha) alpha = v;
         if (alpha >= beta) {                         /* fail-hard cutoff */
+            if (g_lmr_failhigh) g_fh_cnt[ply]++;     /* LMR_FAILHIGH */
             if (g_capt_hist) {                       /* CAPT_HIST: the cutter
                                                       * (if a capture) gains,
                                                       * every other searched
@@ -6911,6 +6970,8 @@ static uint32_t root_search(const Board* rb, int depth, int alpha, int beta,
     uint64_t key = board_key(&b);
     g_path[0] = key;
     g_se_rdepth = depth;                 /* SINGULAR_EXT: ply < 2*depth */
+    g_fh_cnt[1] = g_fh_cnt[2] = 0;       /* LMR_FAILHIGH: a node clears only
+                                          * ply + 2, so the root clears these */
     if (g_use_nnue)          /* FI-15: seed the per-thread accumulator stack
                               * (root_search is the shared entry for the main
                               * thread AND every SMP helper -- __thread) */
@@ -7439,7 +7500,10 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 94; }  /* 94 = set_tune;
+int csearch_abi(void) { return 95; }  /* 95 = set_lmr_ttcap, set_lmr_failhigh, set_lmr_check,
+                                       *      set_cont_lmr, set_quiet_hist_prune,
+                                       *      set_cutnode_lmr(2);
+                                       * 94 = set_tune;
                                        * 93 = set_tt_keep_move, set_corr_full(3);
                                        * 92 = set_hist_bonus(2);
                                        * 91 = set_hist_bonus;
