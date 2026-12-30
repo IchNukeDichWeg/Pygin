@@ -766,18 +766,15 @@ def main():
         return
     engine.pv_uci = True                     # UCI pv format
     engine.move_overhead_ms = 40             # FI-13b: UCI Move Overhead
-    # P-26: shadow copies of the paired C-side tuning values (set_rfp and
-    # set_null_move each set two values; UCI options arrive one at a time).
+    # P-26: shadow copies of the paired C-side tuning values (set_rfp sets
+    # two values; UCI options arrive one at a time).
     # FB-06: PUSH them once so Python is authoritative -- if a C default ever
     # drifts, the first setoption would otherwise pair a stale shadow with it.
     engine.premove_on = False                # PM-01 (opt-in)
     # FB-56: the class attributes; selftest.py checks them against the C table.
     engine._rfp_margin = int(engine.RFP_MARGIN)
     engine._rfp_depth = int(engine.RFP_DEPTH)
-    engine._null_base = int(engine.NULL_BASE)   # class attr = the
-    engine._null_div = int(engine.NULL_DIV)     # armed/swept value
     engine._lib.set_rfp(engine._rfp_margin, engine._rfp_depth)
-    engine._lib.set_null_move(engine._null_base, engine._null_div)
     # UCI_Chess960: the board carries the rule set, so every later step --
     # FEN castling (X-FEN or Shredder), move parsing, the C core's encoding
     # and the bestmove/pv strings -- follows from python-chess's chess960
@@ -1358,11 +1355,9 @@ def main():
                 elif name == "lmrdiv":
                     engine._lib.set_lmr_div(int(value))
                 elif name == "nullbase":
-                    engine._lib.set_null_move(int(value), engine._null_div)
-                    engine._null_base = int(value)
+                    engine.retune("NULL_BASE", int(value))
                 elif name == "nulldiv":
-                    engine._lib.set_null_move(engine._null_base, int(value))
-                    engine._null_div = int(value)
+                    engine.retune("NULL_DIV", int(value))
                 elif name == "aspdelta":
                     engine.ASPIRATION_DELTA = int(value)
                 elif name == "softstable":

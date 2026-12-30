@@ -2166,12 +2166,50 @@ void set_hindsight(int v) { g_hindsight = v == 2 ? 2 : (v ? 1 : 0); }
 /* g_hs_red: in SearchTLS */
 /* g_hs_eval: in SearchTLS */
 
+/* TUNE CONSTANTS (30.12.2026): search constants that were literals, settable
+ * so that an SPSA tune can move them. Each has a class attribute of the same
+ * name in cengine.py, which pushes all of them; a value outside the range is
+ * refused here and raises there. At the defaults the search is node-exact with
+ * the literals. Values are integers; "x100" and "/256" name the fixed point. */
+enum { TN_LMR_BASE, TN_HIST_BONUS_SLOPE, TN_HIST_BONUS_CAP, TN_FUT_DECLINE,
+       TN_NULL_EVAL_DIV, TN_LMP_BASE, TN_LMP_SLOPE, TN_CORR_WEIGHT,
+       TN_CORR_GAIN, TN_IIR_MIN_DEPTH, TN_NULL_BASE, TN_NULL_DIV,
+       TN_SE_MARGIN, TN_COUNT };
+#define FUT_DECLINE_TIED (-1000)        /* FUT_DECLINE follows FUT_IMPROVING */
+static int g_tn[TN_COUNT] = {
+    75,                 /* LMR_BASE x100: the 0.75 of the LMR table */
+    170, 1500,          /* HIST_BONUS: min(slope * depth, cap) */
+    FUT_DECLINE_TIED,   /* futility margin term of a not-improving node, cp */
+    200,                /* NULL_EVALR: cp above beta per extra ply */
+    300, 100,           /* LMP_FORMULA x100: base + slope * depth^2 */
+    25,                 /* CORR_FULL 2 and 3: read-out weight, /1024 */
+    32,                 /* CORR_FULL 2 and 3: update gain, /256 */
+    4,                  /* IIR: smallest depth */
+    200, 400,           /* null move x100: R = base + depth / div */
+    200,                /* SINGEXT_MARGIN x100: cp per ply */
+};
+static const int TN_RANGE[TN_COUNT][2] = {
+    {0, 300}, {20, 1000}, {100, 8000}, {FUT_DECLINE_TIED, 400}, {50, 1000},
+    {0, 2000}, {20, 400}, {1, 100}, {4, 256}, {2, 20}, {0, 800}, {100, 2000},
+    {0, 800},
+};
+static void init_lmr(void);
+/* 1 = set, 0 = unknown id or out of range (nothing changed) */
+int set_tune(int id, int v)
+{
+    if (id < 0 || id >= TN_COUNT || v < TN_RANGE[id][0] || v > TN_RANGE[id][1])
+        return 0;
+    g_tn[id] = v;
+    if (id == TN_LMR_BASE) init_lmr();
+    return 1;
+}
+
 /* SINGULAR_EXT: 10.12.2026, PENDING screen vs v67 (engine survey 4.6).
  * Singular extensions as the modern package, not P-33's bare +1 (closed
  * 21.07.2026 on a mate-suite drop alone, never screened; deleted later).
  * At a non-root, not-in-check node of depth >= 7 whose TT entry is a
  * non-mate LOWER/EXACT bound at least depth-3 deep, search every move but
- * the TT move at (depth-1)/2 against sbeta = tt_value - g_se_margin*depth
+ * the TT move at (depth-1)/2 against sbeta = tt_value - SINGEXT_MARGIN*depth
  * (zero window, same ply, the TT move excluded). Then:
  *   all fail low (v < sbeta)  -> the TT move is singular: +1 ply for it
  *   v >= sbeta and sbeta >= beta, non-PV
@@ -2191,14 +2229,15 @@ void set_hindsight(int v) { g_hindsight = v == 2 ? 2 : (v ? 1 : 0); }
 static int g_singext = 0;
 void set_singular_ext(int v) { g_singext = v ? 1 : 0; }
 static int g_se_mind = 7;           /* min depth for the test */
-static int g_se_margin = 2;         /* sbeta drop, cp per ply of depth */
+                                    /* sbeta drop, cp per ply of depth:
+                                     * g_tn[TN_SE_MARGIN], x100 */
 /* SINGEXT_MIN_DEPTH / SINGEXT_MARGIN (14.12.2026): the two SINGULAR_EXT
  * constants above as setoptions, for a sweep on the box. Values outside a
  * sane range keep the default, so 7 / 2 stay node-exact. */
 void set_se_params(int mind, int margin)
 {
     g_se_mind = (mind >= 4 && mind <= 16) ? mind : 7;
-    g_se_margin = (margin >= 0 && margin <= 8) ? margin : 2;
+    set_tune(TN_SE_MARGIN, (margin >= 0 && margin <= 8) ? margin * 100 : 200);
 }
 /* g_excl: in SearchTLS */   /* 0 = no exclusion */
 /* g_se_rdepth: in SearchTLS */               /* root depth, this iter */
@@ -3257,7 +3296,7 @@ void set_alpha_raise(int v) { g_alpha_raise = v ? 1 : 0; }
  *                sized against depth^2 at depth 6 (36). A retry under this
  *                toggle must re-size it (x28: 1020 / 36).
  *   LMR_HIST     (off, and unread while LMR_CHIST is on) keeps its divisor.
- * Range: |bonus| <= 1500 and the cap of 16384 is unchanged, so the int16
+ * Range: |bonus| <= HIST_BONUS_CAP (8000 at most) and the cap of 16384 is unchanged, so the int16
  * rows stay in range.
  * Bench (depth 11): 683,814 -> 692,140. On top of the v71 toggles
  * (TT_CUT_BONUS, KILLER_CLEAR, LMP_DEEP): 726,943 -> 552,642, and
@@ -3266,8 +3305,6 @@ void set_alpha_raise(int v) { g_alpha_raise = v ? 1 : 0; }
  * Base: the v71 defaults, which have TT_CUT_BONUS on, so the scaled TT credit
  * is part of the screen.
  * Off = node-exact with the code before it. */
-#define HISTB_SLOPE   170
-#define HISTB_CAP     1500
 static int g_hist_bonus = 0;
 static int g_histb_lmr_div = 4096;       /* HIST_BONUS_CHIST_DIV */
 void set_hist_bonus(int v, int chist_div)
@@ -3279,8 +3316,8 @@ void set_hist_bonus(int v, int chist_div)
 static inline int hist_bonus(int depth)
 {
     if (!g_hist_bonus) return depth * depth;
-    int v = HISTB_SLOPE * depth;
-    return v > HISTB_CAP ? HISTB_CAP : v;
+    int v = g_tn[TN_HIST_BONUS_SLOPE] * depth, cap = g_tn[TN_HIST_BONUS_CAP];
+    return v > cap ? cap : v;
 }
 
 /* gravity update toward +-HIST_MAX (same shape as the Python history tables) */
@@ -3294,7 +3331,7 @@ static inline void hist_update(int color, int fromto, int bonus, uint64_t thr)
      * `go depth 245` or near-free iterations at a high halfmove clock.
      * Clamped HERE so every caller is covered; below depth 128 it never
      * fires, so search is unchanged. With HIST_BONUS on the bonus is at most
-     * 1500 and the clamp never fires. */
+     * HIST_BONUS_CAP (8000 at most) and the clamp never fires. */
     if (bonus > HIST_MAX) bonus = HIST_MAX;
     else if (bonus < -HIST_MAX) bonus = -HIST_MAX;
     int ab = bonus < 0 ? -bonus : bonus;
@@ -4260,7 +4297,8 @@ static inline int corr_full_read(int t, CfKeys k)
 {
     int v = 2 * g_cf_pawn[t][k.p] + g_cf_np[t][0][k.w] + g_cf_np[t][1][k.b];
     if (g_corr_full >= 2)
-        return v * 25 / 1024;                /* |v| <= 4096 -> <= 100 cp */
+        return v * g_tn[TN_CORR_WEIGHT] / 1024;   /* |v| <= 4096: 100 cp at
+                                                   * the default of 25 */
     v /= 4 * CORR_GRAIN;
     if (v >  g_cf_cap) v =  g_cf_cap;
     if (v < -g_cf_cap) v = -g_cf_cap;
@@ -4288,7 +4326,7 @@ static inline void corr_full_update(int t, CfKeys k, int diff, int depth)
 {
     int w = depth + 1 > 16 ? 16 : depth + 1;
     if (g_corr_full >= 2) {
-        int bonus = diff * depth / 8;
+        int bonus = diff * depth * g_tn[TN_CORR_GAIN] / 256;  /* 32 = 1/8 */
         if (bonus >  256) bonus =  256;
         if (bonus < -256) bonus = -256;
         cf_gravity(&g_cf_pawn[t][k.p], bonus);
@@ -4374,7 +4412,6 @@ void set_probcut(int margin, int depth, int red)
  * Toggle for the A/B vs the frozen Old Engine/31 baseline. */
 static int g_iir = 1;
 void set_iir(int v) { g_iir = v; }
-#define IIR_MIN_DEPTH 4
 
 /* P-01: check extensions -- a move that gives check gets +1 ply, drawn from
  * a per-line budget so a perpetual-check line can't explode the tree (v30's
@@ -4635,8 +4672,6 @@ static int g_rfp_depth    = P26_RFP_DEPTH;    /* RFP fires at depth <= this */
 static int g_fut_margin   = P26_FUT_MARGIN;   /* frontier futility */
 static int g_delta_margin = P26_DELTA_MARGIN; /* qsearch delta pruning */
 static int g_lmp[4]       = {0, P26_LMP1, P26_LMP2, P26_LMP3};  /* depth 1..3 */
-static int g_null_base    = P26_NULL_BASE;  /* null-move R = base + depth/div */
-static int g_null_div     = P26_NULL_DIV;
 static double g_lmr_div   = P26_LMR_DIV_X100 / 100.0;  /* 0.75+ln(d)ln(m)/div */
 
 /* Compiled-in defaults, immutable: the setters move the globals above, never
@@ -4663,7 +4698,7 @@ int cs_p26_count(void)
  *      visible as the prev12==0xFFFFFFFF sentinel, and two stand-pats in a
  *      row prove nothing new while hiding zugzwang two plies deep.
  *  (b) g_null_evalr -- grow the null reduction R when the static eval is
- *      far above beta (R += (prune_eval-beta)/200, capped +2): deep nulls
+ *      far above beta (R += (prune_eval-beta)/NULL_EVAL_DIV, capped +2): deep nulls
  *      only at clearly-winning nodes, so the shallow-null population is
  *      untouched (the measured NULL_BASE 2->3 cliff -- +17.5% fixed-depth
  *      nodes from losing shallow null coverage -- cannot recur here).
@@ -4676,7 +4711,6 @@ void set_rfp(int margin, int depth)  { g_rfp_margin = margin; g_rfp_depth = dept
 void set_fut_margin(int v)           { g_fut_margin = v; }
 void set_delta_margin(int v)         { g_delta_margin = v; }
 void set_lmp(int d1, int d2, int d3) { g_lmp[1] = d1; g_lmp[2] = d2; g_lmp[3] = d3; }
-void set_null_move(int base, int divi) { g_null_base = base; g_null_div = divi > 0 ? divi : 6; }
 
 static int g_lmr[64][64];
 static int g_lmr_ready = 0;
@@ -4684,7 +4718,8 @@ static void init_lmr(void)
 {
     for (int d = 1; d < 64; d++)
         for (int m = 1; m < 64; m++)
-            g_lmr[d][m] = (int)(0.75 + log((double)d) * log((double)m) / g_lmr_div);
+            g_lmr[d][m] = (int)(g_tn[TN_LMR_BASE] / 100.0
+                              + log((double)d) * log((double)m) / g_lmr_div);
     g_lmr_ready = 1;
 }
 void set_lmr_div(int x100) { if (x100 < 25) x100 = 25;   /* FB-26: /0 UB */
@@ -5928,7 +5963,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
     {
         int tt_weak = g_iir_weak && tt_move
                       && tt_sh_flag == TT_UPPER && tt_depth < depth;
-        if (g_iir && depth >= IIR_MIN_DEPTH && (!tt_move || tt_weak)
+        if (g_iir && depth >= g_tn[TN_IIR_MIN_DEPTH] && (!tt_move || tt_weak)
                 && !in_chk && !excluded)             /* SINGULAR_EXT */
             depth--;
     }
@@ -6033,6 +6068,8 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             improving = ceval > g_seval[ply - 2];
     }
     const int fut_imp = !(g_improving && !improving) ? 0        /* FUT_IMPROVING */
+                        : g_tn[TN_FUT_DECLINE] != FUT_DECLINE_TIED
+                          ? g_tn[TN_FUT_DECLINE]
                         : g_fut_imp == 1 ? -(g_rfp_margin / 2)
                         : g_fut_imp == 2 ? 0 : g_rfp_margin / 2;
 
@@ -6102,9 +6139,11 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             && !(g_nmp_cut && !cutnode)                    /* NMP_CUT */
             && !excluded                              /* SINGULAR_EXT */
             && !(g_cb2 && g_no_null)) {      /* CB-02(c): verify subtree */
-            int R = g_null_base + depth / g_null_div;
+            /* base + depth / div in x100; whole numbers give the old value */
+            int R = (g_tn[TN_NULL_BASE] * g_tn[TN_NULL_DIV] + 10000 * depth)
+                    / (100 * g_tn[TN_NULL_DIV]);
             if (g_null_evalr) {              /* FI-24(b): eval-scaled R */
-                int x = (prune_eval - beta) / 200;
+                int x = (prune_eval - beta) / g_tn[TN_NULL_EVAL_DIV];
                 if (x > 2) x = 2;
                 if (x > 0) R += x;
             }
@@ -6289,7 +6328,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             && tt_sh_val > -MATE_THRESH && tt_sh_val < MATE_THRESH
             && !tt_r50_stale(hmc, tt_sh_val)  /* the cutoff ignores it too */
             && ply < 2 * g_se_rdepth && ply + 1 < CS_MAXPLY) {
-        int sbeta = tt_sh_val - g_se_margin * depth;
+        int sbeta = tt_sh_val - g_tn[TN_SE_MARGIN] * depth / 100;
         int sdepth = (depth - 1) / 2;
         /* the same-ply search rewrites these per-ply slots; the outer node
          * and its children must see the outer node's own values */
@@ -6386,8 +6425,8 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                                                       * the table above and
                                                       * LMP_DEEP below */
         if (g_prune && !is_pv && !in_chk && depth <= LMPF_DEPTH)
-            lmp_lim = (3 + depth * depth)
-                      / ((g_improving && !improving) ? 2 : 1);
+            lmp_lim = (g_tn[TN_LMP_BASE] + g_tn[TN_LMP_SLOPE] * depth * depth)
+                      / 100 / ((g_improving && !improving) ? 2 : 1);
     } else if (g_lmp_deep && g_prune && !is_pv && !in_chk && depth > 3
             && depth <= LMPD_DEPTH) {                /* LMP_DEEP */
         lmp_lim = 3 + depth * depth;
@@ -7400,7 +7439,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 93; }  /* 93 = set_tt_keep_move, set_corr_full(3);
+int csearch_abi(void) { return 94; }  /* 94 = set_tune;
+                                       * 93 = set_tt_keep_move, set_corr_full(3);
                                        * 92 = set_hist_bonus(2);
                                        * 91 = set_hist_bonus;
                                        * 90 = set_lmp_formula;

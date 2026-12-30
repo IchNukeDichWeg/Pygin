@@ -1289,6 +1289,32 @@ class Engine:
     # 28.12.2026. Both from the v71 tune; 150 and 200 in v70.
     FUT_MARGIN = 154
     DELTA_MARGIN = 226
+    # TUNE CONSTANTS (30.12.2026): these were literals in csearch.c (the last
+    # three: in _root_aspiration). Attributes now, so that an SPSA tune can
+    # move them; the values are the old literals, so v71 stays node-exact.
+    # None of them has a verdict of its own. _TUNE_C holds the order and the
+    # fixed point of the C table; a value outside the C range raises.
+    LMR_BASE = 0.75            # LMR table: base + ln(depth) * ln(move) / div
+    HIST_BONUS_SLOPE = 170     # read with HIST_BONUS on: min(slope * depth, cap)
+    HIST_BONUS_CAP = 1500
+    FUT_DECLINE = None         # futility margin term of a not-improving node, in
+                               # cp. None = FUT_IMPROVING's rule (RFP_MARGIN / 2)
+    NULL_EVAL_DIV = 200        # NULL_EVALR: cp above beta per extra ply
+    LMP_BASE = 3.0             # LMP_FORMULA: base + slope * depth^2
+    LMP_SLOPE = 1.0
+    CORR_FULL_WEIGHT = 25      # CORR_FULL 2, 3: read-out, /1024 (25 = at most 100 cp)
+    CORR_FULL_GAIN = 32        # CORR_FULL 2, 3: size of an update, /256
+    IIR_MIN_DEPTH = 4
+    ASP_BASE = 14              # aspiration: base + prev_score^2 / ASP_SCORE_DIV
+    ASP_SCORE_DIV = 16384
+    ASP_GROWTH = 0.5           # the window grows by this share after a fail
+    # NULL_BASE, NULL_DIV and SINGEXT_MARGIN may be fractions too (0.01 steps).
+    _TUNE_C = (("LMR_BASE", 100), ("HIST_BONUS_SLOPE", 1),
+               ("HIST_BONUS_CAP", 1), ("FUT_DECLINE", 1),
+               ("NULL_EVAL_DIV", 1), ("LMP_BASE", 100), ("LMP_SLOPE", 100),
+               ("CORR_FULL_WEIGHT", 1), ("CORR_FULL_GAIN", 1),
+               ("IIR_MIN_DEPTH", 1), ("NULL_BASE", 100), ("NULL_DIV", 100),
+               ("SINGEXT_MARGIN", 100))
     LMR_DIV = 163          # v71 tune; 170 in v64 to v70.
                            # v64 bundle: 170 CONFIRMED 2026-09-13 as part of the
                            # four-setting bundle (+6.19 +/- 4.1 at 50+0.5 over
@@ -2462,8 +2488,8 @@ class Engine:
 
         lib = ctypes.CDLL(os.path.join(_DIR, self.CSEARCH_SO))
         # BUG-04: must match the NEWEST abi whose exports this file calls
-        # (abi 93 = set_tt_keep_move, set_corr_full(3); 92 = set_hist_bonus(2); 91 = set_hist_bonus; 90 = set_lmp_formula; 89 = set_lazy_cantwin; 88 = set_cycle_pv(2); 87 = set_cycle_pv; 86 = set_lmp_deep; 85 = set_fut_lmr; 84 = set_hindsight(2); 83 = set_lmp_check; 82 = set_alpha_raise; 81 = set_threat_hist_qs; 80 = set_qs_lazy_bound; 79 = set_fut_improving; 78 = cs_pv_walk; 77 = set_eval_swing_hist; 76 = set_probcut_store; 75 = set_multicut_score; 74 = set_research_adj; 73 = set_fut_best; 72 = set_tt_eval_early; 71 = set_malus_shrink; 70 = set_killer_clear; 69 = set_tt_cut_bonus; 68 = set_threat_hist; 67 = set_cont_46; 66 = set_tt_ways; 65 = set_nn_finny; 64 = set_qs_lazy_nnue; 63 = set_se_params; 62 = set_prior_cm; 61 = set_lmr_chist; 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
-        if lib.csearch_abi() < 93:
+        # (abi 94 = set_tune; 93 = set_tt_keep_move, set_corr_full(3); 92 = set_hist_bonus(2); 91 = set_hist_bonus; 90 = set_lmp_formula; 89 = set_lazy_cantwin; 88 = set_cycle_pv(2); 87 = set_cycle_pv; 86 = set_lmp_deep; 85 = set_fut_lmr; 84 = set_hindsight(2); 83 = set_lmp_check; 82 = set_alpha_raise; 81 = set_threat_hist_qs; 80 = set_qs_lazy_bound; 79 = set_fut_improving; 78 = cs_pv_walk; 77 = set_eval_swing_hist; 76 = set_probcut_store; 75 = set_multicut_score; 74 = set_research_adj; 73 = set_fut_best; 72 = set_tt_eval_early; 71 = set_malus_shrink; 70 = set_killer_clear; 69 = set_tt_cut_bonus; 68 = set_threat_hist; 67 = set_cont_46; 66 = set_tt_ways; 65 = set_nn_finny; 64 = set_qs_lazy_nnue; 63 = set_se_params; 62 = set_prior_cm; 61 = set_lmr_chist; 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
+        if lib.csearch_abi() < 94:
             raise RuntimeError("csearch.so too old -- rebuild via ./setup.sh")
         # FI-27: csearch.so links its OWN eval_c.c -- a shortcut rebuild that
         # touched eval_c without relinking csearch would silently drift the
@@ -2509,6 +2535,7 @@ class Engine:
               self.IIR_WEAK, self.LMR_BADCAP,
               self.NULL_BASE, self.NULL_DIV, self.RFP_MARGIN, self.RFP_DEPTH, self.LMR_DIV,
               self.FUT_MARGIN, self.DELTA_MARGIN,
+              tuple(getattr(self, _n) for _n, _ in self._TUNE_C),
               self.NULL_NODOUBLE, self.NULL_EVALR, self.QS_EVASION_CAP,
               self.SINGULAR, self.SE_MIN_DEPTH, self.SE_MARGIN, self.SE_BUDGET,
               self.KILLER_INHERIT, self.QUIET_MALUS_ALL, self.HIST_KEEP,
@@ -2707,7 +2734,6 @@ class Engine:
         # TODAY; a drifted default or stale .so now fails the ladder instead
         # of silently changing every non-UCI campaign).
         lib.set_rfp(int(self.RFP_MARGIN), int(self.RFP_DEPTH))     # P-26 sweep
-        lib.set_null_move(int(self.NULL_BASE), int(self.NULL_DIV))  # P-26 sweep
         lib.set_fut_margin(int(self.FUT_MARGIN))
         lib.set_delta_margin(int(self.DELTA_MARGIN))
         lib.set_lmp(6, 10, 14)
@@ -2729,8 +2755,8 @@ class Engine:
             # would make a sweep shim silently measure the default
             raise ValueError("SINGEXT_MIN_DEPTH must be 4..16 and "
                              "SINGEXT_MARGIN 0..8")
-        lib.set_se_params(int(self.SINGEXT_MIN_DEPTH),
-                          int(self.SINGEXT_MARGIN))                 # 4.6
+        lib.set_se_params(int(self.SINGEXT_MIN_DEPTH), 2)           # 4.6
+        self.push_tune()             # TUNE CONSTANTS, SINGEXT_MARGIN, NULL_*
         lib.set_improving(1 if self.IMPROVING else 0)               # P-04
         lib.set_prior_cm(1 if self.PRIOR_CM else 0)                 # 4.17
         lib.set_corr_full(self.CORR_FULL if self.CORR_FULL in (2, 3)  # 4.5
@@ -3368,6 +3394,31 @@ class Engine:
             s = (1 if s > 0 else -1) * (self.MATE_SCORE - plies)
         return s if turn == chess.WHITE else -s
 
+    def retune(self, name, value):
+        """Change one TUNE CONSTANT on a live engine; a bad value raises and
+        leaves the old one."""
+        old = getattr(self, name)
+        setattr(self, name, value)
+        try:
+            self.push_tune()
+        except ValueError:
+            setattr(self, name, old)
+            self.push_tune()
+            raise
+
+    def push_tune(self):
+        """Hand the TUNE CONSTANTS to the C side."""
+        if not (1 <= self.ASP_BASE <= 200 and self.ASP_SCORE_DIV >= 100
+                and 0.05 <= self.ASP_GROWTH <= 4):
+            raise ValueError("ASP_BASE must be 1..200, ASP_SCORE_DIV >= 100, "
+                             "ASP_GROWTH 0.05..4")
+        for i, (name, scale) in enumerate(self._TUNE_C):
+            v = getattr(self, name)
+            v = -1000 if v is None else int(round(v * scale))
+            if not self._lib.set_tune(i, v):
+                raise ValueError(f"{name} = {getattr(self, name)!r}: outside "
+                                 "the range of set_tune in csearch.c")
+
     def _root_aspiration(self, bargs, depth, prev_key, prev_score, hmc):
         """v30's aspiration wrapper: narrow window around the previous score,
         geometric widening on fail, full-window fallback."""
@@ -3383,7 +3434,8 @@ class Engine:
         # 3,439 games). Both stopped at a bound, so the magnitude is biased
         # upward and is NOT quoted here; a fixed-budget 50+0.5 run is owed.
         if self.ASPIRATION_FI21:
-            delta = 14 + (prev_score * prev_score) // 16384
+            delta = (int(round(self.ASP_BASE))
+                     + (prev_score * prev_score) // int(self.ASP_SCORE_DIV))
         else:
             delta = self.ASPIRATION_DELTA
         alpha = max(-CS_INF, prev_score - delta)   # FB-26: well-formed even
@@ -3426,7 +3478,8 @@ class Engine:
                     cut = min(cut + 1, 3)
             else:
                 return res
-            delta += delta // 2 if self.ASPIRATION_FI21 else delta
+            delta += (max(1, int(delta * self.ASP_GROWTH))
+                      if self.ASPIRATION_FI21 else delta)
             if delta >= 2 * self.ASPIRATION_DELTA * 32:
                 res = self._root(bargs, depth, -CS_INF, CS_INF, prev_key, hmc)
                 if res[4] and self.CB2 and res[3] == 0 and provisional:

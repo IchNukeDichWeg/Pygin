@@ -543,7 +543,7 @@ if os.path.exists("csearch.c"):
         # ladder pins the v51 values here (LOAD-BEARING: cengine's class
         # defaults carry the armed point for match play). Re-pin CE_LADDER
         # only when a sweep point is CONFIRMED/kept.
-        ce._lib.set_null_move(2, 6)
+        ce._lib.set_tune(10, 200); ce._lib.set_tune(11, 600)   # null move 2 + depth / 6
         ce._lib.set_lmr_div(200)
         # FI-24a/b null refinement batch: CONFIRMED into v52 2026-07-21
         # (pooled +6.63 +/-4.5 @12,000 games vs Old Engine/51, pooled
@@ -1796,6 +1796,45 @@ check("ASP_DEPTH_CUT: the tree moves (2 positions, d12)",
       None not in (_adc, _adc0) and _adc != _adc0,
       f"{_adc:,} vs default {_adc0:,} nodes"
       if None not in (_adc, _adc0) else "run failed")
+
+# TUNE CONSTANTS (30.12.2026): every one must move the tree on its own, and the
+# default must come back afterwards. One process: push_tune() hands a changed
+# attribute to the C side, new_game() and a TT reset clear what was learned.
+# HIST_BONUS and CORR_FULL 3 are on, because four constants are read only there.
+_tn_code = r"""
+import sys; sys.path.insert(0, '.'); import chess, cengine
+cengine.Engine.HIST_BONUS = True; cengine.Engine.CORR_FULL = 3
+e = cengine.Engine()
+def nodes():
+    n = 0
+    for f in ('r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P4/2PBPN2/PP1N1PPP/R2QK2R w KQ - 0 8',
+              'r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1',
+              '8/5pk1/3p2p1/2pPp2p/2P1P2P/3K1PP1/8/4B3 w - - 0 1'):
+        e.new_game(); e._lib.cs_tt_reset()
+        e.get_best_move(chess.Board(f), 12); n += e.nodes
+    return n
+base = nodes(); still = []
+for name, v in (('LMR_BASE', 0.4), ('HIST_BONUS_SLOPE', 90), ('HIST_BONUS_CAP', 700),
+                ('FUT_DECLINE', 90), ('NULL_EVAL_DIV', 90), ('LMP_BASE', 5), ('LMP_SLOPE', 0.6),
+                ('CORR_FULL_WEIGHT', 45), ('CORR_FULL_GAIN', 70), ('IIR_MIN_DEPTH', 2),
+                ('NULL_BASE', 2.6), ('NULL_DIV', 3.3), ('SINGEXT_MARGIN', 1.2),
+                ('ASP_BASE', 7), ('ASP_SCORE_DIV', 700), ('ASP_GROWTH', 1.5)):
+    old = getattr(e, name); e.retune(name, v)
+    if nodes() == base: still.append(name)
+    e.retune(name, old)
+back = nodes()
+try:
+    e.retune('IIR_MIN_DEPTH', 99); refused = False
+except ValueError:
+    refused = e.IIR_MIN_DEPTH == 4
+print('TNC', base, back, refused, ','.join(still) or '-')
+"""
+_tn = subprocess.run([sys.executable, "-c", _tn_code], capture_output=True, text=True, timeout=300)
+_tnl = [ln.split() for ln in _tn.stdout.splitlines() if ln.startswith("TNC ")]
+check("tune constants: each of the 16 moves the tree, the default comes back, a bad value raises",
+      bool(_tnl) and _tnl[0][1] == _tnl[0][2] and _tnl[0][3:] == ["True", "-"],
+      f"nodes {_tnl[0][1]} / {_tnl[0][2]} after, refused {_tnl[0][3]}, without effect: {_tnl[0][4]}"
+      if _tnl else "run failed: " + _tn.stderr[-200:])
 
 # HIST_BONUS_CHIST_DIV must reach the C side: on top of HIST_BONUS another
 # divisor gives another tree. With HIST_BONUS off the divisor is not read, so
