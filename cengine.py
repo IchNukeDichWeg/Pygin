@@ -1931,7 +1931,8 @@ class Engine:
     # Six quiet-move ideas (30.12.2026, PENDING, 10+0.1 on top of the v72
     # package; csearch.c has the rules). Off = v71 node-exact.
     LMR_TTCAP = False          # late quiets: +1 ply when the TT move captures
-    LMR_FAILHIGH = False       # +1 ply after three cutoffs at the child ply
+    LMR_FAILHIGH = False       # +1 ply after three cutoffs at the child ply;
+                               # NULL 30.12.2026, -1.91 +/- 3.8, 10,000 games
     LMR_CHECK = False          # late quiet checks are reduced too, 1 ply less
     CONT_LMR = False           # an LMR re-search writes the continuation rows
     QUIET_HIST_PRUNE = 0       # K: skip a quiet with history < -K * depth
