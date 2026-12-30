@@ -1937,7 +1937,8 @@ class Engine:
     LMR_CHECK = False          # late quiet checks are reduced too, 1 ply less
     CONT_LMR = False           # an LMR re-search writes the continuation rows;
                                # NULL 30.12.2026, +1.02 +/- 2.7, 20,000 games
-    QUIET_HIST_PRUNE = 0       # K: skip a quiet with history < -K * depth
+    QUIET_HIST_PRUNE = 0       # K: skip a quiet with history < -K * depth;
+                               # K 3000 NULL 30.12.2026, -2.47 +/- 3.8, 10,000 games
     # (the sixth is CUTNODE_LMR = 2: NULL 30.12.2026, +0.24 +/- 3.9, 10,000 games)
     # RESEARCH_ADJ (20.12.2026, NULL 21.12.2026: +3.09 +/- 4.1 over 10,000
     # games at 1.75M nodes vs v69, LLR +1.06, in null bundle list 2; engine survey
