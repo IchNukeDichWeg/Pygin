@@ -292,20 +292,20 @@ check("timed search returns in budget", mv2 is not None and dt < 2.0,
 # Skipped (not failed) if csearch.c is absent (pre-phase-3 checkouts).
 CE_LADDER_FEN = "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 3 3"
 CE_LADDER = {
-    1: (86, 100),
-    2: (171, 100),
-    3: (1035, 70),
-    4: (1513, 77),
-    5: (2616, 68),
-    6: (5716, 85),
-    7: (8209, 53),
-    8: (21570, 100),
-    9: (56269, 125),
-    10: (87396, 77),
-    11: (114781, 99),
-    12: (188496, 91),
-    13: (398336, 97),
-    14: (673113, 91),
+    1: (86, 95),
+    2: (176, 95),
+    3: (807, 78),
+    4: (1806, 105),
+    5: (4068, 87),
+    6: (5065, 113),
+    7: (8045, 46),
+    8: (11674, 89),
+    9: (32436, 72),
+    10: (52400, 107),
+    11: (89589, 66),
+    12: (141067, 63),
+    13: (252701, 60),
+    14: (303297, 66),
 }
 if os.path.exists("csearch.c"):
     try:
@@ -404,10 +404,6 @@ if os.path.exists("csearch.c"):
         except AttributeError:
             pass                       # pre-abi-59 csearch.so
         try:
-            ce._lib.set_corr_full(0)   # CORR_FULL: default OFF
-        except AttributeError:
-            pass                       # pre-abi-60 csearch.so
-        try:
             ce._lib.set_lmr_chist(1)   # LMR_CHIST: ON since v68
         except AttributeError:
             pass                       # pre-abi-61 csearch.so
@@ -415,10 +411,6 @@ if os.path.exists("csearch.c"):
             ce._lib.set_prior_cm(0)    # PRIOR_CM: default OFF
         except AttributeError:
             pass                       # pre-abi-62 csearch.so
-        try:
-            ce._lib.set_se_params(7, 2)   # SINGEXT_*: the screened package
-        except AttributeError:
-            pass                       # pre-abi-63 csearch.so
         # EP-01 FIDE-exact ep hashing: CONFIRMED into v40 (+4.31 null KEPT as
         # correctness -- repetition detection now matches the FIDE arbiter),
         # default ON -- part of the pinned reference search above.
@@ -538,13 +530,9 @@ if os.path.exists("csearch.c"):
             ce._lib.set_lmr_badcap(0)
         except AttributeError:
             pass                       # pre-FI-64 csearch.so
-        # P-26 sweep point 1 (NULL_BASE 2->3): ARMED (thirtieth campaign vs
-        # Old Engine/51) but NOT yet confirmed -- v51 is (2,6,200), so the
-        # ladder pins the v51 values here (LOAD-BEARING: cengine's class
-        # defaults carry the armed point for match play). Re-pin CE_LADDER
-        # only when a sweep point is CONFIRMED/kept.
-        ce._lib.set_tune(10, 200); ce._lib.set_tune(11, 600)   # null move 2 + depth / 6
-        ce._lib.set_lmr_div(200)
+        # Since v72 the ladder leaves the tuned constants alone (null move,
+        # LMR_DIV, SINGEXT_MARGIN, CORR_FULL): it used to force the values of
+        # v51 and v68, so it did not pin the engine that ships.
         # FI-24a/b null refinement batch: CONFIRMED into v52 2026-07-21
         # (pooled +6.63 +/-4.5 @12,000 games vs Old Engine/51, pooled
         # GSPRT[0,4] LLR +4.533 ACCEPT -- the third SPRT accept). ON is
@@ -595,19 +583,14 @@ if os.path.exists("csearch.c"):
             ce._lib.set_root_order(0)
         except AttributeError:
             pass                       # pre-FI-06 csearch.so
-        # P-47 check-ext budget: raise-to-8 REJECTED (-4.59 +/-6.8 @10k);
-        # 5 is the confirmed recipe and the default -- belt-and-braces pin.
         # PV-02 exact PV: CONFIRMED into v37 (+0.17 null = free correctness),
         # default ON -- part of the pinned reference search above.
-        try:
-            ce._lib.set_check_ext_budget(5)
-        except AttributeError:
-            pass                       # pre-P-47 csearch.so
         print("\nC core ladder (cold TT per depth):")
         ok_all, mv_final = True, None
         recompute = "--recompute-ladder" in sys.argv   # FI-45: paste-ready
         rows = []                                      # re-pin output
         for d in range(1, 15):
+            ce.new_game()                  # wipes the correction history too (v72)
             ce._lib.cs_tt_reset()          # cold TT => reproducible count
             mv_final = ce.get_best_move(chess.Board(CE_LADDER_FEN), d)
             n, sc = ce.nodes_searched, ce.last_score
@@ -651,7 +634,7 @@ if os.path.exists("csearch.c"):
         # with no such change in the diff is the regression this exists for.
         # Old Engine/62 (the b05 core) reads 3,294,864 here; v61's core and
         # HEAD both read the pinned value.
-        TT_RETAINED_NODES = 1_368_020
+        TT_RETAINED_NODES = 885_079
         # Measured with FI-38 OFF: this pin guards the TT store/replacement
         # path, and since K=50 became the default (2026-09-11) the shipped tree
         # reads 2,840,988 here. Isolating keeps the number the snapshot docs
@@ -663,10 +646,12 @@ if os.path.exists("csearch.c"):
         # 2,825,682 for the v70 defaults (THREAT_HIST, TT_EVAL_EARLY, whose
         # eval-only stores are a TT store path, QS_LAZY_NNUE, no check ext),
         # and 2,825,682 -> 1,368,020 for the v71 defaults (v17 net, LMP_FORMULA,
-        # TT_CUT_BONUS, KILLER_CLEAR, the tuned margins).
+        # TT_CUT_BONUS, KILLER_CLEAR, the tuned margins), and 1,368,020 ->
+        # 885,079 for the v72 defaults (v18 net, history bonus, correction
+        # history, TT_KEEP_MOVE, two tunes).
         ce._lib.set_see_scaled(0)
         ce._lib.set_tt_bits(19)            # 12 MiB: real replacement pressure
-        ce._lib.cs_tt_reset()
+        ce.new_game(); ce._lib.cs_tt_reset()
         _b, _tot = chess.Board(), 0
         for _ in range(28):
             _b.push(ce.get_best_move(_b, 10))
@@ -687,21 +672,22 @@ if os.path.exists("csearch.c"):
         # K=0 is proven node-exact by every pin above: the ladder, bench and
         # retained-TT all run with it off. This proves the switch ENGAGES --
         # a build whose set_see_scaled is a silent no-op would pass all of
-        # them and screen a null. K=25 kiwipete d12 reads 159,218 here (history
-        # from the checks above carries in; 325,488 on v70, 356,670 on v69, 294,216 on v68, 353,215 on v67, 294,962 before
+        # them and screen a null. K=25 kiwipete d12 reads 83,431 here (every
+        # pin starts from a new game since v72; before that the history of the checks
+        # above carried in: 159,218 on v71, 325,488 on v70, 356,670 on v69, 294,216 on v68, 353,215 on v67, 294,962 before
         # v66's tempo); in a
         # fresh process it reads 249,734 against 371,398 off (v15 net, 2026-10-14).
         _KIWI = "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1"
         ce._lib.set_see_scaled(25)
-        ce._lib.cs_tt_reset()
+        ce.new_game(); ce._lib.cs_tt_reset()
         ce.get_best_move(chess.Board(_KIWI), 12)
         _see_n = ce.nodes_searched
         ce._lib.set_see_scaled(int(getattr(ce, "SEE_SCALED_K", 0)))
         ce._lib.cs_tt_reset()
         check("FI-38 SEE_SCALED_K engages (K=25 kiwipete d12)",
-              _see_n == 159_218,
-              f"{_see_n:,} nodes" + ("" if _see_n == 159_218 else
-                  " != 159,218 -- the setter did not engage, or the hunk changed"))
+              _see_n == 83_431,
+              f"{_see_n:,} nodes" + ("" if _see_n == 83_431 else
+                  " != 83,431 -- the setter did not engage, or the hunk changed"))
 
         # --- 5b-seeq. FI-38 quiets half: see_quiet oracle + engagement -- #
         # see() returns 0 for every non-capture by design, which is why the
@@ -736,56 +722,56 @@ if os.path.exists("csearch.c"):
         check("FI-38 see_quiet: hand-computed quiet-move SEE (5 cases)",
               not _bad, "all match" if not _bad else
               "; ".join(f"{u} got {g} want {w}" for f, u, w, g in _bad))
-        # Engagement: K2=24 kiwipete d12 reads 167,324 here (501,400 on v70, 392,135 on
+        # Engagement: K2=24 kiwipete d12 reads 113,162 here (167,324 on v71, 501,400 on v70, 392,135 on
         # v69, 378,471 on v68, 389,971 on v67, 358,492 before v66's tempo); fresh process 331,861
         # against 371,398 off (v15 net, 2026-10-14).
         ce._lib.set_see_scaled(0)          # isolate: measured with captures off
         ce._lib.set_see_quiet(24)
-        ce._lib.cs_tt_reset()
+        ce.new_game(); ce._lib.cs_tt_reset()
         ce.get_best_move(chess.Board(_KIWI), 12)
         _seeq_n = ce.nodes_searched
         ce._lib.set_see_quiet(int(getattr(ce, "SEE_QUIET_K2", 0)))
         ce._lib.set_see_scaled(int(getattr(ce, "SEE_SCALED_K", 0)))
         ce._lib.cs_tt_reset()
         check("FI-38 SEE_QUIET_K2 engages (K2=24 kiwipete d12)",
-              _seeq_n == 167_324,
-              f"{_seeq_n:,} nodes" + ("" if _seeq_n == 167_324 else
-                  " != 167,324 -- the setter did not engage, or the hunk changed"))
+              _seeq_n == 113_162,
+              f"{_seeq_n:,} nodes" + ("" if _seeq_n == 113_162 else
+                  " != 113,162 -- the setter did not engage, or the hunk changed"))
 
         # --- 5b-e04. E-04 material-scaled net output: engagement pin ---- #
         # Off is proven node-exact by every pin above. On, kiwipete d12 reads
-        # 193,453 here (273,949 on v70, 346,518 on v69, 560,422 on v68, 487,334 on v67, 464,599 before v66's tempo); fresh process 460,322
+        # 88,565 here (193,453 on v71, 273,949 on v70, 346,518 on v69, 560,422 on v68, 487,334 on v67, 464,599 before v66's tempo); fresh process 460,322
         # against 371,398 off (v15 net, 2026-10-14). The v14-era 439,343 matched the audit's scratch build of
         # the same formula, with startpos, bench and the retained probe.
         ce._lib.set_see_scaled(0)          # isolate: measured with FI-38 off
         ce._lib.set_nn_matscale(1)
-        ce._lib.cs_tt_reset()
+        ce.new_game(); ce._lib.cs_tt_reset()
         ce.get_best_move(chess.Board(_KIWI), 12)
         _ms_n = ce.nodes_searched
         ce._lib.set_nn_matscale(1 if getattr(ce, "NNUE_MATSCALE", False) else 0)
         ce._lib.set_see_scaled(int(getattr(ce, "SEE_SCALED_K", 0)))
         ce._lib.cs_tt_reset()
-        check("E-04 NNUE_MATSCALE engages (kiwipete d12)", _ms_n == 193_453,
-              f"{_ms_n:,} nodes" + ("" if _ms_n == 193_453 else
-                  " != 193,453 -- the setter did not engage, or the scale changed"))
+        check("E-04 NNUE_MATSCALE engages (kiwipete d12)", _ms_n == 88_565,
+              f"{_ms_n:,} nodes" + ("" if _ms_n == 88_565 else
+                  " != 88,565 -- the setter did not engage, or the scale changed"))
 
         # --- 5b-e05. E-05 NNUE tempo: engagement pin ---------------------- #
-        # The term is on by default since v66 (15, and 50 with the v17 net), so
+        # The term is on by default since v66 (15, 50 with the v17 net, 55 with v18), so
         # every pin above runs with it and setting it here would prove nothing. This proves the switch
-        # still turns OFF: tempo 0 kiwipete d12 reads 268,339 in this suite
-        # (403,727 on v70, 298,084 on v69, 372,994 on v68, 520,980 on v67);
+        # still turns OFF: tempo 0 kiwipete d12 reads 77,916 in this suite
+        # (268,339 on v71, 403,727 on v70, 298,084 on v69, 372,994 on v68, 520,980 on v67);
         # in a fresh process 371,398 off against 347,790 on (v15 net, 2026-11-05).
         ce._lib.set_see_scaled(0)          # isolate: measured with FI-38 off
         ce._lib.set_nn_tempo(0)
-        ce._lib.cs_tt_reset()
+        ce.new_game(); ce._lib.cs_tt_reset()
         ce.get_best_move(chess.Board(_KIWI), 12)
         _tp_n = ce.nodes_searched
         ce._lib.set_nn_tempo(int(getattr(ce, "NNUE_TEMPO", 0)))
         ce._lib.set_see_scaled(int(getattr(ce, "SEE_SCALED_K", 0)))
         ce._lib.cs_tt_reset()
-        check("E-05 NNUE_TEMPO turns off (tempo 0 kiwipete d12)", _tp_n == 268_339,
-              f"{_tp_n:,} nodes" + ("" if _tp_n == 268_339 else
-                  " != 268,339 -- the setter did not engage, or the term changed"))
+        check("E-05 NNUE_TEMPO turns off (tempo 0 kiwipete d12)", _tp_n == 77_916,
+              f"{_tp_n:,} nodes" + ("" if _tp_n == 77_916 else
+                  " != 77,916 -- the setter did not engage, or the term changed"))
 
         # --- 5c. NPS: 2s timed search, print throughput ------------------ #
         # Catches the two disasters a fixed-depth ladder can't: a slow/
@@ -809,6 +795,7 @@ if os.path.exists("csearch.c"):
         # nondeterminism the pinned ladder would only see as a one-off.
         runs = []
         for _ in range(2):
+            ce.new_game()              # the correction history persists too (v72)
             ce._lib.cs_tt_reset()
             ce.get_best_move(chess.Board(CE_LADDER_FEN), 10)
             runs.append((ce.nodes_searched, ce.last_score))
@@ -844,14 +831,23 @@ if os.path.exists("csearch.c"):
         check("C core mate minisuite (score + exact PV)", mates_ok, mate_why)
 
         # --- 5f. draw machinery: cycle bound + dead material ------------- #
-        # Blocked pawn wall: only reversible shuffles exist; FI-29's cycle
-        # bound must collapse it to an exact 0 (this is also the cheap
-        # engagement canary for CYCLE_DETECT). KNvK: insufficient-material
-        # rule answers inside the contempt draw band without a real search.
-        ce._lib.cs_tt_reset()
-        ce.get_best_move(chess.Board("k7/8/8/p1p1p1p1/P1P1P1P1/8/8/K7 w - - 0 1"), 16)
-        check("draw machinery: blocked-wall fortress scores exactly 0",
-              ce.last_score == 0, f"score {ce.last_score} (cycle bound engaged?)")
+        # Blocked pawn wall: only reversible shuffles exist, so the score must
+        # stay next to 0. Up to v71 it was exactly 0; with the correction
+        # history on (v72) it reads -8 at d12 to d20. An exact 0 never proved
+        # that FI-29's cycle bound ran: with CYCLE_DETECT off it is 0 as well.
+        # The node counts with it on and off are the engagement check.
+        # KNvK: insufficient-material rule answers inside the contempt draw
+        # band without a real search.
+        _wall = []
+        for _cy in (1, 0, 1):
+            ce._lib.set_cycle(_cy)
+            ce.new_game(); ce._lib.cs_tt_reset()
+            ce.get_best_move(chess.Board("k7/8/8/p1p1p1p1/P1P1P1P1/8/8/K7 w - - 0 1"), 16)
+            _wall.append((ce.last_score, ce.nodes_searched))
+        check("draw machinery: blocked-wall fortress scores next to 0",
+              all(abs(sc) <= 15 for sc, _ in _wall), f"{_wall}")
+        check("draw machinery: the cycle bound changes the tree there",
+              _wall[0] == _wall[2] and _wall[0][1] != _wall[1][1], f"{_wall}")
         ce._lib.cs_tt_reset()
         ce.get_best_move(chess.Board("8/8/8/4k3/8/2N5/8/4K3 w - - 0 1"), 8)
         check("draw machinery: KNvK inside the contempt draw band",
@@ -882,7 +878,8 @@ if os.path.exists("csearch.c"):
         ce._lib.cs_p26_default.argtypes = [_ct.c_int]
         ce._lib.cs_p26_count.restype = _ct.c_int
         P26 = ["rfp_margin", "rfp_depth", "fut_margin", "delta_margin",
-               "lmp1", "lmp2", "lmp3", "null_base", "null_div", "lmr_div_x100"]
+               "lmp1", "lmp2", "lmp3", "null_base_x100", "null_div_x100",
+               "lmr_div_x100"]
         cdef = {P26[i]: ce._lib.cs_p26_default(i)
                 for i in range(ce._lib.cs_p26_count())}
         import cuci as _cuci                                # noqa: E402
@@ -891,15 +888,17 @@ if os.path.exists("csearch.c"):
                             ("rfp_depth", cengine.Engine.RFP_DEPTH),
                             ("fut_margin", cengine.Engine.FUT_MARGIN),
                             ("delta_margin", cengine.Engine.DELTA_MARGIN),
-                            ("null_base", cengine.Engine.NULL_BASE),
-                            ("null_div", cengine.Engine.NULL_DIV),
+                            ("null_base_x100",
+                             round(100 * cengine.Engine.NULL_BASE)),
+                            ("null_div_x100",
+                             round(100 * cengine.Engine.NULL_DIV)),
                             ("lmr_div_x100", cengine.Engine.LMR_DIV)):
             if cdef.get(name) != pyval:
                 p26_bad.append(f"{name}: C {cdef.get(name)} vs cengine {pyval}")
         check("FB-56: P-26 defaults agree (C is the source of truth)",
               not p26_bad and len(cdef) == 10,
               "; ".join(p26_bad) if p26_bad else
-              f"{len(cdef)} defaults, null={cdef['null_base']}/{cdef['null_div']}"
+              f"{len(cdef)} defaults, null={cdef['null_base_x100'] / 100:.2f}/{cdef['null_div_x100'] / 100:.2f}"
               f" lmr_div={cdef['lmr_div_x100'] / 100:.2f}"
               f" rfp={cdef['rfp_margin']}/{cdef['rfp_depth']}")
 
@@ -1665,12 +1664,6 @@ _gap = _names(_src[_j:_k]) - _names(_src[_i:_j]) - _free
 check("config guard: every setting pushed after it is in its tuple",
       not _gap, "missing: " + ", ".join(sorted(_gap)))
 
-_fi = [_toggle_nodes("FUT_IMPROVING", str(v)) for v in (1, 2)]
-check("FUT_IMPROVING = 1 and 2: two trees, both unlike the default's",
-      None not in _fi + [_tg_off] and len({*_fi, _tg_off}) == 3,
-      f"1: {_fi[0]:,}, 2: {_fi[1]:,}, off {_tg_off:,} nodes"
-      if None not in _fi + [_tg_off] else "run failed")
-
 _hs = [_toggle_nodes("HINDSIGHT", v) for v in ("True", "2")]
 check("HINDSIGHT = 2 (centred): its own tree, not off and not mode 1",
       None not in _hs + [_tg_off] and len({*_hs, _tg_off}) == 3,
@@ -1687,17 +1680,18 @@ for _attr, _val in (("RFP_DEPTH", "8"), ("RFP_MARGIN", "65"), ("RFP_MARGIN", "95
 # loop above but fails here.
 _cf2 = _toggle_nodes("CORR_FULL", "2")
 _cf1 = _toggle_nodes("CORR_FULL", "True")
-check("CORR_FULL = 2 (damped): its own tree, not off and not mode 1",
+check("CORR_FULL = 2 (damped): its own tree, not the default and not mode 1",
       None not in (_cf2, _cf1, _tg_off) and _cf2 not in (_cf1, _tg_off),
-      f"mode 2 {_cf2:,} vs mode 1 {_cf1:,} vs off {_tg_off:,} nodes"
+      f"mode 2 {_cf2:,} vs mode 1 {_cf1:,} vs default {_tg_off:,} nodes"
       if None not in (_cf2, _cf1, _tg_off) else "run failed")
 
-_cf3 = _toggle_nodes("CORR_FULL", "3")
+_cf3 = _toggle_nodes("CORR_FULL", "3")     # 3 is the v72 default, so off is run too
+_cf0 = _toggle_nodes("CORR_FULL", "False")
 check("CORR_FULL = 3 (corrected first, residual target): its own tree",
-      None not in (_cf3, _cf2, _cf1, _tg_off)
-      and _cf3 not in (_cf2, _cf1, _tg_off),
-      f"mode 3 {_cf3:,} vs mode 2 {_cf2:,} vs off {_tg_off:,} nodes"
-      if None not in (_cf3, _cf2, _tg_off) else "run failed")
+      None not in (_cf3, _cf2, _cf1, _cf0)
+      and _cf3 not in (_cf2, _cf1, _cf0),
+      f"mode 3 {_cf3:,} vs mode 2 {_cf2:,} vs off {_cf0:,} nodes"
+      if None not in (_cf3, _cf2, _cf0) else "run failed")
 
 # CHECK_EXT_BUDGET must reach the C side. v70's default is 0 (no check
 # extension), so v69's budget of 5 must give another tree.
@@ -1752,6 +1746,13 @@ def _toggle_nodes2(attrs):
         if ln.startswith("TGN "):
             return int(ln.split()[1])
     return None
+
+# FUT_IMPROVING is only read while FUT_DECLINE is None (v72 tuned it to a number).
+_fi = [_toggle_nodes2(["FUT_DECLINE = None", f"FUT_IMPROVING = {v}"]) for v in (0, 1, 2)]
+check("FUT_IMPROVING = 1 and 2 with FUT_DECLINE None: two trees, both unlike off (2 positions, d12)",
+      None not in _fi and len(set(_fi)) == 3,
+      f"1: {_fi[1]:,}, 2: {_fi[2]:,}, off {_fi[0]:,} nodes"
+      if None not in _fi else "run failed")
 
 # TT_WAYS is an int (1 = v69 direct-mapped, 2 = pairs): 2 must move the tree.
 # At depth 12, because v71's trees at depth 10 are too small for a collision.
@@ -1823,10 +1824,11 @@ for name, v in (('LMR_BASE', 0.4), ('HIST_BONUS_SLOPE', 90), ('HIST_BONUS_CAP', 
     if nodes() == base: still.append(name)
     e.retune(name, old)
 back = nodes()
+iir = e.IIR_MIN_DEPTH
 try:
     e.retune('IIR_MIN_DEPTH', 99); refused = False
 except ValueError:
-    refused = e.IIR_MIN_DEPTH == 4
+    refused = e.IIR_MIN_DEPTH == iir
 print('TNC', base, back, refused, ','.join(still) or '-')
 """
 _tn = subprocess.run([sys.executable, "-c", _tn_code], capture_output=True, text=True, timeout=300)
@@ -1855,10 +1857,10 @@ _hb1 = _toggle_nodes2(["HIST_BONUS"])
 _hb2 = _toggle_nodes2(["HIST_BONUS", "HIST_BONUS_CHIST_DIV = 6144"])
 check("HIST_BONUS_CHIST_DIV = 6144 on top of HIST_BONUS: the tree moves (2 positions, d12)",
       _hb1 is not None and _hb2 is not None and _hb1 != _hb2,
-      f"4096 {_hb1:,} vs 6144 {_hb2:,} nodes"
+      f"default {_hb1:,} vs 6144 {_hb2:,} nodes"
       if _hb1 is not None and _hb2 is not None else "run failed")
-_hb3 = _toggle_nodes2([])
-_hb4 = _toggle_nodes2(["HIST_BONUS_CHIST_DIV = 6144"])
+_hb3 = _toggle_nodes2(["HIST_BONUS = False"])
+_hb4 = _toggle_nodes2(["HIST_BONUS = False", "HIST_BONUS_CHIST_DIV = 6144"])
 check("HIST_BONUS_CHIST_DIV = 6144 with HIST_BONUS off: the tree does not move (2 positions, d12)",
       _hb3 is not None and _hb4 is not None and _hb3 == _hb4,
       f"default {_hb3:,} vs 6144 {_hb4:,} nodes"
@@ -1871,7 +1873,8 @@ check("HIST_BONUS_CHIST_DIV = 6144 with HIST_BONUS off: the tree does not move (
 # switches those three off again: the v67 base plus SINGULAR_EXT. v69 adds
 # QS_NNUE, which goes off too; v70 adds THREAT_HIST, TT_EVAL_EARLY,
 # QS_LAZY_NNUE and CHECK_EXT_BUDGET 0, which go back to v69's values. v71 adds
-# the v17 net, three search toggles and the tuned constants: all back too.
+# the v17 net, three search toggles and the tuned constants, and v72 the v18
+# net, HIST_BONUS, CORR_FULL 3, TT_KEEP_MOVE and 23 more constants: all back too.
 # (SEE_SCALED_K 75, LMR_DIV 170 and the v15 net are the values of the pin.)
 _se1v67 = _toggle_nodes2(["SINGULAR_EXT", "CONT_HIST = False",
                           "LMR_CHIST = False", "IMPROVING = False",
@@ -1885,7 +1888,13 @@ _se1v67 = _toggle_nodes2(["SINGULAR_EXT", "CONT_HIST = False",
                           "FUT_MARGIN = 150", "DELTA_MARGIN = 200",
                           "PROBCUT_MARGIN = 200", "SEE_SCALED_K = 75",
                           "LAZY_NNUE_MARGIN = 200", "LMR_DIV = 170",
-                          "NULL_DIV = 6"])
+                          "NULL_DIV = 6", "HIST_BONUS = False",
+                          "CORR_FULL = False", "TT_KEEP_MOVE = False",
+                          "QS_LAZY_MARGIN = 200", "SINGEXT_MARGIN = 2",
+                          "LMR_BASE = 0.75", "FUT_DECLINE = None",
+                          "NULL_BASE = 2", "NULL_EVAL_DIV = 200",
+                          "IIR_MIN_DEPTH = 4", "ASP_BASE = 14",
+                          "ASP_GROWTH = 0.5"])
 check("SINGULAR_EXT alone: the committed tree (pin 873,213, 2 positions d12)",
       _se1v67 == 873213,
       f"{_se1v67:,} nodes" if _se1v67 is not None else "run failed")

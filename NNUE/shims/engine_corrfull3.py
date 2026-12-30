@@ -1,6 +1,9 @@
 """NNUE/shims/engine_corrfull3.py -- correction history, third form.
 
-v71 exactly (cengine defaults), with one variable changed.
+SINCE v72 THIS SHIM EQUALS cengine.py: CORR_FULL 3 is the shipped default.
+Kept so the old commands still resolve; it measures nothing new now.
+
+v71 exactly (cengine defaults of that time), with one variable changed.
 
 Three tables (pawn structure, White's pieces, Black's pieces) remember by how
 much the search result differed from the static eval, and correct the eval of

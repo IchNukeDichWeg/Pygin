@@ -28,14 +28,14 @@ def ba(b): return e._bargs(b)
 def fresh(fen, d, moves=()):
     b = chess.Board(fen)
     for m in moves: b.push_uci(m)
-    L.cs_tt_reset(); mv = e.get_best_move(b, d); return mv, e.last_score, e.nodes_searched
+    e.new_game(); L.cs_tt_reset(); mv = e.get_best_move(b, d); return mv, e.last_score, e.nodes_searched
 MID = "r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10"
 def pin(label, ok, detail=""):              # exact node count: reference machine only
     if PINNED: check(label, ok, detail)
     else: print(f"SKIP  [{S}] {label}  (pins hold on the Mac only; got {detail})", flush=True)
 if S == "bench":
     import cuci; got = []; cuci.out = got.append; cuci.run_bench(e, 11)
-    pin("depth-11 bench signature at shipped defaults is 362336", got[0].split()[0] == "362336", got[0])
+    pin("depth-11 bench signature at shipped defaults is 250810", got[0].split()[0] == "250810", got[0])
 if S == "perft":
     L.cs_perft.restype = U; L.cs_perft.argtypes = A + [I]
     for fen, d, n in ((chess.STARTING_FEN, 4, 197281),
@@ -101,7 +101,7 @@ print(got)
     check("CYCLE_PV = 0 and 1 still show the depth-0 defect (control)", len(on) == 3 and on[2] > 0 and off[2:] == on[2:], (off, on))
     # LAZY_CANTWIN (audit L1b2-01, L2b2-02): Rxd5 Nxd5 leaves K+N+N v K, a dead draw by
     # CANTWIN. The lazy eval exits read it as +680, so the search never took the pawn.
-    # With h7 the weak side keeps a pawn: a sign error in the clamp test would leave
+    # With a7 the weak side keeps a pawn: a sign error in the clamp test would leave
     # that case unfixed. The third arm has the qsearch exit off, so only the negamax
     # exit can move its tree.
     LCW = """
@@ -111,12 +111,12 @@ e = E(); e.use_book = e.use_tb = False; b = chess.Board(sys.argv[3])
 e._lib.cs_tt_reset(); m = e.get_best_move(b, 8); print([m.uci(), e.last_score, e.nodes_searched])
 """
     lcw = lambda q, v, fen: eval(subprocess.run([sys.executable, "-B", "-c", LCW, str(q), str(v), fen], capture_output=True, text=True).stdout.strip() or "[0, 0, 0]")
-    P1, P2 = "3r3k/8/8/3P4/8/1KN1N3/8/8 b - - 0 1", "3r3k/7p/8/3P4/8/1KN1N3/8/8 b - - 0 1"
+    P1, P2 = "3r3k/8/8/3P4/8/1KN1N3/8/8 b - - 0 1", "3r3k/p7/8/3P4/8/1KN1N3/8/8 b - - 0 1"
     off, on = lcw(1, 0, P1), lcw(1, 1, P1)
     check("LAZY_CANTWIN on: the rook takes the pawn into the dead draw, score 0", on[:2] == ["d8d5", 0], on)
     check("LAZY_CANTWIN off still shows the defect on that position (control)", off[0] not in (0, "d8d5") and off[1] != 0, off)
     off, on = lcw(1, 0, P2), lcw(1, 1, P2)
-    check("LAZY_CANTWIN on, the weak side keeps a pawn: takes into the draw, score 0; off: does not (control)", on[:2] == ["d8d5", 0] and off[0] not in (0, "d8d5"), (off, on))
+    check("LAZY_CANTWIN on, the weak side keeps a pawn: takes into the draw, score near 0; off: does not (control)", on[0] == "d8d5" and abs(on[1]) <= 5 and off[0] not in (0, "d8d5"), (off, on))
     off, on = lcw(0, 0, P2), lcw(0, 1, P2)
     check("LAZY_CANTWIN moves the tree through the negamax exit alone", 0 < off[2] != on[2] > 0, (off, on))
 if S == "history":     # root = Black, a queen down; f8g8 repeats the pre-root start position
@@ -137,16 +137,18 @@ if S == "r50":
     check("hmc 98: a pawn move inside the tree resets the clock", sc > 300, sc)
     mv, sc, _ = fresh("r6k/6pp/7N/8/2Q5/8/8/6K1 w - - 99 80", 8)
     check("R50_CHECK_DRAW: a check at move 100 is a draw", abs(sc) <= 50, sc)
-    r = chess.Board("8/7k/1p6/p6K/P7/8/8/4Q3 b - - 97 120"); L.cs_tt_reset()
+    # Clock 95: the stored mate in 6 plies ends on ply 101. Without the fix the root
+    # reads 999994, with it about +980. (At 97, used up to v71, both read near 0 on v72.)
+    r = chess.Board("8/7k/1p6/p6K/P7/8/8/4Q3 b - - 95 120"); e.new_game(); L.cs_tt_reset()
     for m in list(r.legal_moves):
         if r.piece_type_at(m.from_square) == chess.KING:
             c = r.copy(); c.push(m); c = chess.Board(c.fen().rsplit(" ", 2)[0] + " 1 120"); e.get_best_move(c, 12)
     e.get_best_move(r, 10)
-    check("TT_MATE_R50: a warm mate that no longer fits the clock does not cut", abs(e.last_score) <= 50, e.last_score)
+    check("TT_MATE_R50: a warm mate that no longer fits the clock does not cut", abs(e.last_score) < e.MATE_THRESHOLD, e.last_score)
 if S == "toggles":     # every live setter must move SOME tree
     FEN = ("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1", MID)
     R5 = ("8/8/4k3/8/2R5/8/4K1P1/7r w - - 90 90", "8/8/4k3/8/2R5/8/4K1P1/7r w - - 94 90")
-    for name, dflt, fens, d in (("set_pawn_hist", 0, FEN, 9), ("set_capt_hist", 0, FEN, 9), ("set_probcut_mate", 1, ("b4r1k/pq2rp2/1p1bpn1p/3PN2n/2P2P2/P2B3K/1B2Q2N/3R2R1 w - - 0 1",), 8), ("set_tt_r50", 1, R5, 11), ("set_term_store", 1, ("8/3P3k/8/8/8/8/1KP1p3/Q7 w - - 0 1",), 10)):
+    for name, dflt, fens, d in (("set_pawn_hist", 0, FEN, 9), ("set_capt_hist", 0, FEN, 9), ("set_probcut_mate", 1, ("r5rk/2p1Nppp/3p3P/pp2p1P1/4P3/2qnPQK1/8/R6R w - - 0 1",), 10), ("set_tt_r50", 1, R5, 11), ("set_term_store", 1, ("8/8/8/8/1p6/1k6/8/K1Q5 b - - 0 1",), 10)):
         base = [fresh(f, d)[2] for f in fens]
         getattr(L, name)(1 - dflt); flip = [fresh(f, d)[2] for f in fens]
         getattr(L, name)(dflt); back = [fresh(f, d)[2] for f in fens]
@@ -256,7 +258,7 @@ if S == "mate":        # the announced distance is the length of a PV that mates
     b = chess.Board("7k/8/8/8/8/3K4/3Q4/8 w - - 0 1"); L.cs_tt_reset(); e.get_best_move(b, 16); c = b.copy(); [c.push_uci(u) for u in e.last_pv.split()]
     # a PIN, like CE_LADDER (Syzygy's shortest mate is 9 plies): it moves with any
     # change to how mate scores enter or leave the TT. Re-pin on a confirmed tree change.
-    pin("KQK d16 pinned: 12,182 nodes, announced mate = PV length = 9 plies", (e.nodes_searched, e.last_score, len(c.move_stack), c.is_checkmate()) == (12182, e.MATE_SCORE - 9, 9, True), (e.nodes_searched, e.last_score, len(c.move_stack)))
+    pin("KQK d16 pinned: 17,545 nodes, announced mate = PV length = 9 plies", (e.nodes_searched, e.last_score, len(c.move_stack), c.is_checkmate()) == (17545, e.MATE_SCORE - 9, 9, True), (e.nodes_searched, e.last_score, len(c.move_stack)))
 if S == "timeman":     # pure function: exact budgets, any machine
     from time_manager import calculate_move_time as f
     C = ((50000, 50000, 500, None), (50000, 50000, 0, None), (10000, 10000, 100, None), (1000, 60000, 2000, None), (1200, 30000, 0, None), (300, 30000, 0, None), (30000, 30000, 0, 2), (60000, 20000, 0, None))

@@ -9,8 +9,8 @@ representation, move generation and legality.
 
 ![Strength](https://img.shields.io/badge/placement-~3500_CCRL_Blitz-58a6ff)
 ![Chess960](https://img.shields.io/badge/Chess960-~3620_CCRL_FRC-58a6ff)
-![Versions](https://img.shields.io/badge/versions-71-8b949e)
-![C--era_gains](https://img.shields.io/badge/C--era_gains-%2B866_Elo-f0883e)
+![Versions](https://img.shields.io/badge/versions-72-8b949e)
+![C--era_gains](https://img.shields.io/badge/C--era_gains-%2B984_Elo-f0883e)
 ![Source](https://img.shields.io/badge/source-MIT-green)
 &nbsp;·&nbsp; Built with **[Claude Code](https://claude.com/claude-code)**
 
@@ -20,14 +20,14 @@ representation, move generation and legality.
 
 <table>
 <tr><td><b>~3500</b></td><td>CCRL Blitz placement of v71, &plusmn;9</td><td><b>~3620</b></td><td>CCRL Chess960 placement of v71, &plusmn;20</td></tr>
-<tr><td><b>~+866 Elo</b></td><td>A/B-confirmed, v31&rarr;v71</td><td><b>22 ply</b></td><td>from startpos in 5 s (v71)</td></tr>
-<tr><td><b>+171.07 Elo</b></td><td>v70&rarr;v71, the largest C-era step</td><td><b>34.2%</b></td><td>against full-strength Stockfish 19 minus one pawn</td></tr>
-<tr><td><b>+561 Elo</b></td><td>since the net, v57&rarr;v71</td><td><b>1 dependency</b></td><td><code>python-chess</code> only</td></tr>
+<tr><td><b>~+984 Elo</b></td><td>A/B-confirmed, v31&rarr;v72</td><td><b>24 ply</b></td><td>from startpos in 5 s (v72)</td></tr>
+<tr><td><b>+117.63 Elo</b></td><td>v71&rarr;v72, over 10,000 games</td><td><b>34.2%</b></td><td>against full-strength Stockfish 19 minus one pawn</td></tr>
+<tr><td><b>+678 Elo</b></td><td>since the net, v57&rarr;v72</td><td><b>1 dependency</b></td><td><code>python-chess</code> only</td></tr>
 </table>
 
 <table>
 <tr>
-<td><img src="docs/elo_progression.svg?v=71" width="100%" alt="Cumulative A/B Elo since the neural net came in, v57=0 climbing to +561 at v71"/></td>
+<td><img src="docs/elo_progression.svg?v=72" width="100%" alt="Cumulative A/B Elo since the neural net came in, v57=0 climbing to +678 at v72"/></td>
 </tr>
 </table>
 
@@ -59,12 +59,12 @@ Every version is A/B-tested against the one before it.
 
 | Version | What changed | Elo |
 |---|---|---|
+| **v72** | net trained on more data, correction history, two tunes | **+117.63 ±3.7** |
 | **v71** | wider net, new clock rule, 14 constants tuned | **+171.07 ±4.2** |
 | **v70** | threat-aware history, no check extensions | **+43.38 ±4.0** |
 | **v69** | the net scores quiescence too | **+78.05 ±7.7** |
-| **v68** | singular extensions, continuation history | **+90.45 ±4.2** |
 
-[All 71 versions, the biggest jumps, and the speed and mate-finding charts](docs/VERSIONS.md)
+[All 72 versions, the biggest jumps, and the speed and mate-finding charts](docs/VERSIONS.md)
 
 ## Features
 
@@ -79,6 +79,8 @@ Every version is A/B-tested against the one before it.
 - Move ordering: hash move, captures by MVV-LVA with bad ones last, killers,
   counter-moves, continuation history, and a main history split by threatened
   squares
+- Correction history: the search learns by how much the static eval was wrong
+  and corrects it
 - Lazy SMP: all threads share one lockless hash table
 
 **Evaluation**
@@ -104,7 +106,7 @@ Every version is A/B-tested against the one before it.
 - Skill Level 0 to 40 for human opponents
 
 **Tried and switched off,** because no gain was confirmed: capture history,
-correction history, pawn history, hindsight reductions and others.
+pawn history, hindsight reductions and others.
 
 [The full list](docs/DETAILS.md#features)
 

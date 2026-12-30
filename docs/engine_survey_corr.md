@@ -3,8 +3,8 @@
 A companion to [engine_survey.md](engine_survey.md), section 4.5. Read-only
 survey, 18.12.2026. Nothing was built or run.
 
-**Update 29.12.2026.** V1 (section 5) is built as `CORR_FULL = 3`, off by
-default. Its screen passed on 30.12.2026: +41.46 ±6.8 over 3,014 games at 1.75M
+**Update 29.12.2026.** V1 (section 5) is built as `CORR_FULL = 3`, on by
+default since v72. Its screen passed on 30.12.2026: +41.46 ±6.8 over 3,014 games at 1.75M
 nodes, stopped early. Counts on v71 (depth 15 or 16, 8 positions) change
 two weights in section 4. D1 is smaller than written there: about 4% of the
 evaluated nodes take the TT value, 6% with the correction on. D3 no longer

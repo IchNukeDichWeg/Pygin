@@ -1,6 +1,9 @@
 """NNUE/shims/engine_histbonus.py -- HIST_BONUS screen arm.
 
-cengine defaults, with HIST_BONUS = True. One variable.
+SINCE v72 THIS SHIM EQUALS cengine.py: HIST_BONUS is the shipped default.
+Kept so the old commands still resolve; it measures nothing new now.
+
+cengine defaults of that time, with HIST_BONUS = True. One variable.
 
 WHAT. The bonus of a quiet cutoff is min(170 * depth, 1500) instead of depth^2,
 for the main history, the continuation rows and the pawn history, bonus and

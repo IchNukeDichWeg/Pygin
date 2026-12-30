@@ -1,6 +1,6 @@
 # Version history
 
-Each of the 71 versions is A/B-tested against the one before it. Regenerate the
+Each of the 72 versions is A/B-tested against the one before it. Regenerate the
 list and the charts with `bench/bench_progress.py` and
 `scripts/make_readme_charts.py`. Frozen copies of the old versions are in
 [`Old Engine/`](../Old%20Engine/README.md). Back to the [README](../README.md).
@@ -13,6 +13,7 @@ list and the charts with `bench/bench_progress.py` and
 
 ## Every version
 
+- **v72** -- **a net trained on more data, correction history and two more tunes.** The new net has the size of v71's, so it costs the same time per position. Correction history is on for the first time: the engine remembers by how much its static eval was wrong in positions with the same pawns or pieces and corrects the next one. The first two forms of it lost 100 and 67 Elo. This one corrects before the hash table's score is used, and it learns from the corrected value. A quiet move that causes a cutoff now earns a much larger history bonus, and a node that fails low keeps the old hash move. 23 constants of the search come from two tunes in a row, 20,000 game pairs each. *(Everything together: **+117.63 ±3.7** vs v71 over a **fixed** 10,000 games at 50+0.5, 4,163 wins, 4,936 draws, 901 losses. No early stop, so the ledger advances: +866 -> **~+984**. The parts at 10+0.1, all stopped early, so they read high: the net +35.14 ±7.7, the history bonus and the correction history together +74.34 ±7.4, the kept hash move +12.10 ±5.8, the tunes +30.71 ±6.9 and +6.71 ±4.0. Bench 362,336 -> 250,810.)*
 - **v71** -- **a wider network, a new clock rule and a full tune.** The net's first layer grows from 256 to 384 units per side. It runs at about three quarters of v70's nodes per second and still searches almost a ply deeper in games, because the search is more selective too: a late move limit for depth 1 to 10 replaces the old table that ended at depth 3. A cutoff by the hash move now counts for the move history, and every node clears the killer moves two plies further down. The engine also owns its clock rule. The old rule left a median of 18.5 s unused in a 50+0.5 game. At the end, 14 constants of the search and the clock were tuned together over 22,703 game pairs. *(Everything together: **+171.07 ±4.2** vs v70 over a **fixed** 10,000 games at 50+0.5, 5,181 wins, 4,199 draws, 620 losses. No early stop, so the ledger advances: +695 -> **~+866**. Parts at 50+0.5: the net with the first search changes +117.90 ±4.2, the clock rule +16.90 ±3.7, the late move limit +10.57 ±3.7, 10,000 games each; the tune +51.8 ±5.7 over 4,050 games. The parts were measured on different bases, so they do not add up to the total. Bench 683,814 -> 362,336. The WDL model was refit on the new net's games.)*
 - **v70** -- **threat-aware history, and no check extensions.** Four changes are on by default now. The main history table is split by threats: a quiet move gets its own score for each case of its from square and its to square being attacked or not, so moving a piece out of danger and moving it into danger no longer share one number. A node that misses the hash table stores its static eval there as soon as it computes it, so a node that pruning cuts early does not pay for the net again on its next visit. Quiescence search skips the net when the cheap material-and-tables eval is already far outside the window. Check extensions are off. *(Threat history alone: +22.48 ±3.9 vs v69; the other three together: +24.60 ±4.0; all four: **+43.38 ±4.0** vs v69 over a **fixed** 10,000 games at 50+0.5. No early stop, so the ledger advances: +652 -> **~+695**. Bench 862,766 -> 683,814. The WDL model was refit on 27.6M scored positions from Pygin's games and barely moved.)*
 - **v69** -- **the net scores the leaves too.** Quiescence search used to stand pat on the hand-written eval, while the net only gave the static eval that the pruning above it reads. The leaves were scored by a different function than the nodes that pruned on them. Now the stand-pat comes from the net as well, and the eval cache holds one scale at every depth. The score scale did not move: over 399 game positions at depth 9, the new score regresses on the old one with a slope of 1.015, so the WDL model stays as it is. *(Screen: +67.48 ±8.4 at 10+0.1, stopped early. Confirm: **+78.05 ±7.7** vs v68 over a **fixed** 3,200 games at 50+0.5. No early stop, so the ledger advances: +574 -> **~+652**. Bench 718,610 -> 862,766.)*
@@ -118,6 +119,7 @@ list and the charts with `bench/bench_progress.py` and
 | **v68→v69** | not swept yet | the net scores the qsearch leaves too: **+78.05 ±7.7** |
 | **v69→v70** | not swept yet | threat-aware history, early TT eval store, lazy net in qsearch, no check extensions: **+43.38 ±4.0** |
 | **v70→v71** | not swept yet | a 384-wide net, a new clock rule, one late move limit for depth 1 to 10, 14 tuned constants: **+171.07 ±4.2**, the largest C-era step |
+| **v71→v72** | not swept yet | a net trained on more data, correction history, a larger history bonus, two tunes of 23 constants: **+117.63 ±3.7** |
 
 From v58 on, the NPS column is single-thread speed as a multiple of v31, from one
 sweep of every version on one Mac (the speed chart below). A single version's
@@ -154,8 +156,8 @@ zero of this table.
 
 <img src="mate_progression.svg?v=71" width="100%" alt="Mate-finding on mates2000.epd across the C era, rising from 23.8% at v31 to a 50-52% plateau, dipping to 37.9% at v58 and climbing to 56.1% at v71"/>
 
-The speed of v69 to v71 is not swept yet. v71 finds 56.1% of the 2,000 mates in
-`mates2000.epd` at 0.25 s each, the most of any version. Mate-finding does
+The speed of v69 to v72 is not swept yet. v72 has no mate-finding run yet; v71 finds 56.1% of the 2,000 mates in
+`mates2000.epd` at 0.25 s each, the most of any version measured. Mate-finding does
 **not** track Elo, though: it sat at ~51% from v39 on and then fell to about 40%
 as the search got more selective and the net came in, although the versions in
 between did not get weaker in games. Where a tactical suite and an A/B disagree,

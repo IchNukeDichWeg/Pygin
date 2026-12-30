@@ -30,7 +30,7 @@ DATA = {
     59: (13.84, 6.25), 60: (0.00, 6.19), 61: (15.89, 6.23), 62: (0.00, 6.23),
     63: (0.00, 6.23), 64: (5.94, 5.57), 65: (61.91, 5.97), 66: (51.94, 6.34),
     67: (9.17, 6.35), 68: (90.45, 5.98), 69: (78.05, None), 70: (43.38, None),
-    71: (171.07, None),
+    71: (171.07, None), 72: (117.63, None),
 }
 # NPS None = not swept yet: the version joins the Elo chart and is left off the
 # speed chart until the next whole-column sweep (v69: the Mac was at load ~24

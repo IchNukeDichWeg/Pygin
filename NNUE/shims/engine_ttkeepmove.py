@@ -1,6 +1,9 @@
 """NNUE/shims/engine_ttkeepmove.py -- a fail-low store keeps the old TT move.
 
-v71 exactly (cengine defaults), with one variable changed.
+SINCE v72 THIS SHIM EQUALS cengine.py: TT_KEEP_MOVE is the shipped default.
+Kept so the old commands still resolve; it measures nothing new now.
+
+v71 exactly (cengine defaults of that time), with one variable changed.
 
 A fail-low node proves no move better than another, so its "best" move is only
 the one with the highest upper bound. The TT store used to put it over whatever

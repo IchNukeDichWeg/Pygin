@@ -9,7 +9,13 @@ transposition table, pruning, quiescence and the full static eval
 positions). Born as phase-3 step 6 of the C-core plan; the shipped engine
 since Old Engine/31.
 
-ITS DEFAULTS ARE v71 (2026-12-28, frozen as Old Engine/71): v70 plus the
+ITS DEFAULTS ARE v72 (2026-12-31, frozen as Old Engine/72): v71 plus the
+v18 net (same size as v17, trained on more positions, NNUE_TEMPO 55),
+HIST_BONUS (larger history bonus), CORR_FULL 3 (correction history),
+TT_KEEP_MOVE and 23 constants from two SPSA tunes, measured as one bundle:
++117.63 +/- 3.7 over v71 on a fixed 10,000 games at 50+0.5. Bench signature
+250,810 (v71: 362,336).
+v71 (2026-12-28) was: v70 plus the
 v17 net (384 wide, NNUE_TEMPO 50), TT_CUT_BONUS, KILLER_CLEAR, LMP_FORMULA
 (one late move pruning limit for depth 1 to 10), CLOCK_V2 (the engine's own
 clock rule) and 14 constants from one SPSA tune, measured as one bundle:
@@ -894,7 +900,7 @@ class Engine:
     # 19.4% of nodes cold and 22.3% retained. 0 = off = node-exact. Screened
     # at 10+0.1 against HEAD as K=25 and K=50, two slots, because the audit's
     # reason for preferring 25 did not survive its own config correction.
-    SEE_SCALED_K = 74      # v71 tune; 75 in v64 to v70.
+    SEE_SCALED_K = 69      # v72 tune; 74 in v71, 75 in v64 to v70.
                            # v64 bundle member. K=50 was confirmed alone into
                            # v63; 75 alone read +2.74 (NULL) and only pays
                            # inside the bundle.                      # 0 = off = the pre-FI-38 tree, node-exact
@@ -1270,15 +1276,23 @@ class Engine:
     # untuned (stopped by owner call at 4,050 of 6,000, not at a bound).
     # Measured as a set: no single value has a number of its own. "v71 tune"
     # below means this run; the older verdicts beside it are from other trees.
-    NULL_BASE = 2
-    NULL_DIV = 4           # v71 tune; 6 in v70
+    #
+    # THE v72 TUNES (30.12.2026). Two SPSA runs at 10+0.1 on the v18 net, 20,000
+    # game pairs each, moved 24 constants together: RFP_MARGIN, FUT_MARGIN,
+    # DELTA_MARGIN, PROBCUT_MARGIN, SEE_SCALED_K, QS_LAZY_MARGIN,
+    # LAZY_NNUE_MARGIN, SINGEXT_MARGIN, LMR_DIV, HIST_BONUS_CHIST_DIV and the
+    # TUNE CONSTANTS below except ASP_SCORE_DIV. LMR_DIV ended where it began.
+    # The first run gained +30.71 +/- 6.9, the second +6.71 +/- 4.0 on top; both
+    # stopped at the bound, so both read high. "v72 tune" means the two runs.
+    NULL_BASE = 2.83       # v72 tune; 2 up to v71
+    NULL_DIV = 2.73        # v72 tune; 4 in v71, 6 in v70
     # RFP_MARGIN (23.12.2026; engine survey 4.10 item 2; the 65 and 95 screens
     # vs v70 were not finished and the v71 tune replaced them): how far, in cp per ply of depth, the static
     # eval must beat beta before reverse futility pruning cuts. Never swept
     # with the net; surveyed engines use about 50 to 90. Half of it is
     # also the futility term of a node that is not improving (csearch.c
     # fut_imp). 80 = v70 node-exact.
-    RFP_MARGIN = 62        # v71 tune; 80 in v70
+    RFP_MARGIN = 60        # v72 tune; 62 in v71, 80 in v70
     # RFP_DEPTH (23.12.2026, 8 is PENDING, its screen vs v70 was cut early; engine survey
     # 4.10 item 2): the deepest node that reverse futility pruning may cut on
     # its static eval, margin 80 cp per ply. Never measured with the net. Most
@@ -1286,28 +1300,29 @@ class Engine:
     RFP_DEPTH = 6
     # FUT_MARGIN and DELTA_MARGIN: the depth-1 futility margin and the qsearch
     # delta margin, in cp. They were literals in the setter calls until
-    # 28.12.2026. Both from the v71 tune; 150 and 200 in v70.
-    FUT_MARGIN = 154
-    DELTA_MARGIN = 226
+    # 28.12.2026. Both from the v72 tune; 154 and 226 in v71, 150 and 200 in v70.
+    FUT_MARGIN = 169
+    DELTA_MARGIN = 259
     # TUNE CONSTANTS (30.12.2026): these were literals in csearch.c (the last
     # three: in _root_aspiration). Attributes now, so that an SPSA tune can
-    # move them; the values are the old literals, so v71 stays node-exact.
+    # move them. All but ASP_SCORE_DIV carry the v72 tune; the value of v71,
+    # the old literal, stands beside each.
     # None of them has a verdict of its own. _TUNE_C holds the order and the
     # fixed point of the C table; a value outside the C range raises.
-    LMR_BASE = 0.75            # LMR table: base + ln(depth) * ln(move) / div
-    HIST_BONUS_SLOPE = 170     # read with HIST_BONUS on: min(slope * depth, cap)
-    HIST_BONUS_CAP = 1500
-    FUT_DECLINE = None         # futility margin term of a not-improving node, in
-                               # cp. None = FUT_IMPROVING's rule (RFP_MARGIN / 2)
-    NULL_EVAL_DIV = 200        # NULL_EVALR: cp above beta per extra ply
-    LMP_BASE = 3.0             # LMP_FORMULA: base + slope * depth^2
-    LMP_SLOPE = 1.0
-    CORR_FULL_WEIGHT = 25      # CORR_FULL 2, 3: read-out, /1024 (25 = at most 100 cp)
-    CORR_FULL_GAIN = 32        # CORR_FULL 2, 3: size of an update, /256
-    IIR_MIN_DEPTH = 4
-    ASP_BASE = 14              # aspiration: base + prev_score^2 / ASP_SCORE_DIV
+    LMR_BASE = 1.01            # 0.75. LMR table: base + ln(depth) * ln(move) / div
+    HIST_BONUS_SLOPE = 223     # 170. Read with HIST_BONUS on: min(slope * depth, cap)
+    HIST_BONUS_CAP = 1546      # 1500
+    FUT_DECLINE = 30           # None. Futility margin term of a not-improving node,
+                               # in cp. None = FUT_IMPROVING's rule (RFP_MARGIN / 2)
+    NULL_EVAL_DIV = 177        # 200. NULL_EVALR: cp above beta per extra ply
+    LMP_BASE = 4.71            # 3.0. LMP_FORMULA: base + slope * depth^2
+    LMP_SLOPE = 1.04           # 1.0
+    CORR_FULL_WEIGHT = 41      # 25. CORR_FULL 2, 3: read-out, /1024 (41 = at most 164 cp)
+    CORR_FULL_GAIN = 51        # 32. CORR_FULL 2, 3: size of an update, /256
+    IIR_MIN_DEPTH = 5          # 4
+    ASP_BASE = 8               # 14. Aspiration: base + prev_score^2 / ASP_SCORE_DIV
     ASP_SCORE_DIV = 16384
-    ASP_GROWTH = 0.5           # the window grows by this share after a fail
+    ASP_GROWTH = 0.421         # 0.5. The window grows by this share after a fail
     # NULL_BASE, NULL_DIV and SINGEXT_MARGIN may be fractions too (0.01 steps).
     _TUNE_C = (("LMR_BASE", 100), ("HIST_BONUS_SLOPE", 1),
                ("HIST_BONUS_CAP", 1), ("FUT_DECLINE", 1),
@@ -1522,7 +1537,7 @@ class Engine:
     # 6: NULL +3.61 +/- 4.1 over 10,000 games (list 2). MARGIN 3 and
     # MIN_DEPTH 8 not run (box run 2 stopped 15.12.2026).
     SINGEXT_MIN_DEPTH = 7
-    SINGEXT_MARGIN = 2
+    SINGEXT_MARGIN = 1.51  # v72 tune; 2 in v68 to v71
 
     # CORR_FULL (10.12.2026; engine survey 4.5). True/1 REJECTED on the box
     # 12.12.2026: -99.90 +/- 8.2 at 1.75M nodes, its EWMA corrections were too
@@ -1545,12 +1560,12 @@ class Engine:
     # node-exact.
     # 3 (29.12.2026, SCREEN PASSED 30.12.2026 vs v71: +41.46 +/- 6.8 over
     # 3,014 games at 1.75M nodes, LLR +6.69, stopped early, so the size reads
-    # high; goes into the v72 package): mode 2's tables with the
+    # high; ON in v72): mode 2's tables with the
     # three code differences to the other engines removed: correct the raw
     # eval first and let the TT value replace it, learn against the corrected
     # eval, and let a capture block the update only when it raised alpha.
     # That is the new reason for a retry; docs/engine_survey_corr.md, V1.
-    CORR_FULL = False
+    CORR_FULL = 3                # v72 default
 
     # LMR_CHIST (10.12.2026; engine survey 4.8). CONFIRMED together with
     # CONT_HIST 15.12.2026: +6.95 +/- 4.1 over 10,000 games at 50+0.5 vs v67
@@ -1763,7 +1778,7 @@ class Engine:
     CORR_HIST = False
     CORR_CAP = 64          # max cp the correction may move prune_eval
 
-    PROBCUT_MARGIN = 193   # v71 tune; 200 in v70
+    PROBCUT_MARGIN = 182   # v72 tune; 193 in v71, 200 in v70
     PROBCUT_DEPTH = 5
     PROBCUT_RED = 4
 
@@ -2009,7 +2024,7 @@ class Engine:
     LMP_FORMULA = True           # v71 default
     # HIST_BONUS (25.12.2026, SCREEN PASSED on 30.12.2026: +23.35 +/- 6.6 over
     # 3,010 games at 1.75M nodes against v71, LLR +3.995, stopped early, so the
-    # size reads high. The 50+0.5 confirm is owed. An earlier screen was cut at
+    # size reads high; ON in v72, measured there in the bundle. An earlier screen was cut at
     # 1,966 games, +11.7 +/- 8.8; v70 audit I-08): the bonus of a quiet cutoff is min(170 * depth, 1500) instead of
     # depth^2, for main, continuation and pawn history. With depth^2 the decay
     # term of the update is zero for most updates (19.0% non-zero in the
@@ -2027,7 +2042,7 @@ class Engine:
     # (seed 71 on the box). Since v71 the defaults have TT_CUT_BONUS,
     # KILLER_CLEAR and LMP_FORMULA on.
     # False = node-exact with the code before it.
-    HIST_BONUS = False
+    HIST_BONUS = True            # v72 default
     # HIST_BONUS_CHIST_DIV (25.12.2026): the LMR_CHIST divisor while
     # HIST_BONUS is on, handed to set_hist_bonus. Not read while HIST_BONUS
     # is off, so any value is node-exact there. 4096 keeps the LMR history
@@ -2038,15 +2053,15 @@ class Engine:
     # which would weaken the confirmed LMR_CHIST inside a screen of the
     # bonus. These are counts, not Elo results; the table is in csearch.c.
     # Range 256..32768, checked before the setter call.
-    HIST_BONUS_CHIST_DIV = 4096
+    HIST_BONUS_CHIST_DIV = 3927  # v72 tune; 4096 before it
 
     # TT_KEEP_MOVE (29.12.2026; PASSED 30.12.2026 at 10+0.1 vs v71, +12.10
-    # +/- 5.8 at an early stop; on with the next version): a fail-low
+    # +/- 5.8 at an early stop; ON in v72): a fail-low
     # store keeps the move that the same position's TT entry already holds,
     # and stores none when there is none. No move of a fail-low node is proven
     # better than another, so its "best" move is a guess that the next visit
     # tries first. Stockfish does the same. False = v71 node-exact.
-    TT_KEEP_MOVE = False
+    TT_KEEP_MOVE = True          # v72 default
     # CYCLE_PV (24.12.2026, PENDING --nodes screen; audit finding L2b2-01): 1 =
     # an open-window node at depth >= 1 stays a PV node when the
     # upcoming-repetition bound (CYCLE_DETECT) raises alpha to beta - 1.
@@ -2124,7 +2139,7 @@ class Engine:
     # False, with the other v70 changes back at their v69 values = v69
     # node-exact (bench 862,766).
     QS_LAZY_NNUE = True          # v70 default
-    QS_LAZY_MARGIN = 257         # v71 tune; 200 in v70
+    QS_LAZY_MARGIN = 356         # v72 tune; 257 in v71, 200 in v70
 
     # CAPT_HIST (10.12.2026; NULL on box run 1: -1.53 +/- 4.3 over 10,000
     # games at 1.75M nodes vs v67; engine survey item 4.4,
@@ -2250,7 +2265,7 @@ class Engine:
     # not exist -- no silent HCE fallback).
     USE_NNUE = True
     NNUE_FILE = os.path.join("NNUE", "nets",
-                             "nnue_v17_2a9b32f7872b.nnue")   # v71, 384 wide
+                             "nnue_v18_f9e1138e4a44.nnue")   # v72, 384 wide
     # FI-104. The net's value is a RACE between its better judgement and the
     # nodes that judgement costs: v3 measured +5.70 +/- 4.6 while conceding
     # 30.6% of its nodes to a SIMD build. On a CPU with neither NEON nor AVX2
@@ -2293,9 +2308,9 @@ class Engine:
     # carries a +29 cp stm offset from rounding l2.weight, and removing it
     # cost ~55 Elo (v15b +5.80 vs v15a +60.46 @10+0.1). 0 = v65 node-exact.
     # 15 moves bench 672,025 -> 593,598. The value belongs to the net: 50 goes
-    # with the v17 net, and the two were only ever measured together.
-    NNUE_TEMPO = 50        # v71, v17 net; 15 with the v15 net (v66 to v70)
-    LAZY_NNUE_MARGIN = 322     # v71 tune; 200 in v70
+    # with the v17 net and 55 with the v18 net, each only measured with its net.
+    NNUE_TEMPO = 55        # v72, v18 net; 50 with v17 (v71), 15 with v15 (v66 to v70)
+    LAZY_NNUE_MARGIN = 407     # v72 tune; 322 in v71, 200 in v70
     # NNUE_FINNY (18.12.2026, NULL 20.12.2026: +1.11 +/- 4.3 over 10,000
     # games at 10+0.1 vs v69 on EPYC 7R32, LLR -0.08; engine survey N4):
     # accumulator refresh cache. A king move that changes a perspective's
@@ -2994,8 +3009,9 @@ class Engine:
             self._abort = False
 
     def new_game(self):
-        """A new game starts: HIST_KEEP_ALL wipes its kept tables once (every
-        search thread, at its next search). A no-op for every other setting.
+        """A new game starts: HIST_KEEP_ALL and CORR_FULL (on in v72) wipe
+        their kept tables once (every search thread, at its next search). A
+        no-op for every other setting.
         match.py's worker and cuci's ucinewgame call it."""
         self._lib.cs_new_game()
 

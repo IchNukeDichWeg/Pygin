@@ -1355,9 +1355,9 @@ def main():
                 elif name == "lmrdiv":
                     engine._lib.set_lmr_div(int(value))
                 elif name == "nullbase":
-                    engine.retune("NULL_BASE", int(value))
+                    engine.retune("NULL_BASE", float(value))
                 elif name == "nulldiv":
-                    engine.retune("NULL_DIV", int(value))
+                    engine.retune("NULL_DIV", float(value))
                 elif name == "aspdelta":
                     engine.ASPIRATION_DELTA = int(value)
                 elif name == "softstable":

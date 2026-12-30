@@ -96,11 +96,12 @@ def dialog():
         if len(calls) == 12: eng[0].last_score, eng[0]._abort = 9000, True
         return mv
     eng[0].get_best_move = cut_short
+    yield "ucinewgame"      # the correction history of the timed tests above must not reach this tree
     yield "position startpos"
     yield from go("go depth 8")
     del eng[0].get_best_move
     check("MultiPV: a line cut short by a stop is not ranked", len(calls) == 12 and best() == calls[8].uci()
-          and not any(" cp 9000 " in l for l in go.out), (len(calls), best(), go.out[-2:]))
+          and not any(" cp 9000 " in l for l in go.out), (len(calls), best(), [m.uci() for m in calls[8:10]], go.out[-2:]))
     check("MultiPV 4: every depth lists its lines best first", len(blocks) == 27 and off == 0, f"{off} of {len(blocks)} out of order")
     # a wrapper that leaves before its first sub-search (a stop, a spent budget) returns None
     real_w = cuci._search_multipv, cuci._search_skill

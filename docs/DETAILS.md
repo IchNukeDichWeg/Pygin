@@ -39,12 +39,15 @@ in `NNUE/nets/`.
 - **Selectivity:** null move (no double null, eval-scaled R), reverse futility,
   futility, **LMR** including root moves and reading continuation history, one
   late move limit for depth 1 to 10, SEE capture gating, an improving flag on
-  the margins, and a cannot-win clamp. The margins were tuned together for v71.
+  the margins, and a cannot-win clamp. The margins were tuned together for v71 and v72.
 - **Extensions:** singular extensions with multicut and a negative extension.
   Check extensions are off since v70.
 - **Move ordering:** TT move, MVV-LVA with bad captures last, killers,
   counter-moves, continuation history, and main history split by threatened
   squares, with quiet malus. A cutoff by the TT move counts for the history too.
+- **Correction history** (since v72): three tables learn by how much the static
+  eval was wrong, keyed by the pawns and by the pieces of each side, and correct
+  it before pruning reads it.
 - **NNUE (armed):** `(6144 → 384)×2 + 16 → 16 → 32 → 1` with 8 king buckets,
   incremental perspective accumulators, int8/int16 quantized (QA 127, QB 64,
   output cp/400), NEON+dotprod / AVX2 kernels. A **lazy** bound skips the net
@@ -68,7 +71,7 @@ in `NNUE/nets/`.
   [Chess960](#chess960)).
 - **Built, measured, and deliberately OFF:** outpost and king-shelter terms,
   subtree-count root ordering, history-driven quiet pruning, capture history,
-  correction history, pawn history, hindsight reductions, several qsearch-TT
+  pawn history, hindsight reductions, several qsearch-TT
   variants, a growing TT. None of them showed a confirmed gain, and each stays in
   the tree, switched off.
 

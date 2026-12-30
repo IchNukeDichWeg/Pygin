@@ -2171,13 +2171,15 @@ void set_hindsight(int v) { g_hindsight = v == 2 ? 2 : (v ? 1 : 0); }
 /* TUNE CONSTANTS (30.12.2026): search constants that were literals, settable
  * so that an SPSA tune can move them. Each has a class attribute of the same
  * name in cengine.py, which pushes all of them; a value outside the range is
- * refused here and raises there. At the defaults the search is node-exact with
- * the literals. Values are integers; "x100" and "/256" name the fixed point. */
+ * refused here and raises there. The values below are the old literals of v71
+ * (null move: the shipped ones); cengine.py pushes the v72 tune over them. Values are integers; "x100" and "/256" name the fixed point. */
 enum { TN_LMR_BASE, TN_HIST_BONUS_SLOPE, TN_HIST_BONUS_CAP, TN_FUT_DECLINE,
        TN_NULL_EVAL_DIV, TN_LMP_BASE, TN_LMP_SLOPE, TN_CORR_WEIGHT,
        TN_CORR_GAIN, TN_IIR_MIN_DEPTH, TN_NULL_BASE, TN_NULL_DIV,
        TN_SE_MARGIN, TN_COUNT };
 #define FUT_DECLINE_TIED (-1000)        /* FUT_DECLINE follows FUT_IMPROVING */
+#define P26_NULL_BASE_X100 283          /* v72 tune; 200 and 400 in v71 */
+#define P26_NULL_DIV_X100  273
 static int g_tn[TN_COUNT] = {
     75,                 /* LMR_BASE x100: the 0.75 of the LMR table */
     170, 1500,          /* HIST_BONUS: min(slope * depth, cap) */
@@ -2187,7 +2189,7 @@ static int g_tn[TN_COUNT] = {
     25,                 /* CORR_FULL 2 and 3: read-out weight, /1024 */
     32,                 /* CORR_FULL 2 and 3: update gain, /256 */
     4,                  /* IIR: smallest depth */
-    200, 400,           /* null move x100: R = base + depth / div */
+    P26_NULL_BASE_X100, P26_NULL_DIV_X100,   /* null move x100: R = base + depth / div */
     200,                /* SINGEXT_MARGIN x100: cp per ply */
 };
 static const int TN_RANGE[TN_COUNT][2] = {
@@ -3266,8 +3268,8 @@ void set_eval_swing_hist(int v) { g_eval_swing_hist = v ? 1 : 0; }
 static int g_alpha_raise = 0;
 void set_alpha_raise(int v) { g_alpha_raise = v ? 1 : 0; }
 
-/* HIST_BONUS (25.12.2026, PENDING: its --nodes screen was cut at 1,966 games,
- * +11.7 +/- 8.8, no result; v70 audit I-08): the bonus of a quiet cutoff is min(170 * depth, 1500) instead of depth^2, for the
+/* HIST_BONUS (25.12.2026, screen passed 30.12.2026: +23.35 +/- 6.6 over 3,010
+ * games at 1.75M nodes vs v71, stopped early; ON in v72; v70 audit I-08): the bonus of a quiet cutoff is min(170 * depth, 1500) instead of depth^2, for the
  * main history (all four THREAT_HIST planes), both continuation rows, the
  * CONT_HIST_46 rows and the pawn history, bonus and malus alike.
  * Why: the update is h += bonus - h * |bonus| / 16384, and with depth^2 the
@@ -4249,7 +4251,8 @@ static inline void corr_update(const Board* b, int diff, int depth)
     *e = (int16_t)v;
 }
 
-/* CORR_FULL: 10.12.2026, PENDING screen vs v67 (engine survey 4.5).
+/* CORR_FULL (engine survey 4.5). Mode 1, 10.12.2026: REJECTED, -99.90 +/- 8.2
+ * vs v67. The shipped form is mode 3, on since v72 (below).
  * Correction history in the common modern form, beside FI-109 (which stays
  * as it was): three tables per side to move -- pawn structure, White's
  * non-pawn pieces, Black's non-pawn pieces. The correction is
@@ -4264,7 +4267,7 @@ static inline void corr_update(const Board* b, int diff, int depth)
  * 18 of 22 surveyed engines; Sirius ablation ~104 for its full set.
  * The non-pawn keys are a cheap bitboard mix, not Zobrist: computed only
  * when this is on, so it costs nothing dormant. 0 = v67 node-exact. */
-/* CORR_FULL mode 2 (13.12.2026, PENDING screen vs v67): the same three
+/* CORR_FULL mode 2 (13.12.2026, REJECTED, -66.63 +/- 8.1 vs v67): the same three
  * tables, learned with Stockfish's gravity rule instead of the EWMA above.
  * Mode 1 measured -99.90 +/- 8.2 on the box (12.12): its corrections were
  * too large (mean 64 cp, 47% at the 100 cp cap), because the EWMA moves an
@@ -4273,7 +4276,7 @@ static inline void corr_update(const Board* b, int diff, int depth)
  * entry * |bonus| / 1024, so entries live in +-1024; the correction is
  * (2*pawn + np_white + np_black) * 25 / 1024, at most 100 cp by
  * construction. Locally: mean 28 cp, 0.1% at the cap.
- * CORR_FULL mode 3 (29.12.2026, SCREEN PASSED, see cengine.py): mode 2's tables, gravity and
+ * CORR_FULL mode 3 (29.12.2026, ON since v72, see cengine.py): mode 2's tables, gravity and
  * read-out, in the order every surveyed engine uses. Modes 1 and 2 differed
  * from them in three places (docs/engine_survey_corr.md, variant V1):
  *   - the raw eval is corrected FIRST and the TT value then replaces the
@@ -4691,16 +4694,15 @@ void set_cycle_pv(int v) { g_cycle_pv = v < 0 ? 0 : v > 2 ? 2 : v; }
  * mutable globals and the exported default table, so the two cannot diverge,
  * and cs_p26_default() lets Python assert against the compiled values rather
  * than re-typing them. */
-#define P26_RFP_MARGIN   62             /* v71 tune, like the four below that
+#define P26_RFP_MARGIN   60             /* v72 tune, like the five below that
                                          * differ from v34; see cengine.py */
 #define P26_RFP_DEPTH     6
-#define P26_FUT_MARGIN  154
-#define P26_DELTA_MARGIN 226
+#define P26_FUT_MARGIN  169
+#define P26_DELTA_MARGIN 259
 #define P26_LMP1          6
 #define P26_LMP2         10
 #define P26_LMP3         14
-#define P26_NULL_BASE     2
-#define P26_NULL_DIV      4
+/* P26_NULL_BASE_X100 and P26_NULL_DIV_X100: above, with the tune constants */
 #define P26_LMR_DIV_X100 163            /* g_lmr_div * 100, integer transport */
 
 static int g_rfp_margin   = P26_RFP_MARGIN;   /* per ply, reverse-futility */
@@ -4714,7 +4716,7 @@ static double g_lmr_div   = P26_LMR_DIV_X100 / 100.0;  /* 0.75+ln(d)ln(m)/div */
  * this table, so a caller can read the shipped value at any time. */
 static const int P26_DEFAULT[] = {
     P26_RFP_MARGIN, P26_RFP_DEPTH, P26_FUT_MARGIN, P26_DELTA_MARGIN,
-    P26_LMP1, P26_LMP2, P26_LMP3, P26_NULL_BASE, P26_NULL_DIV,
+    P26_LMP1, P26_LMP2, P26_LMP3, P26_NULL_BASE_X100, P26_NULL_DIV_X100,
     P26_LMR_DIV_X100,
 };
 int cs_p26_default(int i)
