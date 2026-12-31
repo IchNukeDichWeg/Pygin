@@ -193,9 +193,11 @@ ADJ_WIN_P_NNUE = 0.999      # the same for the net's model. Its refit for the v1
                             # 50+0.5: at 0.99 it calls 4,433 wins and 78 of them
                             # were scored as draws, at 0.999 3,328 and 2. All
                             # but one of those draws are MAX_PLIES stops, not
-                            # real draws. The limits stay within 35 cp of the
-                            # old model's at 0.99. Not a true 99.9%: the fit
-                            # counts MAX_PLIES games as draws too.
+                            # real draws. Not a true 99.9%: the fit counts
+                            # MAX_PLIES games as draws too. The refit for the v18
+                            # net (31.12.2026) keeps 0.999: the limit is 333 cp or
+                            # more at every phase, and none of 8,373 scored
+                            # positions close to it was lost. No new replay.
 ADJ_WIN_COUNT = 4           # consecutive own moves (each side) for a win call.
                             # 8 -> 4 (2026-07-18): the two-sided 99%-agreement
                             # rule below (leader >= +thr AND loser <= -thr) is

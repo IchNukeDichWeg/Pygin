@@ -323,6 +323,14 @@ NEAR_EQUAL_EXTRA = {
     # cengine, which had the v15 net until v71 shipped. Those logs sit in
     # New logs/box_2026-12-26/, which is not read.
     "engine_v71p384fc", "engine_v71p384f",
+    # 2026-12-31 box run 8, the v72 net on BOTH sides: v72 itself against the
+    # build before its last tune, 2,100 games at 50+0.5 played for this fit,
+    # +3.3 +/- 7.5 Elo apart. The 8,912 games of that tune at 10+0.1 are ABSENT on
+    # purpose: a fit on them predicts the 50+0.5 games worse than v71's model
+    # (log loss 0.5321 against 0.5294). The rest of the run played cengine,
+    # which had the v17 net until v72 shipped. Those logs sit in
+    # New logs/box_2026-12-29/, which is not read.
+    "engine_v72f", "engine_v72u",
 }
 _BASE_NUM_RE = re.compile(r"^engine(\d+)$")
 _MIN_C_ERA_SNAPSHOT = 53
@@ -342,7 +350,7 @@ _MIN_C_ERA_SNAPSHOT = 53
 # engine<N>) start reporting NNUE cp under the old names -- set
 # NNUE_DEFAULT_SINCE to that ship date then; nothing else needs to change.
 _NNUE_RE = re.compile(r"(?:^|_)nnue(?:_|$)")
-NNUE_MIN_DATE = "2026-12-27"     # nnue_v17_2a9b32f7872b, the net v71 ships
+NNUE_MIN_DATE = "2026-12-30"     # nnue_v18_f9e1138e4a44, the net v72 ships
                                  # (its first near-equal log). This tracks the
                                  # CURRENT net on purpose: a new net is a new
                                  # cp scale, and leaving this at the old
@@ -355,8 +363,8 @@ NNUE_MIN_DATE = "2026-12-27"     # nnue_v17_2a9b32f7872b, the net v71 ships
                                  # 2026-09-13 fit pooled v4/v12/v14 cp anyway.
                                  # BUMP THIS AND NNUE_MIN_VERSION WHENEVER THE
                                  # SHIPPED NET CHANGES.
-NNUE_MIN_VERSION = 71            # first snapshot carrying that net: a later log
-                                 # can still play engine70 (v15 net) as the
+NNUE_MIN_VERSION = 72            # first snapshot carrying that net: a later log
+                                 # can still play engine71 (v17 net) as the
                                  # adjacent-version opponent, and the date alone
                                  # would let its cp in.
 NNUE_DEFAULT_SINCE = "2026-08-03"  # v58 shipped USE_NNUE=True: from this date

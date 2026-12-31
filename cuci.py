@@ -71,8 +71,8 @@ import math
 # works on pygin too. Local-only (pygin is not in the public fork). Refit via tuning/fit_wdl_model.py; do
 # not hand-edit the coefficients.
 #
-# hce: refit 04.08.2026 from 8,733,752 samples. nnue: refit 28.12.2026 from
-# 1,122,918 samples of the v17 net.
+# hce: refit 04.08.2026 from 8,733,752 samples. nnue: refit 31.12.2026 from
+# 249,804 samples of the v18 net.
 # Keep these in step with
 # data/wdl_model.json -- they drifted apart once already, and the file said it
 # took its numbers from there the whole time. match.py reads the json directly.
@@ -82,8 +82,8 @@ _WDL_BS = [83.9952667919631, 0.571979115933054, -95.9143821000079, 106.515423515
 # kept in step by it. LIVE since v58: the runtime reports WDL on the eval it
 # actually plays, so arming USE_NNUE has to move this too or every `wdl` line
 # is calibrated to an eval the engine is no longer using.
-_WDL_AS_NNUE = [18.850097687056632, 118.4071454207943, -248.11188352257216, 206.11416128571693]
-_WDL_BS_NNUE = [140.72165932947817, -160.7146430863933, 23.858603263276933, 48.0561008870971]
+_WDL_AS_NNUE = [-222.56316410083295, 586.9341148542037, -559.013688195565, 280.90807940036393]
+_WDL_BS_NNUE = [-37.262419051915245, 140.19982428701525, -145.43974476942222, 80.11947248874289]
 
 # Which family we report WDL on. Bound ONCE, by _bind_wdl_family() right after
 # the engine is constructed -- deliberately not from cengine.Engine.USE_NNUE at
