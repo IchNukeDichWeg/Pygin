@@ -1308,6 +1308,21 @@ class Engine:
     # its static eval, margin 80 cp per ply. Never measured with the net. Most
     # surveyed engines go to 7 or deeper. 6 = v70 node-exact.
     RFP_DEPTH = 6
+    # RFP_DEEP_STEP (31.12.2026, UNMEASURED in games): the margin above grows
+    # by RFP_MARGIN per ply for the first 2 plies and by this many cp for each
+    # further ply. In 400 of v72's own games at 50,000 nodes per move, one of
+    # 128 candidate nodes was searched without the cut. How often a cut is
+    # wrong depends on the gap between eval and beta, from depth 3 on hardly
+    # on the depth: at
+    # 120 to 160 cp above beta 0.8 to 1.8% at depth 3 to 6 and 0.4 to 1.1% at
+    # depth 7 and 8. With one slope depth 6 waits for 300 to 360 cp, and
+    # 0.2 to 0.4% of its cuts are wrong. Below the sampled node the search pruned as
+    # usual, so the deep rates are a lower bound. A margin that also follows
+    # the size of the score and the number of men was closed before an A/B:
+    # at an equal number of cuts only 0 to 12% fewer were wrong at depth 1 to
+    # 4. The arm is 20 with
+    # RFP_DEPTH = 8. 0 = one slope, v72 node-exact.
+    RFP_DEEP_STEP = 0
     # FUT_MARGIN and DELTA_MARGIN: the depth-1 futility margin and the qsearch
     # delta margin, in cp. They were literals in the setter calls until
     # 28.12.2026. Both from the v72 tune; 154 and 226 in v71, 150 and 200 in v70.
@@ -2584,8 +2599,8 @@ class Engine:
 
         lib = ctypes.CDLL(os.path.join(_DIR, self.CSEARCH_SO))
         # BUG-04: must match the NEWEST abi whose exports this file calls
-        # (abi 97 = set_corr_start; 96 = set_tt_deadsig, cs_set_root_sig; 95 = set_lmr_ttcap and four more; 94 = set_tune; 93 = set_tt_keep_move, set_corr_full(3); 92 = set_hist_bonus(2); 91 = set_hist_bonus; 90 = set_lmp_formula; 89 = set_lazy_cantwin; 88 = set_cycle_pv(2); 87 = set_cycle_pv; 86 = set_lmp_deep; 85 = set_fut_lmr; 84 = set_hindsight(2); 83 = set_lmp_check; 82 = set_alpha_raise; 81 = set_threat_hist_qs; 80 = set_qs_lazy_bound; 79 = set_fut_improving; 78 = cs_pv_walk; 77 = set_eval_swing_hist; 76 = set_probcut_store; 75 = set_multicut_score; 74 = set_research_adj; 73 = set_fut_best; 72 = set_tt_eval_early; 71 = set_malus_shrink; 70 = set_killer_clear; 69 = set_tt_cut_bonus; 68 = set_threat_hist; 67 = set_cont_46; 66 = set_tt_ways; 65 = set_nn_finny; 64 = set_qs_lazy_nnue; 63 = set_se_params; 62 = set_prior_cm; 61 = set_lmr_chist; 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
-        if lib.csearch_abi() < 97:
+        # (abi 98 = set_rfp_deep_step; 97 = set_corr_start; 96 = set_tt_deadsig, cs_set_root_sig; 95 = set_lmr_ttcap and four more; 94 = set_tune; 93 = set_tt_keep_move, set_corr_full(3); 92 = set_hist_bonus(2); 91 = set_hist_bonus; 90 = set_lmp_formula; 89 = set_lazy_cantwin; 88 = set_cycle_pv(2); 87 = set_cycle_pv; 86 = set_lmp_deep; 85 = set_fut_lmr; 84 = set_hindsight(2); 83 = set_lmp_check; 82 = set_alpha_raise; 81 = set_threat_hist_qs; 80 = set_qs_lazy_bound; 79 = set_fut_improving; 78 = cs_pv_walk; 77 = set_eval_swing_hist; 76 = set_probcut_store; 75 = set_multicut_score; 74 = set_research_adj; 73 = set_fut_best; 72 = set_tt_eval_early; 71 = set_malus_shrink; 70 = set_killer_clear; 69 = set_tt_cut_bonus; 68 = set_threat_hist; 67 = set_cont_46; 66 = set_tt_ways; 65 = set_nn_finny; 64 = set_qs_lazy_nnue; 63 = set_se_params; 62 = set_prior_cm; 61 = set_lmr_chist; 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
+        if lib.csearch_abi() < 98:
             raise RuntimeError("csearch.so too old -- rebuild via ./setup.sh")
         # FI-27: csearch.so links its OWN eval_c.c -- a shortcut rebuild that
         # touched eval_c without relinking csearch would silently drift the
@@ -2629,7 +2644,7 @@ class Engine:
               self.LAZY_NNUE, self.LAZY_NNUE_MARGIN,
               self.TT_DEADTAG, self.TT_DEADSIG, self.TT_GROW,
               self.IIR_WEAK, self.LMR_BADCAP,
-              self.NULL_BASE, self.NULL_DIV, self.RFP_MARGIN, self.RFP_DEPTH, self.LMR_DIV,
+              self.NULL_BASE, self.NULL_DIV, self.RFP_MARGIN, self.RFP_DEPTH, self.RFP_DEEP_STEP, self.LMR_DIV,
               self.FUT_MARGIN, self.DELTA_MARGIN,
               tuple(getattr(self, _n) for _n, _ in self._TUNE_C),
               self.NULL_NODOUBLE, self.NULL_EVALR, self.QS_EVASION_CAP,
@@ -2838,6 +2853,7 @@ class Engine:
         # TODAY; a drifted default or stale .so now fails the ladder instead
         # of silently changing every non-UCI campaign).
         lib.set_rfp(int(self.RFP_MARGIN), int(self.RFP_DEPTH))     # P-26 sweep
+        lib.set_rfp_deep_step(int(self.RFP_DEEP_STEP))              # RFP_DEEP_STEP
         lib.set_fut_margin(int(self.FUT_MARGIN))
         lib.set_delta_margin(int(self.DELTA_MARGIN))
         lib.set_lmp(6, 10, 14)
