@@ -5864,8 +5864,9 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
                 (in_chk && g_threat_hist && g_threat_hist_qs)
                     ? opp_threats(b) : 0,                 /* THREAT_HIST_QS */
                 !in_chk && !g_qs_ttm_exempt);   /* the loop skips SEE losers */
+    int picked = 0;                  /* moves[0 .. picked-1] are in order */
     for (int i = 0; i < n; i++) {
-        uint32_t m = pick_next(moves, msc, i, n);
+        uint32_t m = i < picked ? moves[i] : pick_next(moves, msc, i, n);
         if (qs_ttdone && (m & 0x7FFF) == tt_move)
             continue;      /* FI-67: searched before the loop. Dedup only when
                             * actually searched -- a gate-out falls through to
@@ -5913,6 +5914,16 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
         }
         uint64_t pk = key_after_approx(b, m);        /* see negamax */
         TT_PREFETCH(pk);
+        /* ... and the next move's: only one ahead. Prefetching every child was
+         * tried and lost, most captures never get their turn. */
+        if (i + 1 < n) {
+            uint32_t nx = pick_next(moves, msc, i + 1, n);
+            picked = i + 2;
+            if (msc[i + 1] > 0) {                    /* not a SEE loser */
+                uint64_t nk = key_after_approx(b, nx);
+                TT_PREFETCH(nk);
+            }
+        }
         Board c = *b;
         apply_move(&c, m);
         if (c.key != pk) TT_PREFETCH(c.key);         /* FI-17 */
