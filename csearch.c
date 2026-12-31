@@ -4313,7 +4313,8 @@ static inline void corr_update(const Board* b, int diff, int depth)
  * Learned at every depth (Stockfish's rules): not in check, best move not a
  * capture or promotion, the bound agreeing with the sign of the gap, the
  * weight min(depth+1, 16). Not learned in a singular exclusion search or
- * from FI-106's lazy bound. Wiped once per game (cs_new_game).
+ * from FI-106's lazy bound. Wiped once per game (cs_new_game), or loaded
+ * from CORR_START's file.
  * 18 of 22 surveyed engines; Sirius ablation ~104 for its full set.
  * The non-pawn keys are a cheap bitboard mix, not Zobrist: computed only
  * when this is on, so it costs nothing dormant. 0 = v67 node-exact. */
@@ -4355,6 +4356,40 @@ void set_corr_full(int v)
         memset(g_cf_np, 0, sizeof(g_cf_np));
     }
     g_corr_full = m;
+}
+
+/* CORR_START (31.12.2026, UNMEASURED in games, default off; see cengine.py): a
+ * new game loads CORR_FULL's three tables from a file instead of zeros. */
+static int16_t g_cf_start_pawn[2][CORR_SIZE], g_cf_start_np[2][2][CORR_SIZE];
+static int g_cf_start = 0;
+/* t = the pawn table, then the two non-pawn tables, `bytes` long; NULL = off.
+ * Returns 0 when the size is wrong. Call it with no search running: the new
+ * game it counts makes every thread load the tables at its next search. */
+int set_corr_start(const void* t, int bytes)
+{
+    const int np = (int)sizeof(g_cf_start_pawn), nn = (int)sizeof(g_cf_start_np);
+    if (t && bytes != np + nn) return 0;
+    if (t && g_cf_start && !memcmp(g_cf_start_pawn, t, np)
+            && !memcmp(g_cf_start_np, (const char*)t + np, nn))
+        return 1;                        /* a second Engine() in one process:
+                                          * the first one's game goes on */
+    if (t) {
+        memcpy(g_cf_start_pawn, t, np);
+        memcpy(g_cf_start_np, (const char*)t + np, nn);
+    }
+    if (t || g_cf_start) cs_new_game();
+    g_cf_start = t != NULL;
+    return 1;
+}
+static void cf_new_game(void)
+{
+    if (g_cf_start) {
+        memcpy(g_cf_pawn, g_cf_start_pawn, sizeof(g_cf_pawn));
+        memcpy(g_cf_np, g_cf_start_np, sizeof(g_cf_np));
+    } else {
+        memset(g_cf_pawn, 0, sizeof(g_cf_pawn));
+        memset(g_cf_np, 0, sizeof(g_cf_np));
+    }
 }
 
 static inline uint64_t cf_mix(uint64_t x)
@@ -6985,8 +7020,7 @@ void cs_search_begin(const uint64_t* hist, int nhist, double budget_sec)
         int gen = __atomic_load_n(&g_ng_gen, __ATOMIC_RELAXED);
         if (gen != g_cf_seen) {
             g_cf_seen = gen;
-            memset(g_cf_pawn, 0, sizeof(g_cf_pawn));
-            memset(g_cf_np, 0, sizeof(g_cf_np));
+            cf_new_game();
         }
     }
     g_root_pv_len = 0;                   /* PV-01: fresh line per game move */
@@ -7284,8 +7318,7 @@ static void helper_new_move(void)
         int gen = __atomic_load_n(&g_ng_gen, __ATOMIC_RELAXED);
         if (gen != g_cf_seen) {
             g_cf_seen = gen;
-            memset(g_cf_pawn, 0, sizeof(g_cf_pawn));
-            memset(g_cf_np, 0, sizeof(g_cf_np));
+            cf_new_game();
         }
     }
 }
@@ -7557,7 +7590,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 96; }  /* 96 = set_tt_deadsig, cs_set_root_sig;
+int csearch_abi(void) { return 97; }  /* 97 = set_corr_start;
+                                       * 96 = set_tt_deadsig, cs_set_root_sig;
                                        * 95 = set_lmr_ttcap, set_lmr_failhigh, set_lmr_check,
                                        *      set_cont_lmr, set_quiet_hist_prune,
                                        *      set_cutnode_lmr(2);

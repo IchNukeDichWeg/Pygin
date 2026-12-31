@@ -2113,6 +2113,32 @@ check("cuci.py: learned tables kept between moves, wiped by ucinewgame and Clear
       and _uw[3] == _uw[0] and _uw[5] == _uw[0],
       f"B cold {_uw[0]}, after A {_uw[2]}, ucinewgame {_uw[3]}, Clear Hash {_uw[5]}"
       if len(_uw) == 6 else "run failed")
+# CORR_START: a new game loads the file. The file gives its own tree, new_game
+# brings the start tables back, a table of zeros is node-exact with off, and a
+# file of the wrong size stops the engine instead of loading a part of it.
+def _corr_start(on, path=None):
+    code = _cf_code.replace("CORR_FULL = True", f"CORR_START = {on}")
+    if path:
+        code = code.replace("e = cengine.Engine()", f"cengine.Engine.CORR_START_FILE = {path!r}\n"
+                            "e = cengine.Engine()", 1)
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                       text=True, timeout=120)
+    return next(([int(x) for x in ln.split()[1:]] for ln in r.stdout.splitlines()
+                 if ln.startswith("HKA ")), "wrong size" if "wrong size" in r.stderr else None)
+
+with tempfile.TemporaryDirectory() as _d:
+    _zero, _short = os.path.join(_d, "zero"), os.path.join(_d, "short")
+    with open(_zero, "wb") as _f:
+        _f.write(bytes(196608))
+    with open(_short, "wb") as _f:
+        _f.write(bytes(196606))
+    _cs = [_corr_start(False), _corr_start(True), _corr_start(True, _zero),
+           _corr_start(True, _short)]
+check("CORR_START: loads at a new game, zeros are node-exact, a short file raises",
+      isinstance(_cs[0], list) and isinstance(_cs[1], list)
+      and _cs[1][0] != _cs[0][0] and _cs[1][2] == _cs[1][0] != _cs[1][1]
+      and _cs[2] == _cs[0] and _cs[3] == "wrong size",
+      f"cold/warm/new game: off {_cs[0]}, on {_cs[1]}, zeros {_cs[2]}, short file: {_cs[3]}")
 
 # --- 5i5. NODE_TM: the root node share the time manager reads ------------ #
 # cs_root_node_frac must report the best move's share of this game move's

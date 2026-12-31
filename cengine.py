@@ -1577,6 +1577,20 @@ class Engine:
     # That is the new reason for a retry; docs/engine_survey_corr.md, V1.
     CORR_FULL = 3                # v72 default
 
+    # CORR_START (31.12.2026, UNMEASURED in games): a new game loads the
+    # correction tables of CORR_FULL from CORR_START_FILE instead of zeros, so
+    # the first moves already have corrections. The file is the average, slot by
+    # slot, of the tables at the end of 4,000 of v72's own games, replayed at
+    # 100,000 nodes per move. On 2,000 games from other openings it lowered the error of the static eval inside the search by
+    # 1.90 +/- 0.04 cp in the first 8 moves and by 0.66 +/- 0.22 cp later; the
+    # score error against a 10 to 20 times longer search by 0.46 +/- 0.21 cp;
+    # the same move as that search +0.32 +/- 0.30 points. Tables of 2^17 slots
+    # were not better than the present 2^14. The file belongs to v72's net and
+    # constants: make a new one for a new net. Needs CORR_FULL = 3. A release
+    # with this on must ship the file. False = v72 node-exact.
+    CORR_START = False
+    CORR_START_FILE = os.path.join("data", "corr_start_v72.i16")
+
     # LMR_CHIST (10.12.2026; engine survey 4.8). CONFIRMED together with
     # CONT_HIST 15.12.2026: +6.95 +/- 4.1 over 10,000 games at 50+0.5 vs v67
     # (AWS box), after a +7.10 nodes screen vs CONT_HIST alone. A quiet
@@ -2570,8 +2584,8 @@ class Engine:
 
         lib = ctypes.CDLL(os.path.join(_DIR, self.CSEARCH_SO))
         # BUG-04: must match the NEWEST abi whose exports this file calls
-        # (abi 96 = set_tt_deadsig, cs_set_root_sig; 95 = set_lmr_ttcap and four more; 94 = set_tune; 93 = set_tt_keep_move, set_corr_full(3); 92 = set_hist_bonus(2); 91 = set_hist_bonus; 90 = set_lmp_formula; 89 = set_lazy_cantwin; 88 = set_cycle_pv(2); 87 = set_cycle_pv; 86 = set_lmp_deep; 85 = set_fut_lmr; 84 = set_hindsight(2); 83 = set_lmp_check; 82 = set_alpha_raise; 81 = set_threat_hist_qs; 80 = set_qs_lazy_bound; 79 = set_fut_improving; 78 = cs_pv_walk; 77 = set_eval_swing_hist; 76 = set_probcut_store; 75 = set_multicut_score; 74 = set_research_adj; 73 = set_fut_best; 72 = set_tt_eval_early; 71 = set_malus_shrink; 70 = set_killer_clear; 69 = set_tt_cut_bonus; 68 = set_threat_hist; 67 = set_cont_46; 66 = set_tt_ways; 65 = set_nn_finny; 64 = set_qs_lazy_nnue; 63 = set_se_params; 62 = set_prior_cm; 61 = set_lmr_chist; 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
-        if lib.csearch_abi() < 96:
+        # (abi 97 = set_corr_start; 96 = set_tt_deadsig, cs_set_root_sig; 95 = set_lmr_ttcap and four more; 94 = set_tune; 93 = set_tt_keep_move, set_corr_full(3); 92 = set_hist_bonus(2); 91 = set_hist_bonus; 90 = set_lmp_formula; 89 = set_lazy_cantwin; 88 = set_cycle_pv(2); 87 = set_cycle_pv; 86 = set_lmp_deep; 85 = set_fut_lmr; 84 = set_hindsight(2); 83 = set_lmp_check; 82 = set_alpha_raise; 81 = set_threat_hist_qs; 80 = set_qs_lazy_bound; 79 = set_fut_improving; 78 = cs_pv_walk; 77 = set_eval_swing_hist; 76 = set_probcut_store; 75 = set_multicut_score; 74 = set_research_adj; 73 = set_fut_best; 72 = set_tt_eval_early; 71 = set_malus_shrink; 70 = set_killer_clear; 69 = set_tt_cut_bonus; 68 = set_threat_hist; 67 = set_cont_46; 66 = set_tt_ways; 65 = set_nn_finny; 64 = set_qs_lazy_nnue; 63 = set_se_params; 62 = set_prior_cm; 61 = set_lmr_chist; 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
+        if lib.csearch_abi() < 97:
             raise RuntimeError("csearch.so too old -- rebuild via ./setup.sh")
         # FI-27: csearch.so links its OWN eval_c.c -- a shortcut rebuild that
         # touched eval_c without relinking csearch would silently drift the
@@ -2622,7 +2636,7 @@ class Engine:
               self.SINGULAR, self.SE_MIN_DEPTH, self.SE_MARGIN, self.SE_BUDGET,
               self.KILLER_INHERIT, self.QUIET_MALUS_ALL, self.HIST_KEEP,
               self.HIST_KEEP_ALL, self.SINGULAR_EXT, self.SE_DOUBLE,
-              self.CORR_FULL, self.TT_KEEP_MOVE, self.LMR_CHIST, self.IMPROVING, self.PRIOR_CM,
+              self.CORR_FULL, self.CORR_START, self.CORR_START_FILE, self.TT_KEEP_MOVE, self.LMR_CHIST, self.IMPROVING, self.PRIOR_CM,
               self.SINGEXT_MIN_DEPTH, self.SINGEXT_MARGIN,
             self.QS_TTFIRST, self.REP_STRICT, self.QS_SEE_MARGIN,
             self.CUTNODE_LMR, self.TTPV_LMR,
@@ -2671,6 +2685,7 @@ class Engine:
         lib.cs_search_root.restype = ctypes.c_uint32
         lib.cs_board_key.argtypes = BOARD_ARGS
         lib.cs_set_root_sig.argtypes = [ctypes.c_uint64] * 4    # TT_DEADSIG
+        lib.set_corr_start.argtypes = [ctypes.c_char_p, ctypes.c_int]
         lib.cs_board_key.restype = B
         lib.cs_tt_probe_move.argtypes = BOARD_ARGS
         lib.cs_tt_probe_move.restype = ctypes.c_uint32
@@ -2850,6 +2865,7 @@ class Engine:
         lib.set_prior_cm(1 if self.PRIOR_CM else 0)                 # 4.17
         lib.set_corr_full(self.CORR_FULL if self.CORR_FULL in (2, 3)  # 4.5
                           else (1 if self.CORR_FULL else 0))
+        self._load_corr_start(lib)                                  # CORR_START
         lib.set_tt_keep_move(1 if self.TT_KEEP_MOVE else 0)         # TT_KEEP_MOVE
         lib.set_lmr_chist(1 if self.LMR_CHIST else 0)               # 4.8
         lib.set_hist_keep(2 if self.HIST_KEEP_ALL                   # FI-12 /
@@ -3068,10 +3084,22 @@ class Engine:
                 board.pawns, board.occupied_co[chess.WHITE],
                 board.occupied_co[chess.BLACK], board.clean_castling_rights())
 
+    def _load_corr_start(self, lib):
+        """CORR_START: hand the start tables to the C core, or switch them off."""
+        if not self.CORR_START:
+            lib.set_corr_start(None, 0)
+            return
+        if self.CORR_FULL != 3:
+            raise ValueError("CORR_START needs CORR_FULL = 3")
+        with open(os.path.join(_DIR, self.CORR_START_FILE), "rb") as f:
+            t = f.read()                 # int16, little-endian
+        if not lib.set_corr_start(t, len(t)):
+            raise ValueError(f"{self.CORR_START_FILE}: wrong size {len(t)}")
+
     def new_game(self):
         """A new game starts: HIST_KEEP_ALL and CORR_FULL (on in v72) wipe
         their kept tables once (every search thread, at its next search). A
-        no-op for every other setting.
+        no-op for every other setting. CORR_START loads its file instead of zeros.
         match.py's worker and cuci's ucinewgame call it."""
         self._lib.cs_new_game()
 
