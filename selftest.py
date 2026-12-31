@@ -1405,6 +1405,18 @@ if os.path.exists("cuci.py"):
         check("UCI adapters: the position command carries the game's moves",
               pos_cmds == [f"position fen {chess.STARTING_FEN} "
                            "moves g1f3 g8f6 f3g1 f6g8"], str(pos_cmds))
+        # start_new_game() is what a match calls before each game
+        import battle_worker
+        sent.clear()
+        battle_worker.start_new_game(fu3)
+        ng_ok = sent == ["ucinewgame", "isready"]
+        fu3._proc.kill(); fu3._proc.wait()      # dies after the alive check
+        fu3._ensure_alive = lambda: None
+        battle_worker.start_new_game(fu3)
+        del fu3._ensure_alive
+        check("UCI adapters: a new game sends ucinewgame, and survives a crash",
+              ng_ok and fu3.get_best_move(chess.Board(), 1) is not None,
+              str(sent))
         del fu3._send, _raw_send          # they hold the engine alive
         del fu3
     except Exception as ex:

@@ -641,6 +641,9 @@ def play_game(round_no, p_white, p_black, odds_giver, mate_score,
 
     p_white.reset_clock()
     p_black.reset_clock()
+    from battle_worker import start_new_game
+    for p in (p_white, p_black):         # the workers keep their engines
+        start_new_game(p.engine)
 
     move_log = []
     last_move = None

@@ -110,6 +110,22 @@ def _load_engine(path, module_overrides=None):
     return eng
 
 
+def start_new_game(engine):
+    """Empty what `engine` carries from one game to the next, the hash too.
+
+    An engine process plays many games. Until 31.12.2026 a match only wiped
+    the kept history tables, so every game started with the hash of the games
+    before it: with a 24 MB table at depth 15, up to 34% of the slots at move
+    20 still belonged to older games. A UCI host clears both at ucinewgame.
+    The two attributes are optional: an engine that has neither is left
+    alone."""
+    reset = getattr(getattr(engine, "_lib", None), "cs_tt_reset", None)
+    if reset is not None:
+        reset()
+    if hasattr(engine, "new_game"):
+        engine.new_game()
+
+
 def _format_info(depth, score_cp, mate, nodes, nps, time_ms):
     """Build a UCI-style 'info ...' line for the per-move log."""
     score = f"mate {mate}" if mate is not None else f"cp {score_cp}"
@@ -410,13 +426,10 @@ def engine_worker(conn, engine_path, use_book, pv_uci=False, book_path=None,
                 # A new game: a different start, a move stack that did not
                 # grow, or one that grew by an odd count (this engine now
                 # plays the other colour; within a game it grows by 2).
-                # Engines that keep tables across moves (HIST_KEEP_ALL) wipe
-                # them here; for every other engine new_game is a no-op or
-                # absent.
+                # Outside the timed part, so it costs no clock.
                 if (_start_fen != _last_game[0] or len(_ucis) <= _last_game[1]
-                        or (len(_ucis) - _last_game[1]) % 2) \
-                        and hasattr(engine, "new_game"):
-                    engine.new_game()
+                        or (len(_ucis) - _last_game[1]) % 2):
+                    start_new_game(engine)
                 _last_game[0], _last_game[1] = _start_fen, len(_ucis)
                 board = board_from_fen(_start_fen)
                 for _u in _ucis:
