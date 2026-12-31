@@ -399,6 +399,8 @@ static inline int in_check(const Board* b)
 typedef struct {
     uint64_t pinned;      /* our pieces absolutely pinned to our king */
     uint64_t evmask;      /* landing squares that answer check; ~0 = no check */
+    uint64_t kno;         /* with kno_set: every square the enemy attacks */
+    int kno_set;          /* 1 = the caller knows kno and is not in check */
     int slow_all;         /* 1 = kingless: every move takes legal() */
 } LegalCtx;
 
@@ -408,6 +410,7 @@ static inline LegalCtx legal_ctx_k(const Board* b, int free)
     LegalCtx c;
     c.pinned = 0;
     c.evmask = ~0ULL;
+    c.kno = 0; c.kno_set = 0;
     c.slow_all = 1;
     int us = b->turn;
     uint64_t kbb = b->kings & b->occ[us];
@@ -457,6 +460,61 @@ static inline int legal_q(const Board* b, const LegalCtx* c,
         if (c->evmask != ~0ULL) return 0;          /* pinned while in check */
     }
     return legal(b, from, to, is_ep);
+}
+
+/* All legal moves of the pieces (N B R Q K) to squares in `mask`, from-squares
+ * descending, targets descending: python-chess's order, shared by the four
+ * generators below. Legality is settled once per piece: an unpinned piece has
+ * no illegal move (in check: outside evmask). Out of check no slider looks
+ * through our king, so with kno a king step is legal iff its target is not on
+ * the enemy's attack map. tag_victims = 0 when mask holds empty squares only. */
+static inline __attribute__((always_inline)) int gen_pieces(
+        const Board* b, const LegalCtx* lc, uint32_t* out, int cnt,
+        uint64_t mask, int tag_victims)
+{
+    const uint64_t own = b->occ[b->turn], occ = b->occ[0] | b->occ[1];
+    int from, to;
+    for (uint64_t t = own & ~b->pawns; t; t &= ~(1ULL << from)) {
+        from = 63 - __builtin_clzll(t);
+        const uint64_t fb = 1ULL << from;
+        uint64_t a;
+        int pt;
+        if      (b->knights & fb) { a = KNIGHT_ATT[from];          pt = PT_KNIGHT; }
+        else if (b->kings   & fb) { a = KING_ATT[from];            pt = PT_KING;   }
+        else if (b->bishops & fb) { a = bishop_attacks(from, occ); pt = PT_BISHOP; }
+        else if (b->rooks   & fb) { a = rook_attacks(from, occ);   pt = PT_ROOK;   }
+        else { a = rook_attacks(from, occ) | bishop_attacks(from, occ); pt = PT_QUEEN; }
+        a &= mask;
+        int scan = lc->slow_all;                   /* ask legal() per target */
+        if (pt == PT_KING) {
+            if (lc->kno_set) a &= ~lc->kno;
+            else scan = 1;
+        } else if (!scan) {
+            if (!(fb & lc->pinned)) a &= lc->evmask;
+            else if (lc->evmask != ~0ULL) continue;
+            else scan = 1;
+        }
+        const uint32_t base = MOVE_TAG(from, 0, 0, pt, 0, 0);
+        for (; a; a &= ~(1ULL << to)) {
+            to = 63 - __builtin_clzll(a);
+            if (scan && !legal(b, from, to, 0)) continue;
+            out[cnt++] = base | (uint32_t)to << 6
+                       | (tag_victims ? (uint32_t)board_piece_type_at(b, to)
+                                        << MV_SHIFT_VICTIM : 0);
+        }
+    }
+    return cnt;
+}
+/* our pawns that attack a square of `s` */
+static inline uint64_t pawns_onto(int us, uint64_t s)
+{
+    return us == WHITE ? ((s >> 9) & ~FILE_H) | ((s >> 7) & ~FILE_A)
+                       : ((s << 7) & ~FILE_H) | ((s << 9) & ~FILE_A);
+}
+/* sq_attacked_by_them, answered from the map when the caller has one */
+static inline int sq_hit(const Board* b, const LegalCtx* lc, int sq)
+{
+    return lc->kno_set ? (int)((lc->kno >> sq) & 1) : sq_attacked_by_them(b, sq);
 }
 
 /* ---------- Chess960 castling (UCI_Chess960) ------------------------------ *
@@ -569,25 +627,7 @@ static int gen_legal(const Board* b, uint32_t* out)
      *    for each, targets descending. (King's normal moves included here.)
      *    #2.3: mover_pt comes free from the same if/else that picked the
      *    attack set; victim_pt is non-zero only when `to` hits enemy. */
-    uint64_t nonpawns = (b->knights | b->bishops | b->rooks | b->queens | b->kings) & own;
-    for (t = nonpawns; t; t &= ~(1ULL << from)) {
-        from = 63 - __builtin_clzll(t);
-        uint64_t fb = 1ULL << from, att;
-        int mover_pt;
-        if      (b->knights & fb) { att = KNIGHT_ATT[from];               mover_pt = PT_KNIGHT; }
-        else if (b->kings   & fb) { att = KING_ATT[from];                 mover_pt = PT_KING;   }
-        else if (b->bishops & fb) { att = bishop_attacks(from, occ);      mover_pt = PT_BISHOP; }
-        else if (b->rooks   & fb) { att = rook_attacks(from, occ);        mover_pt = PT_ROOK;   }
-        else                      { att = rook_attacks(from, occ) |
-                                          bishop_attacks(from, occ);      mover_pt = PT_QUEEN;  }
-        for (a = att & ~own; a; a &= ~(1ULL << to)) {
-            to = 63 - __builtin_clzll(a);
-            if (legal_q(b, &lc, from, to, 0, mover_pt == PT_KING)) {
-                int victim_pt = ((1ULL << to) & enemy) ? board_piece_type_at(b, to) : 0;
-                out[cnt++] = MOVE_TAG(from, to, 0, mover_pt, victim_pt, 0);
-            }
-        }
-    }
+    cnt = gen_pieces(b, &lc, out, cnt, ~own, 1);
 
     /* 2. castling: descending rook-square => king side before queen side.
      *    Mover is the king; never a capture. */
@@ -620,7 +660,7 @@ static int gen_legal(const Board* b, uint32_t* out)
     /* 3. pawn captures (+ capture-promotions Q,R,B,N), descending from/to.
      *    Mover always PT_PAWN; victim is whatever sits on `to` (never
      *    empty here -- target was filtered by `& enemy`). */
-    for (t = pawns; t; t &= ~(1ULL << from)) {
+    for (t = pawns & pawns_onto(us, enemy); t; t &= ~(1ULL << from)) {
         from = 63 - __builtin_clzll(t);
         for (a = PAWN_ATT[us][from] & enemy; a; a &= ~(1ULL << to)) {
             to = 63 - __builtin_clzll(a);
@@ -697,30 +737,13 @@ static inline __attribute__((always_inline)) int gen_noisy_to(
     int from, to;
     LegalCtx lc = legal_ctx_k(b, 1);
 
-    uint64_t nonpawns = (b->knights | b->bishops | b->rooks | b->queens | b->kings) & own;
-    for (t = nonpawns; t; t &= ~(1ULL << from)) {
-        from = 63 - __builtin_clzll(t);
-        uint64_t fb = 1ULL << from, att;
-        int mover_pt;
-        if      (b->knights & fb) { att = KNIGHT_ATT[from];               mover_pt = PT_KNIGHT; }
-        else if (b->kings   & fb) { att = KING_ATT[from];                 mover_pt = PT_KING;   }
-        else if (b->bishops & fb) { att = bishop_attacks(from, occ);      mover_pt = PT_BISHOP; }
-        else if (b->rooks   & fb) { att = rook_attacks(from, occ);        mover_pt = PT_ROOK;   }
-        else                      { att = rook_attacks(from, occ) |
-                                          bishop_attacks(from, occ);      mover_pt = PT_QUEEN;  }
-        for (a = att & enemy & want; a; a &= ~(1ULL << to)) {      /* captures only */
-            to = 63 - __builtin_clzll(a);
-            if (legal_q(b, &lc, from, to, 0, mover_pt == PT_KING))
-                out[cnt++] = MOVE_TAG(from, to, 0, mover_pt,
-                                      board_piece_type_at(b, to), 0);
-        }
-    }
+    cnt = gen_pieces(b, &lc, out, cnt, enemy & want, 1);
 
     uint64_t pawns = b->pawns & own;
     uint64_t pwant = want | ((us == WHITE) ? RANK_8 : RANK_1);
 
-    for (t = pawns; t; t &= ~(1ULL << from)) {              /* pawn captures */
-        from = 63 - __builtin_clzll(t);
+    for (t = pawns & pawns_onto(us, enemy & pwant); t; t &= ~(1ULL << from)) {
+        from = 63 - __builtin_clzll(t);                     /* pawn captures */
         for (a = PAWN_ATT[us][from] & enemy & pwant; a; a &= ~(1ULL << to)) {
             to = 63 - __builtin_clzll(a);
             int promo = (us == WHITE) ? (to >= 56) : (to < 8);
@@ -850,27 +873,10 @@ static int gen_captures(const Board* b, uint32_t* out,
     uint64_t t, a;
     int from, to;
 
-    uint64_t nonpawns = (b->knights | b->bishops | b->rooks | b->queens | b->kings) & own;
-    for (t = nonpawns; t; t &= ~(1ULL << from)) {
-        from = 63 - __builtin_clzll(t);
-        uint64_t fb = 1ULL << from, att;
-        int mover_pt;
-        if      (b->knights & fb) { att = KNIGHT_ATT[from];               mover_pt = PT_KNIGHT; }
-        else if (b->kings   & fb) { att = KING_ATT[from];                 mover_pt = PT_KING;   }
-        else if (b->bishops & fb) { att = bishop_attacks(from, occ);      mover_pt = PT_BISHOP; }
-        else if (b->rooks   & fb) { att = rook_attacks(from, occ);        mover_pt = PT_ROOK;   }
-        else                      { att = rook_attacks(from, occ) |
-                                          bishop_attacks(from, occ);      mover_pt = PT_QUEEN;  }
-        for (a = att & enemy; a; a &= ~(1ULL << to)) {
-            to = 63 - __builtin_clzll(a);
-            if (legal_q(b, lc, from, to, 0, mover_pt == PT_KING))
-                out[cnt++] = MOVE_TAG(from, to, 0, mover_pt,
-                                      board_piece_type_at(b, to), 0);
-        }
-    }
+    cnt = gen_pieces(b, lc, out, cnt, enemy, 1);
     uint64_t pawns = b->pawns & own;
-    for (t = pawns; t; t &= ~(1ULL << from)) {              /* pawn captures */
-        from = 63 - __builtin_clzll(t);
+    for (t = pawns & pawns_onto(us, enemy); t; t &= ~(1ULL << from)) {
+        from = 63 - __builtin_clzll(t);                     /* pawn captures */
         for (a = PAWN_ATT[us][from] & enemy; a; a &= ~(1ULL << to)) {
             to = 63 - __builtin_clzll(a);
             int promo = (us == WHITE) ? (to >= 56) : (to < 8);
@@ -907,23 +913,7 @@ static int gen_quiets(const Board* b, uint32_t* out,
     uint64_t t, a;
     int from, to;
 
-    uint64_t nonpawns = (b->knights | b->bishops | b->rooks | b->queens | b->kings) & own;
-    for (t = nonpawns; t; t &= ~(1ULL << from)) {
-        from = 63 - __builtin_clzll(t);
-        uint64_t fb = 1ULL << from, att;
-        int mover_pt;
-        if      (b->knights & fb) { att = KNIGHT_ATT[from];               mover_pt = PT_KNIGHT; }
-        else if (b->kings   & fb) { att = KING_ATT[from];                 mover_pt = PT_KING;   }
-        else if (b->bishops & fb) { att = bishop_attacks(from, occ);      mover_pt = PT_BISHOP; }
-        else if (b->rooks   & fb) { att = rook_attacks(from, occ);        mover_pt = PT_ROOK;   }
-        else                      { att = rook_attacks(from, occ) |
-                                          bishop_attacks(from, occ);      mover_pt = PT_QUEEN;  }
-        for (a = att & empty; a; a &= ~(1ULL << to)) {
-            to = 63 - __builtin_clzll(a);
-            if (legal_q(b, lc, from, to, 0, mover_pt == PT_KING))
-                out[cnt++] = MOVE_TAG(from, to, 0, mover_pt, 0, 0);
-        }
-    }
+    cnt = gen_pieces(b, lc, out, cnt, empty, 0);
     if (g_chess960) {                                       /* castling */
         cnt += gen_castle960(b, out + cnt);
     } else {
@@ -933,17 +923,17 @@ static int gen_quiets(const Board* b, uint32_t* out,
         if (b->castling & (1ULL << ks_rook)) {
             int f = e + 1, g = e + 2;
             if (!(occ & ((1ULL << f) | (1ULL << g)))
-                && !sq_attacked_by_them(b, e)
-                && !sq_attacked_by_them(b, f)
-                && !sq_attacked_by_them(b, g))
+                && !sq_hit(b, lc, e)
+                && !sq_hit(b, lc, f)
+                && !sq_hit(b, lc, g))
                 out[cnt++] = MOVE_TAG(e, g, 0, PT_KING, 0, 0);
         }
         if (b->castling & (1ULL << qs_rook)) {
             int d = e - 1, c = e - 2, n2 = e - 3;
             if (!(occ & ((1ULL << d) | (1ULL << c) | (1ULL << n2)))
-                && !sq_attacked_by_them(b, e)
-                && !sq_attacked_by_them(b, d)
-                && !sq_attacked_by_them(b, c))
+                && !sq_hit(b, lc, e)
+                && !sq_hit(b, lc, d)
+                && !sq_hit(b, lc, c))
                 out[cnt++] = MOVE_TAG(e, c, 0, PT_KING, 0, 0);
         }
     }
@@ -3677,6 +3667,9 @@ static uint32_t stager_next(Stager* st)
             if (st->icap == 0 && st->ncap == 0) {    /* lazy generation */
                 uint32_t raw[192];                   /* B-07 headroom */
                 st->lc = legal_ctx_k(b, 1);          /* shared with stage 5 */
+                if (g_threat_hist) {                 /* the node's own map */
+                    st->lc.kno = st->thr; st->lc.kno_set = 1;
+                }
                 int n = gen_captures(b, raw, &st->lc);
                 for (int i = 0; i < n; i++) {
                     uint32_t m = raw[i];
