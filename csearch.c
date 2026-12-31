@@ -212,6 +212,7 @@ typedef struct {
      * bit-identical to the loop's -- see acc_from_scratch, which stays as the
      * oracle and is the differential gate. */
     int a_mg, a_eg, a_ph;
+    uint64_t pkey;            /* Zobrist of the pawns alone (pawn_key) */
 } Board;
 
 /* FI-01: full-state key computation -- the ORACLE for the incremental
@@ -230,6 +231,16 @@ static uint64_t key_from_scratch(const Board* b)
     for (uint64_t t = b->castling; t; t &= t - 1)
         k ^= Z_CR[__builtin_ctzll(t)];
     k ^= Z_EP[b->ep + 1];
+    return k;
+}
+
+/* the oracle for Board.pkey, same split as key_from_scratch */
+static uint64_t pawn_key_from_scratch(const Board* b)
+{
+    uint64_t k = 0;
+    for (int c = 0; c < 2; c++)
+        for (uint64_t t = b->pawns & b->occ[c]; t; t &= t - 1)
+            k ^= Z_PSQ[c][PT_PAWN][__builtin_ctzll(t)];
     return k;
 }
 
@@ -278,6 +289,7 @@ static Board make_board(uint64_t pawns, uint64_t knights, uint64_t bishops,
     b.occ[BLACK] = occ_b; b.occ[WHITE] = occ_w;
     b.turn = turn; b.ep = ep; b.castling = castling;
     b.key = key_from_scratch(&b);      /* FI-01: once per entry from Python */
+    b.pkey = pawn_key_from_scratch(&b);
     acc_from_scratch(&b);              /* FI-42: same -- once per entry */
     return b;
 }
@@ -1134,6 +1146,7 @@ static void apply_move(Board* b, uint32_t mv)
         int vsq = (capmask == tb) ? to : (int)__builtin_ctzll(capmask);
         ACC_REMOVE(acc_mg, acc_eg, acc_ph, them, victim, vsq);
         zkey ^= Z_PSQ[them][victim][vsq];
+        if (victim == PT_PAWN) b->pkey ^= Z_PSQ[them][PT_PAWN][vsq];
     }
 
     /* FI-66: targeted single-board updates instead of blanket sweeps.
@@ -1156,6 +1169,9 @@ static void apply_move(Board* b, uint32_t mv)
 
     int finalpt = promo ? promo : movpt;
     zkey ^= Z_PSQ[us][movpt][from] ^ Z_PSQ[us][finalpt][to];   /* FI-01 */
+    if (movpt == PT_PAWN)
+        b->pkey ^= Z_PSQ[us][PT_PAWN][from]
+                 ^ (promo ? 0 : Z_PSQ[us][PT_PAWN][to]);
     ACC_REMOVE(acc_mg, acc_eg, acc_ph, us, movpt, from);       /* FI-42 */
     ACC_ADD(acc_mg, acc_eg, acc_ph, us, finalpt, to);
     bb[finalpt - 1] |= tb;
@@ -1461,7 +1477,8 @@ int cs_acc_check(const Board* b)
 {
     Board t = *b;
     acc_from_scratch(&t);
-    return (t.a_mg == b->a_mg && t.a_eg == b->a_eg && t.a_ph == b->a_ph);
+    return (t.a_mg == b->a_mg && t.a_eg == b->a_eg && t.a_ph == b->a_ph
+            && b->pkey == pawn_key_from_scratch(b));
 }
 
 /* Walk every legal line to `depth`, applying REAL moves, and count the nodes
@@ -4249,14 +4266,7 @@ void set_corr_hist(int v, int cap)
     g_corr_cap  = cap < 1 ? 1 : cap;
 }
 
-static inline uint64_t pawn_key(const Board* b)
-{
-    uint64_t k = 0;
-    for (int c = 0; c < 2; c++)
-        for (uint64_t t = b->pawns & b->occ[c]; t; t &= t - 1)
-            k ^= Z_PSQ[c][PT_PAWN][__builtin_ctzll(t)];
-    return k;
-}
+static inline uint64_t pawn_key(const Board* b) { return b->pkey; }
 
 /* EWMA toward the observed (search - static) gap, weighted by depth: a
  * depth-12 disagreement is better evidence than a depth-4 one. */
@@ -4348,6 +4358,17 @@ static inline CfKeys cf_keys(const Board* b)
     CfKeys k = { (uint32_t)(pawn_key(b) & (CORR_SIZE - 1)),
                  (uint32_t)(np_key(b, 0) & (CORR_SIZE - 1)),
                  (uint32_t)(np_key(b, 1) & (CORR_SIZE - 1)) };
+    return k;
+}
+/* keys first, tables later: the three entries sit in 192 KB that the L1 does
+ * not hold, so both searches ask for them BEFORE the net runs (~150 ns) and
+ * read them after it */
+static inline CfKeys cf_keys_touch(const Board* b)
+{
+    CfKeys k = cf_keys(b);
+    __builtin_prefetch(&g_cf_pawn[b->turn][k.p]);
+    __builtin_prefetch(&g_cf_np[b->turn][0][k.w]);
+    __builtin_prefetch(&g_cf_np[b->turn][1][k.b]);
     return k;
 }
 static inline int corr_full_read(int t, CfKeys k)
@@ -5469,7 +5490,7 @@ void set_qs_lazy_nnue(int on, int margin)
 static int g_qs_lazy_bound = 0;
 void set_qs_lazy_bound(int v) { g_qs_lazy_bound = v ? 1 : 0; }
 static inline int qs_stand_eval(const Board* b, int ply, int alpha, int beta,
-                                int* lazy)
+                                int* lazy, CfKeys* k)
 {
     *lazy = 0;
     if (g_qs_lazy_nnue && qs_nn_on()) {
@@ -5484,6 +5505,7 @@ static inline int qs_stand_eval(const Board* b, int ply, int alpha, int beta,
             return cheap;
         }
     }
+    if (g_corr_full) *k = cf_keys_touch(b);
     return qs_static(b, ply);
 }
 
@@ -5577,6 +5599,7 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
                                   * beat the PRE-narrow alpha as EXACT */
 
     int color = b->turn, best, stand = 0, raw_stand = 0;
+    CfKeys cfk = { 0, 0, 0 };  /* set by qs_stand_eval when the net ran */
     int qlz = 0;               /* QS_LAZY: stand is the cheap bound, so no
                                 * TT entry of this node may carry it */
     uint32_t moves[256];
@@ -5602,14 +5625,15 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
          * no legal move at all is still a 0 draw, never an eval.
          * VALUE-IDENTICAL to the v35 path at every node => node-identical. */
         stand = (tt_eval != TT_EVAL_NONE) ? tt_eval    /* FI-03: exact cache */
-                    : qs_stand_eval(b, ply, alpha, beta, &qlz);  /* QS_NNUE */
+                    : qs_stand_eval(b, ply, alpha, beta, &qlz, &cfk); /* QS_NNUE */
         raw_stand = qlz ? TT_EVAL_NONE   /* QS_LAZY: never cached */
                         : stand;         /* FI-30: the FI-03 store stays RAW */
         if (g_corr_full && qs_nn_on() && !qlz    /* CORR_FULL: the tables */
                 && stand > -MATE_THRESH && stand < MATE_THRESH)  /* learn the
                                                   * NET's gap; an HCE stand-pat
                                                   * is on another scale */
-            stand += corr_full_get(b);           /* (raw stays raw) */
+            stand += corr_full_read(b->turn,     /* (raw stays raw) */
+                                    tt_eval != TT_EVAL_NONE ? cf_keys(b) : cfk);
         stand = qs_sharpen_stand(stand, qs_sh_flag, qs_sh_val);   /* FB-40 */
         if (stand >= beta) {                         /* fail-soft stand-pat */
             if (has_legal_quiet(b) || gen_noisy(b, moves) > 0) {
@@ -5722,14 +5746,15 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
             return g_sm_contempt ? draw_score(b) : 0;  /* FB-48: stalemate */
         }
         stand = (tt_eval != TT_EVAL_NONE) ? tt_eval    /* FI-03: exact cache */
-                    : qs_stand_eval(b, ply, alpha, beta, &qlz);  /* QS_NNUE */
+                    : qs_stand_eval(b, ply, alpha, beta, &qlz, &cfk); /* QS_NNUE */
         raw_stand = qlz ? TT_EVAL_NONE   /* QS_LAZY: never cached */
                         : stand;         /* FI-30: the FI-03 store stays RAW */
         if (g_corr_full && qs_nn_on() && !qlz    /* CORR_FULL: the tables */
                 && stand > -MATE_THRESH && stand < MATE_THRESH)  /* learn the
                                                   * NET's gap; an HCE stand-pat
                                                   * is on another scale */
-            stand += corr_full_get(b);           /* (raw stays raw) */
+            stand += corr_full_read(b->turn,     /* (raw stays raw) */
+                                    tt_eval != TT_EVAL_NONE ? cf_keys(b) : cfk);
         stand = qs_sharpen_stand(stand, qs_sh_flag, qs_sh_val);   /* FB-40 */
         if (stand >= beta) {                         /* fail-soft stand-pat */
             PC_RESYNC(b);
@@ -6033,6 +6058,8 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
     int want_eval = !in_chk && (!is_pv || g_improving);
     int lazy_used = 0;                   /* FI-106: this eval is the BOUND */
     int static_eval;
+    CfKeys cfk = { 0, 0, 0 };
+    int cfk_set = 0;
     if (!want_eval) {
         static_eval = 0;
     } else if (tt_eval != TT_EVAL_NONE) {
@@ -6052,6 +6079,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             static_eval = cheap;
             lazy_used = 1;
         } else {
+            if (g_corr_full == 3) { cfk = cf_keys_touch(b); cfk_set = 1; }
             static_eval = nn_eval(b, ply);
         }
     } else {
@@ -6106,11 +6134,10 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
      * static_eval stays raw for the TT; ceval is static_eval in every other
      * mode, so they are unchanged. */
     int ceval = static_eval;
-    CfKeys cfk = { 0, 0, 0 };
     const int cf3 = g_corr_full == 3 && want_eval && !lazy_used && !in_chk
                     && static_eval > -MATE_THRESH && static_eval < MATE_THRESH;
     if (cf3) {
-        cfk = cf_keys(b);
+        if (!cfk_set) cfk = cf_keys(b);
         ceval += corr_full_read(b->turn, cfk);
     }
 
