@@ -238,6 +238,80 @@ check("CLOCK_V2: inside the clock, monotonic, off = the old rule",
       not _ck_bad, "; ".join(_ck_bad) if _ck_bad else
       f"50+0.5 opening move -> {_ck.clock_budget_ms(_tm_board, 50_000, 50_000, 500):.0f} ms")
 
+# CLOCK_FACTORS: a hard limit over the budget, inside the clock, and only where
+# CLOCK_V2 rules. The stop itself runs on scripted iterations and a scripted
+# clock (each ends 1.2 times as late as the one before, like a real search), so
+# nothing here depends on the speed of the machine.
+_ck_bad = []
+_ck.soft_stop_frac = 0.55
+for _on in (False, True):
+    _ck.CLOCK_FACTORS = _on
+    for _my, _opp, _inc, _mtg in [c[1:] for c in _TM_CASES] + [(41, 9_000, 100, None)]:
+        _b = _ck.clock_budget_ms(_tm_board, _my, _opp, _inc, movestogo=_mtg)
+        _h = _ck.clock_hard_s(_b, _my, _inc, movestogo=_mtg)
+        if bool(not _on or not _inc or _mtg) != (_h is None):
+            _ck_bad.append(f"hard limit {_h} at {_my}+{_inc}, on={_on}")
+        if _h is not None and not _b - 1e-6 <= 1000 * _h <= max(_b, _my - 40) + 1e-6:
+            _ck_bad.append(f"hard limit {_h} s, budget {_b} ms, clock {_my} ms")
+
+
+def _clock_run(on, script, budget, hard, share=-1.0):
+    """Seconds used by a search whose iterations return `script`, with the best
+    move at `share` of the root nodes (-1: unknown). Also checks the deadline
+    the C core gets: the hard limit when there is one, else the budget."""
+    en = _ce_clk.Engine()
+    en.use_book = en.use_tb = False
+    en.CLOCK_FACTORS = on
+    now, step = [0.0], iter(script)
+    keep = _ce_clk.time
+
+    class _T:                                  # the module's clock, scripted
+        perf_counter = staticmethod(lambda: now[0])
+        def __getattr__(self, n):
+            return getattr(keep, n)
+
+    def _iter(bargs, depth, best_key, prev, hmc):
+        uci, score = next(step)
+        now[0] = 0.001 * 1.2 ** depth
+        m = chess.Move.from_uci(uci)
+        return m.from_square | m.to_square << 6, score, 1000 * depth, 1, False, -30000
+    lib, armed = en._lib, []
+
+    class _L:                                  # the C core, two calls scripted
+        def __getattr__(self, n):
+            return getattr(lib, n)
+        def cs_root_node_frac(self, key):
+            return share
+        def cs_search_begin(self, arr, n, limit):
+            armed.append(limit)
+            return lib.cs_search_begin(arr, n, limit)
+    en._lib = _L()
+    en._root_aspiration = _iter
+    _ce_clk.time = _T()
+    try:
+        en.get_best_move_timed(chess.Board(), budget, 60, hard)
+    finally:
+        _ce_clk.time = keep
+        en._lib = lib
+    if armed[0] != (hard or budget):
+        _ck_bad.append(f"C deadline {armed[0]}, not {hard or budget}")
+    return round(now[0], 2)
+
+
+_calm = [("e2e4", 20)] * 60
+_wild = [(("e2e4", "d2d4")[i % 2], 20 - 30 * i) for i in range(60)]
+_t = [_clock_run(False, _calm, 1.0, None), _clock_run(False, _wild, 1.0, None),
+      _clock_run(True, _calm, 1.0, 2.2), _clock_run(True, _wild, 1.0, 2.2)]
+if not (_t[2] < _t[0] < _t[1] <= 1.0 < _t[3] <= 2.2 * 1.2):
+    _ck_bad.append("times out of order")
+_n = [_clock_run(True, _calm, 1.0, 2.2, s) for s in (0.95, 0.1)]
+if not _n[0] < _t[2] < _n[1]:                  # a clear best move is played sooner
+    _ck_bad.append(f"node share 95% / 10%: {_n} s")
+_ck.CLOCK_FACTORS = False
+check("CLOCK_FACTORS: limits inside the clock, calm moves shorter, hard ones longer",
+      not _ck_bad, "; ".join(_ck_bad + [str(_t)]) if _ck_bad else
+      f"budget 1 s: calm {_t[0]} -> {_t[2]} s, hard {_t[1]} -> {_t[3]} s")
+
 random.seed(42)
 e2 = engine.Engine()
 e2.use_book = False
@@ -1405,6 +1479,18 @@ if os.path.exists("cuci.py"):
         check("UCI adapters: the position command carries the game's moves",
               pos_cmds == [f"position fen {chess.STARTING_FEN} "
                            "moves g1f3 g8f6 f3g1 f6g8"], str(pos_cmds))
+        # start_new_game() is what a match calls before each game
+        import battle_worker
+        sent.clear()
+        battle_worker.start_new_game(fu3)
+        ng_ok = sent == ["ucinewgame", "isready"]
+        fu3._proc.kill(); fu3._proc.wait()      # dies after the alive check
+        fu3._ensure_alive = lambda: None
+        battle_worker.start_new_game(fu3)
+        del fu3._ensure_alive
+        check("UCI adapters: a new game sends ucinewgame, and survives a crash",
+              ng_ok and fu3.get_best_move(chess.Board(), 1) is not None,
+              str(sent))
         del fu3._send, _raw_send          # they hold the engine alive
         del fu3
     except Exception as ex:
@@ -1663,6 +1749,33 @@ _free = {"SMP_WORKERS",        # pushed again by every search
 _gap = _names(_src[_j:_k]) - _names(_src[_i:_j]) - _free
 check("config guard: every setting pushed after it is in its tuple",
       not _gap, "missing: " + ", ".join(sorted(_gap)))
+
+# TT_DEADSIG only judges entries of OLDER searches. On an empty table it must
+# therefore change nothing (a root signature cut to 32 bits, or a signature
+# that spills into the stored move, score or depth, fails here), and in a game
+# through a small table it must change the tree. Each set is one process.
+def _deadsig(on):
+    code = ("import sys; sys.path.insert(0, '.'); import chess, cengine\n"
+            f"cengine.Engine.TT_DEADSIG = {on}; cengine.Engine.TT_BITS = 16\n"
+            "e = cengine.Engine(); e.use_book = e.use_tb = False; cold = []; game = 0\n"
+            "for f in ('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',\n"
+            "          'r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1',\n"
+            "          'n1n5/PPPk4/8/8/8/8/4Kppp/5N1N b - - 0 1'):\n"
+            "    b = chess.Board(f); e.new_game(); e._lib.cs_tt_reset()\n"
+            "    e.get_best_move(b, 10); cold.append(e.nodes_searched)\n"
+            "    for _ in range(12):\n"
+            "        b.push(e.get_best_move(b, 8)); game += e.nodes_searched\n"
+            "        if b.is_game_over(): break\n"
+            "print('DSG', *cold, game)\n")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                       text=True, timeout=300)
+    return next((ln.split()[1:] for ln in r.stdout.splitlines()
+                 if ln.startswith("DSG ")), None)
+
+_ds0, _ds1 = _deadsig(False), _deadsig(True)
+check("TT_DEADSIG: exact on an empty table, engages over a game",
+      bool(_ds0 and _ds1) and _ds0[0:3] == _ds1[0:3] and _ds0[3] != _ds1[3],
+      f"off {_ds0}, on {_ds1}")
 
 _hs = [_toggle_nodes("HINDSIGHT", v) for v in ("True", "2")]
 check("HINDSIGHT = 2 (centred): its own tree, not off and not mode 1",

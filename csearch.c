@@ -1971,6 +1971,7 @@ typedef struct {
     int se_rdepth;
     int ng_seen;
     int node_pc;
+    uint32_t node_sig;
     int is_helper;
     int seldepth;
     int cf_seen;
@@ -2008,6 +2009,7 @@ static __thread SearchTLS g_tls[1];
 #define g_se_rdepth (g_tls->se_rdepth)
 #define g_ng_seen (g_tls->ng_seen)
 #define g_node_pc (g_tls->node_pc)
+#define g_node_sig (g_tls->node_sig)
 #define g_is_helper (g_tls->is_helper)
 #define g_seldepth (g_tls->seldepth)
 #define g_cf_seen (g_tls->cf_seen)
@@ -2558,7 +2560,7 @@ typedef struct {
 } TTEntry;
 
 #define TT_VALUE(e)  ((int)(int32_t)(uint32_t)((e).d1))
-#define TT_MOVE(e)   ((uint32_t)((e).d1 >> 32))
+#define TT_MOVE(e)   ((uint32_t)((e).d1 >> 32) & 0x7FFF)   /* bits 47-62: TT_DEADSIG */
 #define TT_DEPTH(e)  ((int)(int16_t)(uint16_t)((e).d2))
 /* FI-104: the flag word is 16 bits carrying a 2-bit BOUND (0/1/2) plus, from
  * bit 2, the ttPv marker. TT_FLAG MASKS TO THE BOUND -- deliberately, so that
@@ -2635,8 +2637,54 @@ void cs_set_root_pc(int n) { g_root_pc = n; }
  * FI-115 won with the low tag; the true count evicts too much. Stays 0. */
 static int g_tt_pcfix = 0;
 void set_tt_pcfix(int v) { g_tt_pcfix = v ? 1 : 0; }
+/* TT_DEADSIG (31.12.2026, owner's idea, UNMEASURED, default 0): the FI-115
+ * proof with more facts. Men per side, pawns per side and castling rights per
+ * side never go up in a game either, so an old entry with more of ANY of them
+ * than the root cannot recur. FI-115 only sees the total: a line where White
+ * won a pawn and one where Black did have the same count, and only one of them
+ * can still happen after the pawn is gone. Replayed over 4 rating games at depth 19, share of
+ * the used table proven dead at moves 10-19 / 20-29 / 30-39: 3 / 31 / 60% by
+ * the count, 32 / 60 / 84% by the signature.
+ * What it can change is narrow: negamax stores take any old entry anyway, so
+ * the proof only frees slots for QSEARCH stores (and the TT_WAYS victim).
+ * The signature is taken from the storing node's own board at every store, so
+ * it is exact, unlike the low FI-115 count that DEADTAG_PC_FIX describes.
+ * Needs TT_DEADTAG. Layout: d1 bits 47-62 = men-1 and pawns, 4 bits each,
+ * White then Black; d2 bits 25-28 = rights per side, 2 bits each. All-zero
+ * bits (an entry stored with the switch off) are never dead.
+ * Not in the FIXED list, so a match with the switch on keeps the fast search.
+ * Ceiling: pawn advance is irreversible too and is not in the signature. */
+static int g_tt_deadsig = 0;
+static uint32_t g_root_sig = 0xFFFFF;         /* nothing exceeds it */
+static inline uint32_t tt_sig_of(uint64_t pawns, uint64_t occ_w, uint64_t occ_b,
+                                 uint64_t castling)
+{
+#define SIG_MIN(x, m) ((uint32_t)((x) > (m) ? (m) : (x)))
+    int mw = __builtin_popcountll(occ_w), mb = __builtin_popcountll(occ_b);
+    int pw = __builtin_popcountll(pawns & occ_w), pb = __builtin_popcountll(pawns & occ_b);
+    int cw = __builtin_popcountll(castling & occ_w), cb = __builtin_popcountll(castling & occ_b);
+    return SIG_MIN(mw > 0 ? mw - 1 : 0, 15) | SIG_MIN(pw, 15) << 4
+         | SIG_MIN(mb > 0 ? mb - 1 : 0, 15) << 8 | SIG_MIN(pb, 15) << 12
+         | SIG_MIN(cw, 3) << 16 | SIG_MIN(cb, 3) << 18;
+#undef SIG_MIN
+}
+void set_tt_deadsig(int v) { g_tt_deadsig = v ? 1 : 0; }
+void cs_set_root_sig(uint64_t pawns, uint64_t occ_w, uint64_t occ_b, uint64_t castling)
+{ g_root_sig = tt_sig_of(pawns, occ_w, occ_b, castling); }
+#define TT_SIG(e) ((uint32_t)(((e).d1 >> 47) & 0xFFFF) | (uint32_t)(((e).d2 >> 25) & 15) << 16)
+static inline int tt_sig_dead(uint32_t s, uint32_t r)      /* any field above the root's? */
+{
+    return (s & 0xF) > (r & 0xF) || (s & 0xF0) > (r & 0xF0)
+        || (s & 0xF00) > (r & 0xF00) || (s & 0xF000) > (r & 0xF000)
+        || (s & 0x30000) > (r & 0x30000) || (s & 0xC0000) > (r & 0xC0000);
+}
+/* Called where TT_PC(e) is known to be set, i.e. TT_DEADTAG is on. */
+#define TT_DEAD(e) (TT_PC(e) > g_root_pc \
+                    || (g_tt_deadsig && tt_sig_dead(TT_SIG(e), g_root_sig)))
+#define SIG_SYNC(bd) do { if (g_tt_deadsig) g_node_sig = \
+        tt_sig_of((bd)->pawns, (bd)->occ[1], (bd)->occ[0], (bd)->castling); } while (0)
 #define PC_RESYNC(bd) do { if (g_tt_pcfix) g_node_pc = \
-        __builtin_popcountll((bd)->occ[0] | (bd)->occ[1]); } while (0)
+        __builtin_popcountll((bd)->occ[0] | (bd)->occ[1]); SIG_SYNC(bd); } while (0)
 
 /* Large randomly-accessed tables on 2 MiB transparent huge pages (Linux).
  * The TT probe pattern is a random walk over the whole table, so with 4 KiB
@@ -2813,9 +2861,12 @@ static inline void tt_store_raw(SearchTLS* const g_tls,
         else if (ev < -32767) ev = -32767;
     }
     uint64_t d1 = (uint64_t)(uint32_t)value | ((uint64_t)move << 32);
+    uint64_t sig = g_tt_deadsig ? g_node_sig : 0;          /* TT_DEADSIG */
+    d1 |= (sig & 0xFFFF) << 47;
     uint64_t d2 = (uint64_t)(uint16_t)depth
                 | ((uint64_t)(uint16_t)(flag | ((pv & 1) << 2)) << 16)
                 | ((uint64_t)(g_node_pc & 63) << 19)   /* FI-115 */
+                | ((sig >> 16) << 25)
                 | ((uint64_t)(uint16_t)g_gen << 32)
                 | ((uint64_t)(uint16_t)(int16_t)ev << 48);   /* FI-03 */
     /* FB-12: relaxed ATOMIC stores. The table is shared by every Lazy-SMP
@@ -2868,7 +2919,7 @@ static inline int tt_worth(TTEntry e)
     if (!e.key_x && !e.d1 && !e.d2) return -8192;      /* never written */
     int w = TT_DEPTH(e) + tt_exact_bonus(e);           /* the callers' rule */
     if (TT_GEN(e) == (int)(uint16_t)g_gen) w += 1024;   /* this search */
-    if (g_tt_deadtag && TT_PC(e) && TT_PC(e) > g_root_pc) w -= 4096;
+    if (g_tt_deadtag && TT_PC(e) && TT_DEAD(e)) w -= 4096;
     return w;
 }
 static inline TTEntry* tt_slot(uint64_t key)
@@ -5516,7 +5567,7 @@ static inline void qs_tt_store(SearchTLS* const g_tls,
                            * is unreachable -- always take it. An old entry
                            * still reachable gets depth-protected instead of
                            * being clobbered on age alone. */
-                          ? (TT_PC(cur) > g_root_pc
+                          ? (TT_DEAD(cur)
                              || TT_DEPTH(cur) + tt_exact_bonus(cur) <= depth)
                           : (g_qs_evict_max < 0 || TT_DEPTH(cur) <= g_qs_evict_max))
                        : TT_DEPTH(cur) + tt_exact_bonus(cur) <= depth);
@@ -5920,9 +5971,11 @@ int qsearch_body(SearchTLS* const g_tls,
     if (in_chk) {
         n = gen_legal(b, moves);                     /* full evasions */
         if (n == 0) {                                /* checkmate */
-            if (use_qtt)                             /* FI-54: permanent fact */
+            if (use_qtt) {                           /* FI-54: permanent fact */
+                SIG_SYNC(b);
                 tt_store_terminal(g_tls, tt_slot(key), key,
                                   -CS_INF + ply, ply);
+            }
             return -CS_INF + ply;
         }
         best = -CS_INF;
@@ -6423,9 +6476,11 @@ int negamax_body(SearchTLS* const g_tls,
         if (ck != key
                 && ((!cur.key_x && !cur.d1 && !cur.d2)
                     || TT_GEN(cur) != (int)(uint16_t)g_gen
-                    || (g_tt_deadtag && TT_PC(cur) && TT_PC(cur) > g_root_pc)
-                    || TT_DEPTH(cur) <= 0))
+                    || (g_tt_deadtag && TT_PC(cur) && TT_DEAD(cur))
+                    || TT_DEPTH(cur) <= 0)) {
+            SIG_SYNC(b);                 /* no child ran yet: the count is right */
             tt_store_raw(g_tls, tte, key, 0, 0, -1, TT_NOBOUND, store_eval, ttpv);
+        }
     }
 
     /* HINDSIGHT: the parent reduced the move into this node by R. Judge that
@@ -8002,7 +8057,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 95; }  /* 95 = set_lmr_ttcap, set_lmr_failhigh, set_lmr_check,
+int csearch_abi(void) { return 96; }  /* 96 = set_tt_deadsig, cs_set_root_sig;
+                                       * 95 = set_lmr_ttcap, set_lmr_failhigh, set_lmr_check,
                                        *      set_cont_lmr, set_quiet_hist_prune,
                                        *      set_cutnode_lmr(2);
                                        * 94 = set_tune;

@@ -201,6 +201,19 @@ class Engine:
         self._send("ucinewgame")
 
     # -- Engine API --------------------------------------------------- #
+    def new_game(self):
+        """A new game starts: the engine empties its hash and histories.
+        battle_worker.start_new_game calls it. Until 31.12.2026 ucinewgame
+        went out once per process, so an opponent kept its hash from game to
+        game, as ours did."""
+        self._ensure_alive()
+        try:
+            self._send("ucinewgame")
+            self._send("isready")
+            self._read_until("readyok")
+        except OSError:                  # it died just now: a fresh process
+            self._spawn()                # has nothing to forget
+
     def get_best_move_timed(self, board, time_limit, max_depth=None):
         return self._go(board, f"movetime {int(time_limit * 1000)}")
 

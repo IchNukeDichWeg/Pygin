@@ -124,7 +124,8 @@ class Engine(cengine.Engine):
     def get_best_move(self, board, depth):
         return self._skill_move(board, depth)
 
-    def get_best_move_timed(self, board, time_limit, max_depth=245):
+    def get_best_move_timed(self, board, time_limit, max_depth=245,
+                            hard_limit=None):
         # The depth cap IS the limiter; the clock only bounds it, as in cuci.
         return self._skill_move(board, min(max_depth, 40), time_limit)
 '''

@@ -10,7 +10,7 @@ report a false failure. Re-pin both on every confirmed tree change."""
 import ctypes, os, platform, random, struct, subprocess, sys, tempfile
 clone = os.path.abspath(sys.argv[1]); os.chdir(clone); sys.path.insert(0, clone)
 sys.dont_write_bytecode = True
-SECT = ("bench perft movegen draws history r50 toggles stop smp tb_book softstop net options timeman mate").split()
+SECT = ("bench perft movegen draws history r50 toggles stop smp tb_book softstop net options timeman mate newgame").split()
 if len(sys.argv) < 3:
     rc = 0
     for s in SECT:
@@ -265,4 +265,18 @@ if S == "timeman":     # pure function: exact budgets, any machine
     for fen, want in ((chess.STARTING_FEN, [1650, 1250, 330, 480, 24, 20, 15000, 1724]), ("8/2k5/3p4/p2P1p2/P2P1P2/8/8/4K3 w - - 0 1", [2818, 2396, 563, 480, 46, 20, 15818, 3307])):
         got = [f(chess.Board(fen), *c[:3], movestogo=c[3]) for c in C]
         check(f"time budgets are the pinned ones: {fen[:12]}", got == want, got)
+if S == "newgame":     # a match game must not start with the hash of the game before it
+    import threading, multiprocessing as mp, battle_worker as bw
+    def nodes(*reqs):  # one match worker's life, in a thread of this process
+        here, there = mp.Pipe(); bw._load_engine, keep = (lambda *a: e), bw._load_engine; out = []
+        e.new_game(); L.cs_tt_reset(); t = threading.Thread(target=bw.engine_worker, args=(there, "cengine.py", False), daemon=True); t.start()
+        ans = lambda: here.recv() if here.poll(30) else ("timeout", {})
+        ans()
+        for r in reqs: here.send(("move", r, "depth", 9, 99)); out.append(ans()[1]["nodes"])
+        here.send(("quit",)); t.join(30); bw._load_engine = keep; return out
+    G1, G2 = (MID, []), ("r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3", [])
+    later = (G2[0], ["g8f6", "e1g1"])
+    cold, warm = nodes(G2)[0], nodes(G1, G2, G2, later)
+    check("match worker: a new game starts as in a fresh process, also after the same opening", warm[1:3] == [cold, cold], (cold, warm))
+    check("match worker: the hash stays warm inside a game", warm[3] != nodes(later)[0], warm)
 sys.exit(1 if bad else 0)

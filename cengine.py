@@ -973,6 +973,16 @@ class Engine:
     # the shipped table size on the release instrument, 10,000 games at a
     # FIXED budget so the number carries no stopping bias.
     TT_DEADTAG = True
+    # TT_DEADSIG (31.12.2026, owner's idea, UNMEASURED): a stronger proof that
+    # an old entry can never recur. Men, pawns and castling rights PER SIDE
+    # only go down, so an entry with more of any of them than the root is
+    # dead; FI-115 only compares the total count. Over 4 replayed rating games
+    # it proves 60% of the used table dead at moves 20-29 (the count: 31%).
+    # It only decides for qsearch stores, because negamax stores take any old
+    # entry already, so expect a small effect. Risk: DEADTAG_PC_FIX, which
+    # also killed more entries, read -7.87 +/- 5.3. Needs TT_DEADTAG.
+    # False = v72 node-exact.
+    TT_DEADSIG = False
     # FI-116, the growing TT: start on 20 index bits and widen the window at
     # 75% full. REJECTED 28.08.2026 (-2.88 +/-4.4 at 10+0.1, full 10k games;
     # shim NNUE/shims/engine_grow_on.py). False = the whole table from move 1.
@@ -2394,6 +2404,46 @@ class Engine:
     CLOCK_PANIC_S = 1.5            # below this clock, in seconds:
     CLOCK_PANIC_FRACTION = 0.50    # at most this share of what is left
     CLOCK_MIN_THINK_S = 0.020      # floor of a budget while the clock allows it
+    # CLOCK_FACTORS (31.12.2026, owner's idea, UNMEASURED in games): the time of
+    # a move follows the position instead of a fixed share of the budget. v72
+    # stops at 0.44, 0.55 or 0.80 of the budget and can never pass it, so a
+    # hard move gets under twice the time of a normal one (97th percentile
+    # over median at moves 15-30: 1.87, against 2.75 to 5.01 for four rated
+    # engines in the same games). With the switch on, after each iteration:
+    #     normal = soft_stop_frac * budget
+    #     stop at  normal * min(CLOCK_F_CAP, CLOCK_F_SCALE * best * drop * share)
+    #     best  = max(STAB_MIN, STAB0 - STAB_STEP * iterations since it changed)
+    #     drop  = 1 + DROP_K * (points lost over 3 iterations), in 1/DROP_MAX
+    #             .. DROP_MAX: more time while the score falls
+    #     share = 1 + NODE_W * (NODE_MID - best move's share of the root nodes),
+    #             from depth NODE_TM_MIN_DEPTH: less time for a clear choice
+    # and the hard limit becomes CLOCK_F_CAP * normal, inside the same clamps
+    # as the budget (CLOCK_MAX_FRACTION; in panic the budget itself).
+    # CLOCK_F_SCALE keeps the MEAN time per move at v72's, so a match measures
+    # where the time goes and not how much is spent. It has to be refitted
+    # whenever another CLOCK_F_ value changes.
+    # The values come from 191 positions of rating games, searched to 8M nodes
+    # with every iteration recorded (31.12.2026): at the same mean time these
+    # rules stop on the move of the long search in 71.9% of the cases, v72's in
+    # 69.5% (+2.4 +/- 1.9, and +1.6 when settings are picked on one half and
+    # scored on the other). Twice the time under v72's rule reads 71.2%. A
+    # proxy, not Elo. Best-move stability and node share carry the gain, the
+    # score drop adds 0.3.
+    # Only where CLOCK_V2 rules: `go movestogo`, a clock without increment and
+    # `go movetime` keep their old rule. Replaces the soft fractions, NODE_TM
+    # and EASY_MOVE while it is on. Ceiling: after a ponderhit cuci.py still
+    # stops by the old fractions.
+    # False = v72 behaviour. Node-exact at fixed nodes or depth either way.
+    CLOCK_FACTORS = False
+    CLOCK_F_CAP = 4.0
+    CLOCK_F_SCALE = 0.784
+    CLOCK_F_STAB0 = 2.4
+    CLOCK_F_STAB_STEP = 0.15
+    CLOCK_F_STAB_MIN = 0.5
+    CLOCK_F_DROP_K = 1.4           # per 100 points
+    CLOCK_F_DROP_MAX = 2.2
+    CLOCK_F_NODE_MID = 0.6
+    CLOCK_F_NODE_W = 1.4
     # NODE_TM (10.12.2026; NULL on box run 1, timed 10+0.1 vs v67, 10,000
     # games each: -0.17 +/- 4.6 at scale 1.0, +3.58 +/- 4.6 at 1.35;
     # engine survey item 4.3):
@@ -2527,8 +2577,8 @@ class Engine:
 
         lib = ctypes.CDLL(os.path.join(_DIR, self.CSEARCH_SO))
         # BUG-04: must match the NEWEST abi whose exports this file calls
-        # (abi 95 = set_lmr_ttcap and four more; 94 = set_tune; 93 = set_tt_keep_move, set_corr_full(3); 92 = set_hist_bonus(2); 91 = set_hist_bonus; 90 = set_lmp_formula; 89 = set_lazy_cantwin; 88 = set_cycle_pv(2); 87 = set_cycle_pv; 86 = set_lmp_deep; 85 = set_fut_lmr; 84 = set_hindsight(2); 83 = set_lmp_check; 82 = set_alpha_raise; 81 = set_threat_hist_qs; 80 = set_qs_lazy_bound; 79 = set_fut_improving; 78 = cs_pv_walk; 77 = set_eval_swing_hist; 76 = set_probcut_store; 75 = set_multicut_score; 74 = set_research_adj; 73 = set_fut_best; 72 = set_tt_eval_early; 71 = set_malus_shrink; 70 = set_killer_clear; 69 = set_tt_cut_bonus; 68 = set_threat_hist; 67 = set_cont_46; 66 = set_tt_ways; 65 = set_nn_finny; 64 = set_qs_lazy_nnue; 63 = set_se_params; 62 = set_prior_cm; 61 = set_lmr_chist; 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
-        if lib.csearch_abi() < 95:
+        # (abi 96 = set_tt_deadsig, cs_set_root_sig; 95 = set_lmr_ttcap and four more; 94 = set_tune; 93 = set_tt_keep_move, set_corr_full(3); 92 = set_hist_bonus(2); 91 = set_hist_bonus; 90 = set_lmp_formula; 89 = set_lazy_cantwin; 88 = set_cycle_pv(2); 87 = set_cycle_pv; 86 = set_lmp_deep; 85 = set_fut_lmr; 84 = set_hindsight(2); 83 = set_lmp_check; 82 = set_alpha_raise; 81 = set_threat_hist_qs; 80 = set_qs_lazy_bound; 79 = set_fut_improving; 78 = cs_pv_walk; 77 = set_eval_swing_hist; 76 = set_probcut_store; 75 = set_multicut_score; 74 = set_research_adj; 73 = set_fut_best; 72 = set_tt_eval_early; 71 = set_malus_shrink; 70 = set_killer_clear; 69 = set_tt_cut_bonus; 68 = set_threat_hist; 67 = set_cont_46; 66 = set_tt_ways; 65 = set_nn_finny; 64 = set_qs_lazy_nnue; 63 = set_se_params; 62 = set_prior_cm; 61 = set_lmr_chist; 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
+        if lib.csearch_abi() < 96:
             raise RuntimeError("csearch.so too old -- rebuild via ./setup.sh")
         # FI-27: csearch.so links its OWN eval_c.c -- a shortcut rebuild that
         # touched eval_c without relinking csearch would silently drift the
@@ -2570,7 +2620,7 @@ class Engine:
               self.TERM_STORE, self.TT_MATE_CUT, self.ROOT_LMR,
               self.USE_NNUE, self.NNUE_FILE, self.NNUE_REQUIRE_SIMD,
               self.LAZY_NNUE, self.LAZY_NNUE_MARGIN,
-              self.TT_DEADTAG, self.TT_GROW,
+              self.TT_DEADTAG, self.TT_DEADSIG, self.TT_GROW,
               self.IIR_WEAK, self.LMR_BADCAP,
               self.NULL_BASE, self.NULL_DIV, self.RFP_MARGIN, self.RFP_DEPTH, self.LMR_DIV,
               self.FUT_MARGIN, self.DELTA_MARGIN,
@@ -2627,6 +2677,7 @@ class Engine:
              ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
         lib.cs_search_root.restype = ctypes.c_uint32
         lib.cs_board_key.argtypes = BOARD_ARGS
+        lib.cs_set_root_sig.argtypes = [ctypes.c_uint64] * 4    # TT_DEADSIG
         lib.cs_board_key.restype = B
         lib.cs_tt_probe_move.argtypes = BOARD_ARGS
         lib.cs_tt_probe_move.restype = ctypes.c_uint32
@@ -2660,6 +2711,7 @@ class Engine:
         # stamped into spare bits either way; only the victim rule changes).
         if hasattr(lib, "set_tt_deadtag"):
             lib.set_tt_deadtag(1 if self.TT_DEADTAG else 0)
+            lib.set_tt_deadsig(1 if self.TT_DEADSIG else 0)
         # FI-116: growing TT. Default OFF -- on, the table is allocated at
         # TT_BITS but indexed with 20 bits (24 MiB) until it passes 75% full,
         # doubling the active window from there. Must run AFTER set_tt_bits,
@@ -3017,6 +3069,14 @@ class Engine:
         if self._abort and not Engine._SEARCH_LOCK.locked():
             self._abort = False
 
+    def _root_men(self, board):
+        """Tell the C core what the root still has (FI-115, TT_DEADSIG)."""
+        self._lib.cs_set_root_pc(int(bin(board.occupied).count("1")))
+        if self.TT_DEADSIG:
+            self._lib.cs_set_root_sig(
+                board.pawns, board.occupied_co[chess.WHITE],
+                board.occupied_co[chess.BLACK], board.clean_castling_rights())
+
     def new_game(self):
         """A new game starts: HIST_KEEP_ALL and CORR_FULL (on in v72) wipe
         their kept tables once (every search thread, at its next search). A
@@ -3025,19 +3085,20 @@ class Engine:
         self._lib.cs_new_game()
 
     def get_best_move(self, board, depth):
-        self._lib.cs_set_root_pc(int(bin(board.occupied).count("1")))  # FI-115
+        self._root_men(board)
         self._clear_stale_abort()
         self._go_pending = False             # FB-21: window closed
         return self._search(board, None, depth)
 
-    def get_best_move_timed(self, board, time_limit, max_depth=245):
-        self._lib.cs_set_root_pc(int(bin(board.occupied).count("1")))  # FI-115
+    def get_best_move_timed(self, board, time_limit, max_depth=245,
+                            hard_limit=None):
+        self._root_men(board)
         # Default = MAX_DEPTH_CAP so the clock, not the cap, is the limit --
         # the old default of 10 silently capped ad-hoc timed searches (the C
         # core passes depth 10 in well under a second).
         self._clear_stale_abort()            # FB-10
         self._go_pending = False             # FB-21: window closed
-        return self._search(board, time_limit, max_depth)
+        return self._search(board, time_limit, max_depth, hard_limit)
 
     def clock_budget_ms(self, board, my_ms, opp_ms, inc_ms, overhead_ms=40,
                         movestogo=None):
@@ -3063,12 +3124,46 @@ class Engine:
                   min(usable, inc * self.CLOCK_INC_CAP_FRACTION))
         return max(self.CLOCK_MIN_THINK_S, min(b, cap, usable)) * 1000.0
 
+    def clock_hard_s(self, budget_ms, my_ms, inc_ms, overhead_ms=40,
+                     movestogo=None):
+        """The hard limit in seconds that goes with a clock_budget_ms budget,
+        or None where the budget itself is the limit. See CLOCK_FACTORS."""
+        if (not self.CLOCK_FACTORS or not self.CLOCK_V2 or inc_ms <= 0
+                or self.soft_stop_frac is None
+                or (movestogo is not None and movestogo > 0)):
+            return None
+        usable = (my_ms - overhead_ms) / 1000.0
+        budget = budget_ms / 1000.0
+        if my_ms / 1000.0 < self.CLOCK_PANIC_S:
+            return budget
+        cap = max(usable * self.CLOCK_MAX_FRACTION,
+                  min(usable, inc_ms / 1000.0 * self.CLOCK_INC_CAP_FRACTION))
+        return max(budget, min(
+            cap, budget * self.soft_stop_frac * self.CLOCK_F_CAP))
+
+    def _clock_factor(self, stab_iters, scores, share):
+        """CLOCK_FACTORS: this move's time as a multiple of a normal move's.
+        `scores` are the finished iterations' (side to move), `share` the best
+        move's share of the root nodes, or None while it says nothing."""
+        x = max(self.CLOCK_F_STAB_MIN,
+                self.CLOCK_F_STAB0 - self.CLOCK_F_STAB_STEP * stab_iters)
+        drop = (scores[-4] if len(scores) > 3 else scores[0]) - scores[-1]
+        x *= min(self.CLOCK_F_DROP_MAX,
+                 max(1.0 / self.CLOCK_F_DROP_MAX,
+                     1.0 + self.CLOCK_F_DROP_K * drop / 100.0))
+        if share is not None:
+            x *= max(0.2, 1.0 + self.CLOCK_F_NODE_W
+                     * (self.CLOCK_F_NODE_MID - share))
+        return min(self.CLOCK_F_CAP, self.CLOCK_F_SCALE * x)
+
     def get_best_move_clock(self, board, wt, bt, wi, bi):
         """Search on the raw clocks (ms). battle_worker.py and odds.py call this
         in a timed game when an engine has it. Depth cap 30 is match.py's."""
         my, opp, inc = (wt, bt, wi) if board.turn else (bt, wt, bi)
-        return self.get_best_move_timed(
-            board, self.clock_budget_ms(board, my, opp, inc) / 1000.0, 30)
+        budget = self.clock_budget_ms(board, my, opp, inc)
+        hard = self.clock_hard_s(budget, my, inc)
+        return self.get_best_move_timed(board, budget / 1000.0, 30,
+                                        *([] if hard is None else [hard]))
 
     def stop(self):
         """Host-requested abort (UCI `stop`): the search unwinds and the
@@ -3095,7 +3190,7 @@ class Engine:
     # "[19] c6d8 ... [Final] h6e6" queen blunder).
     _SEARCH_LOCK = threading.Lock()
 
-    def _search(self, board, time_limit, max_depth):
+    def _search(self, board, time_limit, max_depth, hard_limit=None):
         """Serialized search entry: LAST CALLER WINS. If any Engine in this
         process starts a search while one is running (host bugs observed in
         both experiment.py and gui.py EvE), abort the in-flight search and
@@ -3104,11 +3199,13 @@ class Engine:
             self._lib.cs_stop()              # old search unwinds within ms
             Engine._SEARCH_LOCK.acquire()    # serialized takeover
         try:
-            return self._search_impl(board, time_limit, max_depth)
+            if hard_limit is None:           # test arms override this with three
+                return self._search_impl(board, time_limit, max_depth)
+            return self._search_impl(board, time_limit, max_depth, hard_limit)
         finally:
             Engine._SEARCH_LOCK.release()
 
-    def _search_impl(self, board, time_limit, max_depth):
+    def _search_impl(self, board, time_limit, max_depth, hard_limit=None):
         t0 = time.perf_counter()
         prev_verdict = self.last_score       # previous MOVE's score (TB gate)
         if self._tb_carry is not None:
@@ -3272,6 +3369,8 @@ class Engine:
                 # FB-24: floor never EXCEEDS the original budget (a 20ms
                 # zeitnot allocation must not become 50ms)...
                 time_limit = max(min(time_limit, 0.05), time_limit - setup)
+                if hard_limit is not None:
+                    hard_limit = max(time_limit, hard_limit - setup)
                 # ...and elapsed restarts here so the ID loop's soft-stop
                 # doesn't subtract the setup a SECOND time (v30 never
                 # mutated the budget; the port double-counted).
@@ -3280,7 +3379,8 @@ class Engine:
         # below) must not arrive as 0.0: it ran depth 1 with no bound at all.
         self._lib.cs_search_begin(arr, len(hist),
                                   0.0 if time_limit is None
-                                  else max(float(time_limit), 1e-6))
+                                  else max(float(hard_limit or time_limit),
+                                           1e-6))
 
         bargs = self._bargs(board)
         hmc = board.halfmove_clock
@@ -3293,6 +3393,7 @@ class Engine:
         stab_iters = 0
         stab_changed = False
         easy_iters = 0                       # FI-09(b): easy-move streak
+        scores = []                          # CLOCK_FACTORS: per iteration
 
         for depth in range(1, min(max_depth, self.MAX_DEPTH_CAP) + 1):
             if self._abort:
@@ -3335,6 +3436,7 @@ class Engine:
                 easy_iters = 0
             best_key = key
             prev_score = score
+            scores.append(score)
             reached_depth = depth
             self.nodes = nodes               # live-stats heartbeat surface
 
@@ -3356,6 +3458,15 @@ class Engine:
                 break                        # forced mate found
             if time_limit is not None:
                 elapsed = time.perf_counter() - t0
+                if hard_limit is not None:                  # CLOCK_FACTORS
+                    f = (self._lib.cs_root_node_frac(key)
+                         if depth >= self.NODE_TM_MIN_DEPTH else -1.0)
+                    if elapsed >= min(
+                            hard_limit, self.soft_stop_frac * time_limit
+                            * self._clock_factor(stab_iters, scores,
+                                                 f if f >= 0.0 else None)):
+                        break
+                    continue
                 soft = self.soft_stop_frac
                 if soft is not None and self.use_stability_time:
                     if stab_changed:
