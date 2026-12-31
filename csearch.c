@@ -396,7 +396,9 @@ typedef struct {
     uint64_t pinned;      /* our pieces absolutely pinned to our king */
     uint64_t evmask;      /* landing squares that answer check; ~0 = no check */
     uint64_t kno;         /* with kno_set: every square the enemy attacks */
-    int kno_set;          /* 1 = the caller knows kno and is not in check */
+    int kno_set;          /* 1 = kno is filled. In check it is computed with
+                           * our king lifted off the board, so only king steps
+                           * may read it there, never the castling squares */
     int slow_all;         /* 1 = kingless: every move takes legal() */
 } LegalCtx;
 
@@ -8100,7 +8102,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 98; }  /* 98 = set_rfp_deep_step;
+int csearch_abi(void) { return 99; }  /* 99 = set_fast_search, get_fast_search;
+                                       * 98 = set_rfp_deep_step;
                                        * 97 = set_corr_start;
                                        * 96 = set_tt_deadsig, cs_set_root_sig;
                                        * 95 = set_lmr_ttcap, set_lmr_failhigh, set_lmr_check,
