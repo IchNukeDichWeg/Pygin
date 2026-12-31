@@ -281,6 +281,7 @@ def run_bench(engine, depth=11):
     _py = engine._py
     engine._lib.csearch_set_draw(_py.CONTEMPT, _py.DRAW_AVOID_MARGIN)
     engine.contempt = _py.CONTEMPT
+    engine.new_game()        # ...nor on what an earlier bench or game learned
     try:
         total, t0 = 0, _time.perf_counter()
         for fen in BENCH_FENS:
