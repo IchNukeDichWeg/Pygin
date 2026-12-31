@@ -4475,7 +4475,8 @@ static inline void corr_update(SearchTLS* const g_tls,
  * Learned at every depth (Stockfish's rules): not in check, best move not a
  * capture or promotion, the bound agreeing with the sign of the gap, the
  * weight min(depth+1, 16). Not learned in a singular exclusion search or
- * from FI-106's lazy bound. Wiped once per game (cs_new_game).
+ * from FI-106's lazy bound. Wiped once per game (cs_new_game), or loaded
+ * from CORR_START's file.
  * 18 of 22 surveyed engines; Sirius ablation ~104 for its full set.
  * The non-pawn keys are a cheap bitboard mix, not Zobrist: computed only
  * when this is on, so it costs nothing dormant. 0 = v67 node-exact. */
@@ -4517,6 +4518,40 @@ void set_corr_full(int v)
         memset(g_cf_np, 0, sizeof(g_cf_np));
     }
     g_corr_full = m;
+}
+
+/* CORR_START (31.12.2026, UNMEASURED in games, default off; see cengine.py): a
+ * new game loads CORR_FULL's three tables from a file instead of zeros. */
+static int16_t g_cf_start_pawn[2][CORR_SIZE], g_cf_start_np[2][2][CORR_SIZE];
+static int g_cf_start = 0;
+/* t = the pawn table, then the two non-pawn tables, `bytes` long; NULL = off.
+ * Returns 0 when the size is wrong. Call it with no search running: the new
+ * game it counts makes every thread load the tables at its next search. */
+int set_corr_start(const void* t, int bytes)
+{
+    const int np = (int)sizeof(g_cf_start_pawn), nn = (int)sizeof(g_cf_start_np);
+    if (t && bytes != np + nn) return 0;
+    if (t && g_cf_start && !memcmp(g_cf_start_pawn, t, np)
+            && !memcmp(g_cf_start_np, (const char*)t + np, nn))
+        return 1;                        /* a second Engine() in one process:
+                                          * the first one's game goes on */
+    if (t) {
+        memcpy(g_cf_start_pawn, t, np);
+        memcpy(g_cf_start_np, (const char*)t + np, nn);
+    }
+    if (t || g_cf_start) cs_new_game();
+    g_cf_start = t != NULL;
+    return 1;
+}
+static void cf_new_game(void)
+{
+    if (g_cf_start) {
+        memcpy(g_cf_pawn, g_cf_start_pawn, sizeof(g_cf_pawn));
+        memcpy(g_cf_np, g_cf_start_np, sizeof(g_cf_np));
+    } else {
+        memset(g_cf_pawn, 0, sizeof(g_cf_pawn));
+        memset(g_cf_np, 0, sizeof(g_cf_np));
+    }
 }
 
 static inline uint64_t cf_mix(uint64_t x)
@@ -4783,7 +4818,7 @@ void set_single_reply(int v) { g_single_reply = v; }
  * `improving` = the side to move's static eval beat their own eval two plies
  * ago. Three uses, all gated: set_improving(0) = tip minus P-04 (was
  * node-exact vs v34 at introduction):
- *   - RFP margin becomes RFP_MARGIN * (depth - improving): an improving node
+ *   - RFP margin becomes rfp_margin(depth - improving): an improving node
  *     prunes one ply deeper for the same eval (not-improving == v34),
  *   - frontier futility margin widens by RFP_MARGIN/2 when NOT improving
  *     (improving == v34). v30 meant this to cut MORE quiets at a declining
@@ -4970,6 +5005,16 @@ void set_null_nodouble(int v) { g_null_nodouble = v ? 1 : 0; }
 static int g_null_evalr = 0;
 void set_null_evalr(int v) { g_null_evalr = v ? 1 : 0; }
 void set_rfp(int margin, int depth)  { g_rfp_margin = margin; g_rfp_depth = depth; }
+/* RFP_DEEP_STEP (31.12.2026, UNMEASURED in games; see cengine.py): the margin
+ * grows by g_rfp_margin per ply for 2 plies, then by this. 0 = one slope. */
+static int g_rfp_deep_step = 0;
+void set_rfp_deep_step(int v) { g_rfp_deep_step = v; }
+static inline int rfp_margin(int plies)          /* plies = depth - improving */
+{
+    if (g_rfp_deep_step && plies > 2)
+        return 2 * g_rfp_margin + g_rfp_deep_step * (plies - 2);
+    return g_rfp_margin * plies;
+}
 void set_fut_margin(int v)           { g_fut_margin = v; }
 void set_delta_margin(int v)         { g_delta_margin = v; }
 void set_lmp(int d1, int d2, int d3) { g_lmp[1] = d1; g_lmp[2] = d2; g_lmp[3] = d3; }
@@ -6577,7 +6622,7 @@ int negamax_body(SearchTLS* const g_tls,
         if (depth <= g_rfp_depth && !excluded          /* SINGULAR_EXT: a
                                                  * static cut is not "another
                                                  * move reaches sbeta" */
-                && prune_eval - g_rfp_margin * (depth - improving) >= beta)
+                && prune_eval - rfp_margin(depth - improving) >= beta)
             return g_rfp_blend ? (prune_eval + beta) / 2   /* RFP_BLEND */
                                : prune_eval;
         /* FI-106 razoring: hopeless by a wide margin -- let qsearch confirm
@@ -7478,8 +7523,7 @@ void cs_search_begin(const uint64_t* hist, int nhist, double budget_sec)
         int gen = __atomic_load_n(&g_ng_gen, __ATOMIC_RELAXED);
         if (gen != g_cf_seen) {
             g_cf_seen = gen;
-            memset(g_cf_pawn, 0, sizeof(g_cf_pawn));
-            memset(g_cf_np, 0, sizeof(g_cf_np));
+            cf_new_game();
         }
     }
     g_root_pv_len = 0;                   /* PV-01: fresh line per game move */
@@ -7783,8 +7827,7 @@ static void helper_new_move(void)
         int gen = __atomic_load_n(&g_ng_gen, __ATOMIC_RELAXED);
         if (gen != g_cf_seen) {
             g_cf_seen = gen;
-            memset(g_cf_pawn, 0, sizeof(g_cf_pawn));
-            memset(g_cf_np, 0, sizeof(g_cf_np));
+            cf_new_game();
         }
     }
 }
@@ -8057,7 +8100,9 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 96; }  /* 96 = set_tt_deadsig, cs_set_root_sig;
+int csearch_abi(void) { return 98; }  /* 98 = set_rfp_deep_step;
+                                       * 97 = set_corr_start;
+                                       * 96 = set_tt_deadsig, cs_set_root_sig;
                                        * 95 = set_lmr_ttcap, set_lmr_failhigh, set_lmr_check,
                                        *      set_cont_lmr, set_quiet_hist_prune,
                                        *      set_cutnode_lmr(2);

@@ -30,6 +30,7 @@ import random
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -1783,7 +1784,10 @@ check("HINDSIGHT = 2 (centred): its own tree, not off and not mode 1",
       f"mode 2 {_hs[1]:,} vs mode 1 {_hs[0]:,} vs off {_tg_off:,} nodes"
       if None not in _hs + [_tg_off] else "run failed")
 
-for _attr, _val in (("RFP_DEPTH", "8"), ("RFP_MARGIN", "65"), ("RFP_MARGIN", "95")):
+_rd = _toggle_nodes("RFP_DEEP_STEP", str(cengine.Engine.RFP_MARGIN))
+check("RFP_DEEP_STEP = RFP_MARGIN is the one-slope margin, node for node",
+      _rd is not None and _rd == _tg_off, f"{_rd} vs default {_tg_off} nodes")
+for _attr, _val in (("RFP_DEPTH", "8"), ("RFP_DEEP_STEP", "20"), ("RFP_MARGIN", "65"), ("RFP_MARGIN", "95")):
     _rd = _toggle_nodes(_attr, _val)
     check(f"{_attr} = {_val}: the tree moves", None not in (_rd, _tg_off) and _rd != _tg_off,
           f"{_rd:,} vs default {_tg_off:,} nodes" if None not in (_rd, _tg_off) else "run failed")
@@ -2072,6 +2076,72 @@ check("CORR_FULL = 2: corrections kept across moves, wiped by new_game",
       and _v[2] == _v[0],
       f"cold {_v[0]:,}, warm {_v[1]:,}, after new_game {_v[2]:,}" if _v
       else "run failed")
+# The same over UCI: cuci.py must search every move on one thread, because the
+# tables are per thread. With a new thread per `go` (until 31.12.2026) the
+# second search of B was as cold as the first. ucinewgame and Clear Hash wipe.
+def _uci_warm():
+    a, b = ("position fen r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P4/2PBPN2/PP1N1PPP/R2QK2R w KQ - 0 8",
+            "position fen r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1")
+    p = subprocess.Popen([sys.executable, "cuci.py"], stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, text=True, bufsize=1)
+    guard = threading.Timer(120, p.kill)
+    guard.start()
+    out = []
+    try:
+        p.stdin.write("setoption name OwnBook value false\n")
+        for pre, pos in (("ucinewgame", b), ("ucinewgame", a), (None, b),
+                         ("ucinewgame", b), (None, a),
+                         ("setoption name Clear Hash", b)):
+            p.stdin.write((pre + "\n" if pre else "") + pos + "\ngo depth 9\n")
+            n = None
+            for ln in p.stdout:
+                if ln.startswith("info depth") and " nodes " in ln:
+                    n = int(ln.split(" nodes ")[1].split()[0])
+                elif ln.startswith("bestmove"):
+                    break
+            out.append(n)
+        p.stdin.write("quit\n")
+        p.stdin.flush()
+        p.wait(timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        out = []
+    finally:
+        guard.cancel()
+        p.kill()
+    return out
+
+_uw = _uci_warm()
+check("cuci.py: learned tables kept between moves, wiped by ucinewgame and Clear Hash",
+      len(_uw) == 6 and None not in _uw and _uw[2] != _uw[0]
+      and _uw[3] == _uw[0] and _uw[5] == _uw[0],
+      f"B cold {_uw[0]}, after A {_uw[2]}, ucinewgame {_uw[3]}, Clear Hash {_uw[5]}"
+      if len(_uw) == 6 else "run failed")
+# CORR_START: a new game loads the file. The file gives its own tree, new_game
+# brings the start tables back, a table of zeros is node-exact with off, and a
+# file of the wrong size stops the engine instead of loading a part of it.
+def _corr_start(on, path=None):
+    code = _cf_code.replace("CORR_FULL = True", f"CORR_START = {on}")
+    if path:
+        code = code.replace("e = cengine.Engine()", f"cengine.Engine.CORR_START_FILE = {path!r}\n"
+                            "e = cengine.Engine()", 1)
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                       text=True, timeout=120)
+    return next(([int(x) for x in ln.split()[1:]] for ln in r.stdout.splitlines()
+                 if ln.startswith("HKA ")), "wrong size" if "wrong size" in r.stderr else None)
+
+with tempfile.TemporaryDirectory() as _d:
+    _zero, _short = os.path.join(_d, "zero"), os.path.join(_d, "short")
+    with open(_zero, "wb") as _f:
+        _f.write(bytes(196608))
+    with open(_short, "wb") as _f:
+        _f.write(bytes(196606))
+    _cs = [_corr_start(False), _corr_start(True), _corr_start(True, _zero),
+           _corr_start(True, _short)]
+check("CORR_START: loads at a new game, zeros are node-exact, a short file raises",
+      isinstance(_cs[0], list) and isinstance(_cs[1], list)
+      and _cs[1][0] != _cs[0][0] and _cs[1][2] == _cs[1][0] != _cs[1][1]
+      and _cs[2] == _cs[0] and _cs[3] == "wrong size",
+      f"cold/warm/new game: off {_cs[0]}, on {_cs[1]}, zeros {_cs[2]}, short file: {_cs[3]}")
 
 # --- 5i5. NODE_TM: the root node share the time manager reads ------------ #
 # cs_root_node_frac must report the best move's share of this game move's
