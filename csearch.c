@@ -3521,8 +3521,8 @@ void set_staged(int v) { g_staged = v; }
  * 120 fen.txt positions at d10 same nodes and moves): 28% of negamax makes
  * on the bench were made only to be dropped by frontier futility. XFUT
  * proves "no check" without the make; XFUT2 drops those quiets before the
- * stager scores and sorts them; XTOPK (below) sorts only the quiets LMP can
- * still reach. Together -5.78% instructions at d13, cycles -2 to -2.6% on a
+ * stager scores and sorts them; XTOPK sorted only the quiets LMP can
+ * still reach (qt_pick replaced it: no sort at all). Together -5.78% instructions at d13, cycles -2 to -2.6% on a
  * loaded Mac (arm64); nps13 on an idle box and x86 are unmeasured. */
 typedef struct { uint64_t chk[8]; uint64_t dc; int ok; } CheckInfo;
 static void check_info(const Board* b, CheckInfo* ci)
@@ -3586,11 +3586,11 @@ typedef struct {
     uint32_t cap[192]; int csc[192]; int ncap, icap;   /* B-07: adversarial
     * gen_captures ceiling computes to ~128 exactly; 192 = headroom */
     uint32_t bad[192]; int bsc[192]; int nbad, ibad;
-    uint32_t qt[256];  int qsc[256]; int nqt, iqt;
-    /* XTOPK: LMP-bounded partial sort of the quiet stage */
-    int qlimit, sat, skipped, partial, qk, qpromo;
+    uint32_t qt[256];  int qsc[256]; int nqt, iqt;    /* qsc: qt_pick's keys */
+    int qn;                             /* keys to scan, padded to eights */
+    uint32_t qnext;                     /* picked ahead for the prefetch */
+    int sat, skipped, qpromo;
     int lmpchk;                         /* LMP_CHECK: qt[] holds checks only */
-    uint32_t tq[16]; int tsc[16];
 } Stager;
 
 static void stager_init(Stager* st, const Board* b, int ply,
@@ -3609,8 +3609,27 @@ static void stager_init(Stager* st, const Board* b, int ply,
     if (g_threat_hist) st->hist = g_thist[b->turn][0];
     else { st->hist = g_history[b->turn]; st->thr = 0; }   /* plane 0 only */
     st->ncap = st->icap = st->nbad = st->ibad = st->nqt = st->iqt = 0; st->fut = 0; st->futdrop = 0;
-    st->qlimit = st->sat = st->skipped = st->partial = st->qk = st->qpromo = 0;
+    st->sat = st->skipped = st->qpromo = 0; st->qn = 0; st->qnext = 0;
     st->lmpchk = 0;
+}
+
+/* Quiets are not sorted: most lists are left after a few moves. Each pick
+ * takes the largest key, score * 256 + (255 - index), so equal scores leave
+ * in generation order, exactly as the stable sort emitted them. |score| is at
+ * most 16384 per table and five tables, which fits. The maximum of an int
+ * array is a loop every compiler turns into SIMD. Replaces a full insertion
+ * sort and its top-K shortcut: +3.5% (clang) and +4% (gcc) search speed. */
+#define QKEY(s, i) ((s) * 256 + 255 - (i))
+#define QKEY_GONE  INT_MIN
+static inline uint32_t qt_pick(Stager* st)
+{
+    int best = QKEY_GONE;
+    const int n = st->qn;
+    const int* k = st->qsc;
+    for (int i = 0; i < n; i++) best = k[i] > best ? k[i] : best;
+    int i = 255 - (best & 255);
+    st->qsc[i] = QKEY_GONE;
+    return st->qt[i];
 }
 
 /* stable insertion sort of (mv, sc) pairs, score desc -- same comparator
@@ -3631,13 +3650,12 @@ static void stager_sort(uint32_t* mv, int* sc, int n)
  * the profile (28% of negamax). A wrong guess costs one line, never a node.
  * Measured and left out: a second move ahead (-1.0% +/- 0.3), the killers
  * (-0.7% +/- 0.3), the TT move and the null child right after the probe (0). */
-static inline uint32_t stager_peek(const Stager* st)
+static inline uint32_t stager_peek(Stager* st)
 {
     switch (st->stage) {
     case 1:  return st->icap < st->ncap ? st->cap[st->icap] : 0;
-    case 5:  return st->partial
-                  ? (st->iqt < st->qk  ? st->tq[st->iqt] : 0)
-                  : (st->iqt < st->nqt ? st->qt[st->iqt] : 0);
+    case 5:  if (!st->qnext && st->iqt < st->nqt) st->qnext = qt_pick(st);
+             return st->qnext;
     case 6:  return st->ibad < st->nbad ? st->bad[st->ibad] : 0;
     default: return 0;
     }
@@ -3754,62 +3772,27 @@ static uint32_t stager_next(Stager* st)
                     }
                     promo |= m;
                     st->qt[nq] = m;
-                    st->qsc[nq++] = s;
+                    st->qsc[nq] = QKEY(s, nq);
+                    nq++;
                 }
                 st->nqt = nq;
+                for (; nq & 7; nq++) st->qsc[nq] = QKEY_GONE;
+                st->qn = nq;
                 st->qpromo = (int)((promo >> 12) & 7);
-                int K = st->qlimit;
-                if (K > 0 && K <= 16 && !st->qpromo && st->nqt > K) {
-                    int tc = 0;
-                    for (int i = 0; i < st->nqt; i++) {
-                        int s = st->qsc[i], j;
-                        if (tc < K) j = tc++;
-                        else if (s > st->tsc[K - 1]) j = K - 1;
-                        else continue;
-                        while (j > 0 && st->tsc[j - 1] < s) {
-                            st->tq[j] = st->tq[j - 1]; st->tsc[j] = st->tsc[j - 1]; j--;
-                        }
-                        st->tq[j] = st->qt[i]; st->tsc[j] = s;
-                    }
-                    st->partial = 1; st->qk = K;
-                } else
-                stager_sort(st->qt, st->qsc, st->nqt);
-                /* (FI-26 note, 2026-07-12: a lazy-pick variant of this sort
-                 * was tried -- stream-identical, ladder-verified -- but the
-                 * paired bench could not separate it from noise and its
-                 * worst case (all-nodes consuming the whole quiet list) is
-                 * memmove-heavy. Parked for the full FI-26 batch; the
-                 * staged path reaches here mostly at non-cut nodes, unlike
-                 * the FI-02.4 paths where lazy picking paid.) */
-            }
-            if (st->partial) {
-                if (st->iqt < st->qk) return st->tq[st->iqt++];
-                if (!st->sat) {              /* LMP did not saturate: finish
-                                              * the sort; its first qk slots
-                                              * are exactly tq[] */
-                    stager_sort(st->qt, st->qsc, st->nqt);
-                    st->partial = 0;
-                }
             }
             if (st->sat && !st->qpromo && g_lmp_check) {
-                if (!st->lmpchk) {           /* keep the direct checks, in the
-                                              * full sort's order */
+                if (!st->lmpchk) {           /* keep the direct checks only */
                     CheckInfo ci; check_info(b, &ci);
-                    int n = 0, drop = 0;
-                    for (int i = st->partial ? 0 : st->iqt; i < st->nqt; i++) {
-                        uint32_t m = st->qt[i];
-                        if (st->partial) {   /* tq[] went out already */
-                            int j = 0;
-                            while (j < st->qk && st->tq[j] != m) j++;
-                            if (j < st->qk) continue;
-                        }
-                        if (!direct_check(&ci, m)) { drop++; continue; }
-                        st->qsc[n] = st->qsc[i];
-                        st->qt[n++] = m;
+                    int drop = 0;
+                    if (st->qnext && !direct_check(&ci, st->qnext)) {
+                        st->qnext = 0; drop++;
                     }
-                    if (st->partial) stager_sort(st->qt, st->qsc, n);
+                    for (int i = 0; i < st->qn; i++)
+                        if (st->qsc[i] != QKEY_GONE && !direct_check(&ci, st->qt[i])) {
+                            st->qsc[i] = QKEY_GONE; drop++;
+                        }
                     st->skipped = drop;
-                    st->partial = 0; st->iqt = 0; st->nqt = n;
+                    st->nqt -= drop;
                     st->lmpchk = 1;
                 }
             } else if (st->sat && !st->qpromo) {
@@ -3818,7 +3801,11 @@ static uint32_t stager_next(Stager* st)
                 st->skipped = st->nqt - st->iqt;
                 st->iqt = st->nqt;
             }
-            if (st->iqt < st->nqt) return st->qt[st->iqt++];
+            if (st->iqt < st->nqt) {
+                uint32_t m = st->qnext ? st->qnext : qt_pick(st);
+                st->qnext = 0; st->iqt++;
+                return m;
+            }
             st->stage = 6;
             break;
         }
@@ -6623,7 +6610,6 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                 && best > -MATE_THRESH
                 && prune_eval + g_fut_margin
                    + fut_imp <= alpha);
-            st.qlimit = (lmp_lim < 999 && best > -MATE_THRESH) ? lmp_lim - nq : 0;
             m = stager_next(&st);
             /* FUT_BEST: raise only once the stager has really dropped a
              * futile quiet, as the unstaged path raises at its `continue`.
