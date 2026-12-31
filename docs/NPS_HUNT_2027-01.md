@@ -15,6 +15,11 @@ self-play from several openings with the table kept):
 | gcc 13, `-march=native` | +60.8% +/- 1.8 | +59.1% +/- 0.6 | not run |
 | clang 18, `-march=native` | +40.3% +/- 0.4 | +39.4% +/- 0.6 | -0.6 +/- 0.4 / -0.8 +/- 0.2 |
 
+Main moved on during the work (`f7a4efe`: `TT_DEADSIG` and `CLOCK_FACTORS`, both
+off). It is merged in, and the merged branch against that main reads the same:
+gcc +58.9% +/- 2.5 cold, +56.4% +/- 0.6 warm; clang +44.4% +/- 1.0 cold, +41.4%
++/- 0.3 warm. Bench stays 250,810.
+
 `bench/nps13.py --repeat 3 --cpu 2` on the znver2 builds says the same: clang
 +44.0% (median, between-run spread 5.2 points), gcc +65.6% (spread 3.2 points).
 It warned that the machine was not quiet.
@@ -75,7 +80,8 @@ and close to what this method can resolve.
 
 `csearch.c` now holds the search twice. One instance reads the switches, the
 other has the shipped values compiled in. It runs only while every switch has
-its shipped value, so the tree cannot change. Two consequences:
+its shipped value, so the tree cannot change. `TT_DEADSIG` is not on that list
+and can be tested without a speed loss. Two consequences:
 
 - **In a timed match that tests a switch, set `FAST_SEARCH = False` on both
   sides.** Otherwise the changed side also loses about 4% speed. Matches at
