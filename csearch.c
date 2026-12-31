@@ -25,6 +25,7 @@
 
 #include <stdint.h>
 #include <stddef.h>   /* FI-66: offsetof for the layout assert */
+#include <limits.h>
 #include <stdlib.h>   /* FI-16: qsort for the movegen multiset check */
 #include <stdio.h>
 #include "Constants.h"   /* #2.1/#2.2: magic tables + INBETWEEN_BITBOARDS */
@@ -2028,10 +2029,7 @@ static __thread SearchTLS g_tls;
 #define g_cf_pawn (g_tls.cf_pawn)
 #define g_cf_np (g_tls.cf_np)
 
-/* SEE (exchange evaluation) from eval_c.c -- demotes losing captures. */
-extern int see(uint64_t pawns, uint64_t knights, uint64_t bishops, uint64_t rooks,
-               uint64_t queens, uint64_t kings, uint64_t occ_w, uint64_t occ_b,
-               int turn, int from_sq, int to_sq, int is_ep);
+/* from eval_c.c; for captures the search has its own (see_ge, see_val) */
 extern int see_quiet(uint64_t pawns, uint64_t knights, uint64_t bishops,
                      uint64_t rooks, uint64_t queens, uint64_t kings,
                      uint64_t occ_w, uint64_t occ_b, int turn, int from_sq,
@@ -3032,11 +3030,105 @@ static inline void hist_age(int hk)      /* the per-move wipe / halving */
     }
 }
 
+/* --- the search's own SEE -------------------------------------------------
+ * eval_c.c's see() answers "how much" and scans for x-rays from scratch after
+ * every capture. The search mostly asks "at least thr?", and the usual answer
+ * is one look at the defending pawns: more than half of these captures die on
+ * a pawn. Same swap, same values (SEE_V), same king rule as see():
+ * see_ge(b, m, thr) == (see(...) >= thr) and see_val(b, m) == see(...), which
+ * testing/test_see_ge.py checks on random positions. */
+static const int SEE_V[7] = {0, 100, 320, 330, 500, 900, 20000};
+
+/* the cheapest of `own` leaves `occ`; slider lines through its square open */
+static inline __attribute__((always_inline)) int see_take(
+        const Board* b, int to, uint64_t own, uint64_t* occ, uint64_t* att)
+{
+    uint64_t s;
+    int pt;
+    if      ((s = own & b->pawns))   pt = PT_PAWN;
+    else if ((s = own & b->knights)) pt = PT_KNIGHT;
+    else if ((s = own & b->bishops)) pt = PT_BISHOP;
+    else if ((s = own & b->rooks))   pt = PT_ROOK;
+    else if ((s = own & b->queens))  pt = PT_QUEEN;
+    else { s = own; pt = PT_KING; }
+    *occ ^= s & -s;
+    if (pt != PT_KNIGHT && pt != PT_ROOK)
+        *att |= bishop_attacks(to, *occ) & (b->bishops | b->queens);
+    if (pt >= PT_ROOK)
+        *att |= rook_attacks(to, *occ) & (b->rooks | b->queens);
+    *att &= *occ;
+    return pt;
+}
+static inline __attribute__((always_inline)) uint64_t see_att(
+        const Board* b, int to, uint64_t occ)
+{
+    return occ & ((KNIGHT_ATT[to] & b->knights) | (KING_ATT[to] & b->kings)
+         | (PAWN_ATT[BLACK][to] & b->pawns & b->occ[WHITE])
+         | (PAWN_ATT[WHITE][to] & b->pawns & b->occ[BLACK])
+         | (bishop_attacks(to, occ) & (b->bishops | b->queens))
+         | (rook_attacks(to, occ) & (b->rooks | b->queens)));
+}
+/* m: a tagged capture (mover, victim and e.p. bits set) */
+static int see_ge(const Board* b, uint32_t m, int thr)
+{
+    int from = m & 63, to = (m >> 6) & 63, side = b->turn;
+    int swap = SEE_V[(m >> MV_SHIFT_VICTIM) & 7] - thr;
+    if (swap < 0) return 0;                      /* not even for free */
+    swap = SEE_V[(m >> MV_SHIFT_MOVER) & 7] - swap;
+    if (swap <= 0) return 1;                     /* the mover may be lost */
+    uint64_t occ = (b->occ[0] | b->occ[1]) ^ (1ULL << from);
+    if (m & MV_BIT_EP) occ ^= 1ULL << (side == WHITE ? to - 8 : to + 8);
+    if (swap > SEE_V[PT_PAWN]
+            && (PAWN_ATT[side][to] & b->pawns & b->occ[side ^ 1]))
+        return 0;                                /* a pawn takes and is ahead */
+    uint64_t att = see_att(b, to, occ);
+    int res = 1;
+    for (;;) {
+        side ^= 1;
+        uint64_t own = att & b->occ[side];
+        if (!own) return res;
+        res ^= 1;
+        swap = SEE_V[see_take(b, to, own, &occ, &att)] - swap;
+        if (swap < res) return res;
+    }
+}
+static int see_val(const Board* b, uint32_t m)
+{
+    int from = m & 63, to = (m >> 6) & 63, side = b->turn, d = 0;
+    int gain[34], v = SEE_V[(m >> MV_SHIFT_MOVER) & 7];
+    uint64_t occ = (b->occ[0] | b->occ[1]) ^ (1ULL << from);
+    if (m & MV_BIT_EP) occ ^= 1ULL << (side == WHITE ? to - 8 : to + 8);
+    uint64_t att = see_att(b, to, occ);
+    gain[0] = SEE_V[(m >> MV_SHIFT_VICTIM) & 7];
+    for (;;) {
+        side ^= 1;
+        uint64_t own = att & b->occ[side];
+        if (!own) break;
+        d++;
+        gain[d] = v - gain[d - 1];
+        v = SEE_V[see_take(b, to, own, &occ, &att)];
+    }
+    for (; d > 0; d--)
+        if (-gain[d] < gain[d - 1]) gain[d - 1] = -gain[d];
+    return gain[0];
+}
+/* the test's way in: thr = INT_MIN asks for see_val */
+int cs_see_probe(uint64_t pawns, uint64_t knights, uint64_t bishops,
+                 uint64_t rooks, uint64_t queens, uint64_t kings,
+                 uint64_t occ_w, uint64_t occ_b, int turn, int ep,
+                 uint32_t m, int thr)
+{
+    if (!tables_ready) init_tables();
+    Board b = make_board(pawns, knights, bishops, rooks, queens, kings,
+                         occ_w, occ_b, turn, ep, 0);
+    return thr == INT_MIN ? see_val(&b, m) : see_ge(&b, m, thr);
+}
+
 static void order_moves(const Board* b, uint32_t* mv, int n, int ply,
                         uint32_t counter_key, uint32_t tt_move,
                         int* sc_out, const int16_t* ch1, const int16_t* ch2,
                         const int16_t* ph, const int16_t* ch4,
-                        const int16_t* ch6, uint64_t thr)
+                        const int16_t* ch6, uint64_t thr, int drop_neg)
 {
     int color = b->turn, full = g_order_mode;
     uint32_t k0 = g_killers[ply][0], k1 = g_killers[ply][1];
@@ -3053,9 +3145,11 @@ static void order_moves(const Board* b, uint32_t* mv, int n, int ply,
         } else if (victim) {
             s = capt_order(color, m, victim, mover);  /* MVV-LVA (+ CAPT_HIST) */
             if (full && mover > victim) {              /* maybe losing -> SEE */
-                int sv = see(b->pawns, b->knights, b->bishops, b->rooks,
-                             b->queens, b->kings, b->occ[WHITE], b->occ[BLACK],
-                             color, from, to, (m & MV_BIT_EP) ? 1 : 0);
+                /* how much it loses matters only where such captures are
+                 * searched, not to a caller that drops them (drop_neg), and
+                 * a legal king capture is never recaptured */
+                int sv = mover == PT_KING || see_ge(b, m, 0) ? 0
+                       : drop_neg && !g_qs_see_margin ? -1 : see_val(b, m);
                 if (sv < 0) s = ORD_BADCAP + sv;   /* FI-90: band keeps the
                                                     * honest sign -- ordering
                                                     * must not move, so the
@@ -3569,20 +3663,13 @@ static uint32_t stager_next(Stager* st)
                 for (int i = 0; i < n; i++) {
                     uint32_t m = raw[i];
                     if ((m & 0x7FFF) == st->tt_key) continue;  /* emitted */
-                    int from = m & 63, to = (m >> 6) & 63;
                     int victim = (m >> MV_SHIFT_VICTIM) & 7;
                     int mover  = (m >> MV_SHIFT_MOVER) & 7;
                     int s = capt_order(color, m, victim, mover);
-                    if (mover > victim) {            /* maybe losing -> SEE */
-                        int sv = see(b->pawns, b->knights, b->bishops,
-                                     b->rooks, b->queens, b->kings,
-                                     b->occ[WHITE], b->occ[BLACK],
-                                     color, from, to, (m & MV_BIT_EP) ? 1 : 0);
-                        if (sv < -g_qs_see_margin) {          /* FI-90 */
-                            st->bad[st->nbad] = m;
-                            st->bsc[st->nbad++] = ORD_BADCAP + sv;
-                            continue;
-                        }
+                    if (mover > victim && mover != PT_KING    /* maybe losing */
+                            && !see_ge(b, m, -g_qs_see_margin)) {    /* FI-90 */
+                        st->bad[st->nbad++] = m;     /* scored in stage 6 */
+                        continue;
                     }
                     st->cap[st->ncap] = m;
                     st->csc[st->ncap++] = s;
@@ -3736,8 +3823,11 @@ static uint32_t stager_next(Stager* st)
             break;
         }
         case 6: {                                    /* bad captures */
-            if (st->ibad == 0 && st->nbad > 1)
+            if (st->ibad == 0 && st->nbad > 1) {
+                for (int i = 0; i < st->nbad; i++)
+                    st->bsc[i] = see_val(b, st->bad[i]);
                 stager_sort(st->bad, st->bsc, st->nbad);
+            }
             if (st->ibad < st->nbad) return st->bad[st->ibad++];
             st->stage = 7;
             break;
@@ -5664,11 +5754,7 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
                 if (mover > victim && !is_ttm) { /* Q-02; word untagged (tag 0
                                                   * from move_from_key) so the
                                                   * loop would fresh-SEE too */
-                    int from = m & 63, to = (m >> 6) & 63;
-                    if (see(b->pawns, b->knights, b->bishops, b->rooks,
-                            b->queens, b->kings, b->occ[WHITE], b->occ[BLACK],
-                            color, from, to, (m & MV_BIT_EP) ? 1 : 0)
-                            < -g_qs_see_margin)                /* FI-90 */
+                    if (!see_ge(b, m, -g_qs_see_margin))       /* FI-90 */
                         go = 0;
                 }
                 if (go && !is_ttm
@@ -5776,7 +5862,8 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
                 ply < CS_MAXPLY ? ply : (g_score_hyg ? CS_MAXPLY - 1 : 0),
                 0, tt_move, msc, NULL, NULL, NULL, NULL, NULL,
                 (in_chk && g_threat_hist && g_threat_hist_qs)
-                    ? opp_threats(b) : 0);                /* THREAT_HIST_QS */
+                    ? opp_threats(b) : 0,                 /* THREAT_HIST_QS */
+                !in_chk && !g_qs_ttm_exempt);   /* the loop skips SEE losers */
     for (int i = 0; i < n; i++) {
         uint32_t m = pick_next(moves, msc, i, n);
         if (qs_ttdone && (m & 0x7FFF) == tt_move)
@@ -5810,12 +5897,7 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
                     int tag = (m >> 22) & 3;
                     int neg = (tag == 2);
                     if (tag == 0) {
-                        int from = m & 63, to = (m >> 6) & 63;
-                        neg = see(b->pawns, b->knights, b->bishops, b->rooks,
-                                  b->queens, b->kings, b->occ[WHITE],
-                                  b->occ[BLACK],
-                                  color, from, to, (m & MV_BIT_EP) ? 1 : 0)
-                              < -g_qs_see_margin;              /* FI-90 */
+                        neg = !see_ge(b, m, -g_qs_see_margin);   /* FI-90 */
                     }
                     if (neg) continue;               /* skip losing captures */
                 }
@@ -6323,7 +6405,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
              * (plus capture history under CAPT_HIST) anyway, so the counter
              * slot buys nothing here. */
             order_moves(b, pcm, npc, ply, 0, tt_move, NULL, NULL, NULL, NULL,
-                        NULL, NULL, 0);
+                        NULL, NULL, 0, 0);
             for (int i = 0; i < npc; i++) {
                 uint32_t m = pcm[i] & 0x3FFFFF;
                 Board c = *b;
@@ -6478,7 +6560,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             uint32_t ref[256];
             for (int i = 0; i < n; i++) ref[i] = moves[i];
             order_moves(b, ref, n, ply, counter_key, tt_move, NULL, ch1, ch2,
-                        phr, ch4w, ch6w, thr);
+                        phr, ch4w, ch6w, thr, 0);
             Stager vs;
             stager_init(&vs, b, ply, counter_key, tt_move, ch1, ch2, phr,
                         ch4w, ch6w, thr);
@@ -6499,7 +6581,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             }
         }
         order_moves(b, moves, n, ply, counter_key, tt_move, msc, ch1, ch2, phr,
-                    ch4w, ch6w, thr);
+                    ch4w, ch6w, thr, 0);
     }
 
     int color = b->turn, best = -CS_INF;
@@ -6581,6 +6663,25 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                 continue;          /* XFUT: provably no check => futility-pruned unmade */
             }
         }
+        /* The check test without the make: an ordinary move (no promotion, no
+         * ep, not the king, not a discovery candidate) checks iff it lands on
+         * a checking square of its type. The first move takes the scan after
+         * the make instead: many nodes cut on it. -1 = ask after the make. */
+        int gives_check = -1;
+        if (i >= 1 && !ci_state) { check_info(b, &ci); ci_state = 1; }
+        if (ci_state && ci.ok && mover != PT_KING
+                && !(m & (0x7000u | MV_BIT_EP)) && !(ci.dc & (1ULL << (m & 63))))
+            gives_check = (int)((ci.chk[mover] >> ((m >> 6) & 63)) & 1);
+
+        /* FI-38: prune a SEE-losing capture whose loss exceeds K per ply of
+         * depth -- before its table line, its copy and its make are paid for,
+         * whenever the check test needed none of them. */
+        const int see_prune = g_see_scaled && badcap && !is_pv && !in_chk
+                              && depth <= 6 && best > -MATE_THRESH;
+        if (see_prune && gives_check == 0
+                && !see_ge(b, m, -g_see_scaled * depth))
+            continue;
+
         uint64_t pk = key_after_approx(b, m);        /* prefetch before the */
         TT_PREFETCH(pk);                             /* make, not after it  */
         uint32_t nx = staged ? stager_peek(&st) : 0;
@@ -6591,27 +6692,12 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         Board c = *b;
         apply_move(&c, m);
         if (c.key != pk) TT_PREFETCH(c.key);         /* FI-17 */
-        /* From the second move on, answer from the node's CheckInfo: an
-         * ordinary move (no promotion, no ep, not the king, not a discovery
-         * candidate) checks iff it lands on a checking square of its type.
-         * The first move takes the scan: many nodes cut on it. */
-        int gives_check;
-        if (i >= 1 && !ci_state) { check_info(b, &ci); ci_state = 1; }
-        if (ci_state && ci.ok && mover != PT_KING
-                && !(m & (0x7000u | MV_BIT_EP)) && !(ci.dc & (1ULL << (m & 63))))
-            gives_check = (int)((ci.chk[mover] >> ((m >> 6) & 63)) & 1);
-        else
+        if (gives_check < 0) {
             gives_check = in_check(&c);
-
-        /* FI-38: prune a SEE-losing capture whose loss exceeds K per ply of
-         * depth. Re-SEE'd here because the stager/tag only records the sign. */
-        if (g_see_scaled && badcap && !is_pv && !in_chk && !gives_check
-                && depth <= 6 && best > -MATE_THRESH
-                && see(b->pawns, b->knights, b->bishops, b->rooks,
-                       b->queens, b->kings, b->occ[WHITE], b->occ[BLACK],
-                       b->turn, m & 63, (m >> 6) & 63,
-                       (m & MV_BIT_EP) ? 1 : 0) < -g_see_scaled * depth)
-            continue;
+            if (see_prune && !gives_check
+                    && !see_ge(b, m, -g_see_scaled * depth))
+                continue;
+        }
 
         /* FI-38 quiets half: prune a quiet move that hangs more than
          * K2 * depth^2 on its destination square. A Chess960 castle (king
@@ -7069,7 +7155,7 @@ static uint32_t root_search(const Board* rb, int depth, int alpha, int beta,
     uint64_t rthr = 0;                   /* THREAT_HIST: the root's map */
     if (g_threat_hist) { rthr = opp_threats(&b); g_thr[0] = rthr; }
     order_moves(&b, moves, n, 0, 0, prev_key, NULL, NULL, NULL, NULL,
-                NULL, NULL, rthr);
+                NULL, NULL, rthr, 0);
 
     /* FI-06(a): same root position as the recorded iteration -> keep the
      * ordered-first move, stable-sort the rest by prior subtree node

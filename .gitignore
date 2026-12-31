@@ -197,6 +197,7 @@ data/UHO_Lichess_4852_v1.epd
 !/testing/test_wdl_nnue_model.py
 !/testing/test_avx2_kernel.py
 !/testing/test_avx2_forward.py
+!/testing/test_see_ge.py
 !/testing/fi89_cycle_verify.c
 !/testing/fi90_engagement.c
 !/testing/fb48_engagement.c

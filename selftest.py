@@ -2142,7 +2142,9 @@ for _wdl_t, _wdl_label in (
         (os.path.join("testing", "test_avx2_kernel.py"),
          "FI-110: x86 NNUE dot kernel == scalar (skips off x86)"),
         (os.path.join("testing", "test_avx2_forward.py"),
-         "x86 NNUE whole-net kernel == nn_tail (skips off x86)")):
+         "x86 NNUE whole-net kernel == nn_tail (skips off x86)"),
+        (os.path.join("testing", "test_see_ge.py"),
+         "the search's own SEE == eval_c.c's see()")):
     if not os.path.exists(_wdl_t):
         skip(f"{_wdl_t} is not in this checkout: {_wdl_label}")
         continue
