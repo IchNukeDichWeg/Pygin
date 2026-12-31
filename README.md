@@ -59,6 +59,7 @@ Every version is A/B-tested against the one before it.
 
 | Version | What changed | Elo |
 |---|---|---|
+| **v72.1** | same search at a higher speed, UCI fix | **+81.15 ±5.2** at 10+0.1 on x86 |
 | **v72** | net trained on more data, correction history, two tunes | **+117.63 ±3.7** |
 | **v71** | wider net, new clock rule, 14 constants tuned | **+171.07 ±4.2** |
 | **v70** | threat-aware history, no check extensions | **+43.38 ±4.0** |

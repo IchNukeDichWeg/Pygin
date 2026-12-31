@@ -30,9 +30,18 @@ The gcc numbers are larger because gcc was 11% slower than clang on v72. Both
 are level now. `setup.sh` takes clang when it is installed and gcc otherwise,
 so a fresh Ubuntu box without clang plays the gcc build.
 
-**Not measured:** a real Zen 2 machine and arm64. This CPU has a bigger L2
-(2 MB against 512 KB) and more vector units than an EPYC 7R32, so the Zen 2
-gain can differ in both directions. Section 7 has the commands.
+**Measured after the merge (31.12.2026).** Both machines have the merged code
+and give bench 250,810:
+
+| Machine | Tool | Gain over v72 |
+|---|---|---|
+| EPYC 7R32 (Zen 2, c5a.24xlarge), gcc | `bench/nps13.py`, 3 runs | **+69.7%** (+69.69 / +69.77 / +69.72) |
+| Apple M5 Pro, clang | 10 paired runs | **+21.2% +/- 0.3** |
+
+On the EPYC the speed is worth **+81.15 +/- 5.2 Elo** over v72: 5,000 games at
+10+0.1, 48 workers, ptnml 7 / 218 / 1013 / 1145 / 117
+(`NNUE/campaigns/sprt_v721_vs_72_tc10+0.1.json`). Longer games and Apple
+Silicon are not measured.
 
 ## 1. Machine and method
 
@@ -134,7 +143,7 @@ time, and four more ways to fetch it earlier did not help (section 5).
 - ASan and UBSan (gcc) over the whole differential run: nothing. ThreadSanitizer
   at 4 threads, with the net: nothing. Threads 2 and 4 play.
 - arm64 (NEON, dotprod) under qemu: 190 positions, 4,697,004 nodes, same as v72
-  and as x86. Correctness only; **the arm64 speed is unmeasured**.
+  and as x86. Correctness only; the arm64 speed is in the table at the top.
 - Three independent reviews. They found four problems: snapshots 71 and 72
   would have received the new kernel, a strict aliasing violation, an aligned
   load of thread-local memory, and the negative margin above. All are fixed.

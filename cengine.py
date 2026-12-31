@@ -9,7 +9,13 @@ transposition table, pruning, quiescence and the full static eval
 positions). Born as phase-3 step 6 of the C-core plan; the shipped engine
 since Old Engine/31.
 
-ITS DEFAULTS ARE v72 (2026-12-31, frozen as Old Engine/72): v71 plus the
+ITS DEFAULTS ARE v72.1 (2026-12-31, frozen as Old Engine/72.1): v72 at a
+higher speed, with the same net, the same settings and the same search tree
+(bench 250,810). +69.7% nodes per second over v72 on an EPYC 7R32 and +21% on
+an Apple M5 Pro (docs/NPS_HUNT_2027-01.md); +81.15 +/- 5.2 over v72 on 5,000
+games at 10+0.1 on that EPYC. cuci.py searches every move of a game on one
+thread since then, so the correction history survives between moves.
+v72 (2026-12-31, frozen as Old Engine/72) was: v71 plus the
 v18 net (same size as v17, trained on more positions, NNUE_TEMPO 55),
 HIST_BONUS (larger history bonus), CORR_FULL 3 (correction history),
 TT_KEEP_MOVE and 23 constants from two SPSA tunes, measured as one bundle:
