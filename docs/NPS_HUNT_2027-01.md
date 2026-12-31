@@ -59,19 +59,19 @@ first four rows are single builds, the others are means over three layouts.
 | Commit | Change | gcc 13 | clang 18 | Instr. per node (gcc) |
 |---|---|---|---|---|
 | `30c94cd` | v72 | | | 5,520 |
-| `22dd523` | AVX2 forward pass: one kernel for the whole net, zero inputs skipped | +24.1 / +22.0 | +16.9 / +16.4 | 4,490 |
-| `817a402` | Table line of the next move fetched while the current one is searched | +4.2 / +4.2 | +3.6 / +4.1 | 4,547 |
-| `ea9fcce` | Pawn key kept on the board, correction tables fetched before the net runs | +2.9 / +2.8 | +3.1 / +2.0 | 4,521 |
-| `0862e6f` | Exchange evaluation asks "at least this much?" and stops early | +1.4 / +1.6 | -0.2 / +0.6 | 4,448 |
-| `860d91e` | Quiescence: table line of the next capture | -0.1 / +1.1 | +0.4 / +0.4 | 4,453 |
-| `185c831` | Quiet moves are picked, not sorted | +3.7 / +4.1 | +3.2 / +3.5 | 4,422 |
-| `2b19412` | Move generation: legality once per piece, king steps from the attack map | +3.6 / +2.5 | +1.0 / +1.8 | 4,354 |
-| `46e73c0` | Piece on a square without branches | +1.3 / +0.8 | -0.1 / +1.5 | 4,373 |
-| `f0ca94b` | Second instance of the search with the shipped switch values compiled in | +4.3 / +4.1 | +2.7 / +4.3 | 4,195 |
-| `92aadde` | Thread state passed down as a pointer (no `__tls_get_addr`) | +3.0 / +5.0 | +0.8 / +0.5 | 3,950 |
-| `947b20e` | Bug fix from review: negative `QS_SEE_MARGIN` | not measured | not measured | 3,953 |
-| `6758c42` | Attack map as a flood fill, history tables int16 | +1.5 / +0.5 | +0.2 / +0.5 | 3,954 |
-| `3409eb0` | Check evasions: one attack map for all king steps | +1.0 / +0.3 | 0.0 / +0.5 | 3,941 |
+| `6f2ff6d` | AVX2 forward pass: one kernel for the whole net, zero inputs skipped | +24.1 / +22.0 | +16.9 / +16.4 | 4,490 |
+| `e4aabcc` | Table line of the next move fetched while the current one is searched | +4.2 / +4.2 | +3.6 / +4.1 | 4,547 |
+| `9e920e5` | Pawn key kept on the board, correction tables fetched before the net runs | +2.9 / +2.8 | +3.1 / +2.0 | 4,521 |
+| `e6800de` | Exchange evaluation asks "at least this much?" and stops early | +1.4 / +1.6 | -0.2 / +0.6 | 4,448 |
+| `5673fd2` | Quiescence: table line of the next capture | -0.1 / +1.1 | +0.4 / +0.4 | 4,453 |
+| `5c93011` | Quiet moves are picked, not sorted | +3.7 / +4.1 | +3.2 / +3.5 | 4,422 |
+| `2b14841` | Move generation: legality once per piece, king steps from the attack map | +3.6 / +2.5 | +1.0 / +1.8 | 4,354 |
+| `4f4835c` | Piece on a square without branches | +1.3 / +0.8 | -0.1 / +1.5 | 4,373 |
+| `6a66d48` | Second instance of the search with the shipped switch values compiled in | +4.3 / +4.1 | +2.7 / +4.3 | 4,195 |
+| `f695f31` | Thread state passed down as a pointer (no `__tls_get_addr`) | +3.0 / +5.0 | +0.8 / +0.5 | 3,950 |
+| `36190f5` | Bug fix from review: negative `QS_SEE_MARGIN` | not measured | not measured | 3,953 |
+| `6b3e4b1` | Attack map as a flood fill, history tables int16 | +1.5 / +0.5 | +0.2 / +0.5 | 3,954 |
+| `2641917` | Check evasions: one attack map for all king steps | +1.0 / +0.3 | 0.0 / +0.5 | 3,941 |
 
 The last two rows are means of two runs. They are small, about half a percent,
 and close to what this method can resolve.
@@ -168,7 +168,7 @@ without building the idea.
 | Depth-0 nodes run the preamble twice | priced: no line of it above 0.2% in the profile |
 | Shipped values as constants in about 35 helpers too | priced: clang +1.3 / +2.5, gcc -0.1 / +0.3; needs one more parameter everywhere |
 | Initial-exec pointer to the thread state | impossible: the whole 2.8 MB segment becomes static and `dlopen` fails |
-| Thread state through a `const` function (gcc) | +4.9 / +2.2, replaced by `92aadde` |
+| Thread state through a `const` function (gcc) | +4.9 / +2.2, replaced by `f695f31` |
 
 A tree-changing speedup did not come up, so there is no OFF switch waiting for
 an Elo match.
