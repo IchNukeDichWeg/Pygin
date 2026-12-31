@@ -129,14 +129,26 @@ static __thread NNAccum g_nn_acc[CS_MAXPLY + 62];   /* mirrors g_path sizing */
 typedef struct { const Board* parent; const Board* child; uint32_t m; } NNPend;
 /* one __thread object = one resolver call per function (see SearchTLS);
  * acc mirrors g_path's sizing, ok: 1 = slot is computed */
-static __thread struct {
+typedef struct NNThread {
     uint8_t ok[CS_MAXPLY + 62];
     NNPend  pend[CS_MAXPLY + 62];
     NNAccum acc[CS_MAXPLY + 62];
-} g_nnt;
-#define g_nn_ok   (g_nnt.ok)
-#define g_nn_pend (g_nnt.pend)
-#define g_nn_acc  (g_nnt.acc)
+} NNThread;
+static __thread NNThread g_nnt[1];
+#define g_nn_ok   (g_nnt->ok)
+#define g_nn_pend (g_nnt->pend)
+#define g_nn_acc  (g_nnt->acc)
+/* NN_THREAD_ARG (the live csearch.c): the search passes its thread's state in
+ * a parameter that hides the thread-local, see SearchTLS there. */
+#ifdef NN_THREAD_ARG
+#define NN_P NNThread* const g_nnt,
+#define NN_A g_nnt,
+#endif
+#endif
+
+#ifndef NN_P
+#define NN_P
+#define NN_A
 #endif
 
 /* verify mode (Phase-4 gate b): every nn_push re-derives the child slot by
@@ -677,7 +689,7 @@ static void nn_apply4(int16_t* restrict d, const int16_t* restrict s,
  * move word (FI-02.2); ep and castling are derived exactly like apply_move.
  * King move => full refresh of the mover's perspective (bucket/mirror).
  * This is the EAGER apply; the search calls nn_push, which defers it. */
-static void nn_push_apply(int ply, const Board* parent, const Board* child,
+static void nn_push_apply(NN_P int ply, const Board* parent, const Board* child,
                           uint32_t m)
 {
     const int from = m & 63, to = (m >> 6) & 63, promo = (m >> 12) & 7;
@@ -791,8 +803,8 @@ static void nn_push_apply(int ply, const Board* parent, const Board* child,
 
 #ifdef NN_LAZY_ACC
 /* The search's entry points: record the delta, apply it on first read. */
-static inline void nn_push(int ply, const Board* parent, const Board* child,
-                           uint32_t m)
+static inline void nn_push(NN_P int ply, const Board* parent,
+                           const Board* child, uint32_t m)
 {
     NNPend* p = &g_nn_pend[ply + 1];
     p->parent = parent;
@@ -800,34 +812,34 @@ static inline void nn_push(int ply, const Board* parent, const Board* child,
     p->m = m;
     g_nn_ok[ply + 1] = 0;
 }
-static inline void nn_push_null(int ply)
+static inline void nn_push_null(NN_P int ply)
 {
     g_nn_pend[ply + 1].m = NN_PEND_NULL;
     g_nn_ok[ply + 1] = 0;
 }
-static void nn_materialize(int ply)
+static void nn_materialize(NN_P int ply)
 {
     int k = ply;
     while (k > 0 && !g_nn_ok[k]) k--;   /* slot 0 is refreshed per root */
     for (int j = k + 1; j <= ply; j++) {
         const NNPend* p = &g_nn_pend[j];
         if (p->m == NN_PEND_NULL) g_nn_acc[j] = g_nn_acc[j - 1];
-        else nn_push_apply(j - 1, p->parent, p->child, p->m);
+        else nn_push_apply(NN_A j - 1, p->parent, p->child, p->m);
         g_nn_ok[j] = 1;
     }
 }
-static inline void nn_ensure(int ply)
+static inline void nn_ensure(NN_P int ply)
 {
-    if (!g_nn_ok[ply]) nn_materialize(ply);
+    if (!g_nn_ok[ply]) nn_materialize(NN_A ply);
 }
 #else
 /* snapshot builds: the eager push they were measured with */
-static inline void nn_push(int ply, const Board* parent, const Board* child,
-                           uint32_t m)
+static inline void nn_push(NN_P int ply, const Board* parent,
+                           const Board* child, uint32_t m)
 {
-    nn_push_apply(ply, parent, child, m);
+    nn_push_apply(NN_A ply, parent, child, m);
 }
-static inline void nn_ensure(int ply) { (void)ply; }
+static inline void nn_ensure(NN_P int ply) { (void)ply; }
 #endif
 
 /* --------------------------- forward pass -------------------------------- */
@@ -1904,9 +1916,9 @@ static int nn_forward(const Board* b, const NNAccum* a)
 /* the engine's NN static eval: stm-relative, with post-network shaping
  * (cantwin_clamp on the White-POV value, exactly as it wraps eval_white;
  * mop-up/simplify are HCE-internal terms and do NOT apply to the net). */
-static int nn_eval(const Board* b, int ply)
+static int nn_eval(NN_P const Board* b, int ply)
 {
-    nn_ensure(ply);
+    nn_ensure(NN_A ply);
     int v = nn_forward(b, &g_nn_acc[ply]);
     if (g_nn_matscale) {                            /* E-04 */
 #ifdef ACC_ADD
@@ -2310,7 +2322,7 @@ int nnue_profile(uint64_t pawns, uint64_t knights, uint64_t bishops,
             c.turn = us ^ 1;
             uint32_t m = (uint32_t)from | ((uint32_t)to << 6)
                        | ((uint32_t)PT_PAWN << MV_SHIFT_MOVER);
-            NN_TIME(nn_push_apply(0, &b, &c, m), 4);
+            NN_TIME(nn_push_apply(NN_A 0, &b, &c, m), 4);
         }
     }
 
