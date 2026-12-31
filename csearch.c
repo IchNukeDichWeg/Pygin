@@ -25,6 +25,7 @@
 
 #include <stdint.h>
 #include <stddef.h>   /* FI-66: offsetof for the layout assert */
+#include <limits.h>
 #include <stdlib.h>   /* FI-16: qsort for the movegen multiset check */
 #include <stdio.h>
 #include "Constants.h"   /* #2.1/#2.2: magic tables + INBETWEEN_BITBOARDS */
@@ -212,6 +213,7 @@ typedef struct {
      * bit-identical to the loop's -- see acc_from_scratch, which stays as the
      * oracle and is the differential gate. */
     int a_mg, a_eg, a_ph;
+    uint64_t pkey;            /* Zobrist of the pawns alone (pawn_key) */
 } Board;
 
 /* FI-01: full-state key computation -- the ORACLE for the incremental
@@ -230,6 +232,16 @@ static uint64_t key_from_scratch(const Board* b)
     for (uint64_t t = b->castling; t; t &= t - 1)
         k ^= Z_CR[__builtin_ctzll(t)];
     k ^= Z_EP[b->ep + 1];
+    return k;
+}
+
+/* the oracle for Board.pkey, same split as key_from_scratch */
+static uint64_t pawn_key_from_scratch(const Board* b)
+{
+    uint64_t k = 0;
+    for (int c = 0; c < 2; c++)
+        for (uint64_t t = b->pawns & b->occ[c]; t; t &= t - 1)
+            k ^= Z_PSQ[c][PT_PAWN][__builtin_ctzll(t)];
     return k;
 }
 
@@ -278,24 +290,21 @@ static Board make_board(uint64_t pawns, uint64_t knights, uint64_t bishops,
     b.occ[BLACK] = occ_b; b.occ[WHITE] = occ_w;
     b.turn = turn; b.ep = ep; b.castling = castling;
     b.key = key_from_scratch(&b);      /* FI-01: once per entry from Python */
+    b.pkey = pawn_key_from_scratch(&b);
     acc_from_scratch(&b);              /* FI-42: same -- once per entry */
     return b;
 }
 
 /* #2.3: piece type at `sq`, or 0 if empty. Used to encode victim PT inside
  * the move word at emit time so the Python search loop never has to call
- * board.piece_type_at / board.is_capture again per move. ~5 bit-AND tests,
- * usually short-circuits early -- only run for capture targets. */
+ * board.piece_type_at / board.is_capture again per move. No branches: what
+ * stands on a capture square is close to random, so the old chain of tests
+ * paid for wrong predictions. */
 static inline int board_piece_type_at(const Board* b, int sq)
 {
-    uint64_t bb = 1ULL << sq;
-    if (b->pawns   & bb) return PT_PAWN;
-    if (b->knights & bb) return PT_KNIGHT;
-    if (b->bishops & bb) return PT_BISHOP;
-    if (b->rooks   & bb) return PT_ROOK;
-    if (b->queens  & bb) return PT_QUEEN;
-    if (b->kings   & bb) return PT_KING;
-    return 0;
+    return (int)(((b->pawns >> sq) & 1) | ((b->knights >> sq) & 1) * 2
+               | ((b->bishops >> sq) & 1) * 3 | ((b->rooks >> sq) & 1) * 4
+               | ((b->queens >> sq) & 1) * 5 | ((b->kings >> sq) & 1) * 6);
 }
 
 /* Is `sq` attacked by `them`, given occupancy `occ`?  `us` = colour of the
@@ -386,6 +395,10 @@ static inline int in_check(const Board* b)
 typedef struct {
     uint64_t pinned;      /* our pieces absolutely pinned to our king */
     uint64_t evmask;      /* landing squares that answer check; ~0 = no check */
+    uint64_t kno;         /* with kno_set: every square the enemy attacks */
+    int kno_set;          /* 1 = kno is filled. In check it is computed with
+                           * our king lifted off the board, so only king steps
+                           * may read it there, never the castling squares */
     int slow_all;         /* 1 = kingless: every move takes legal() */
 } LegalCtx;
 
@@ -395,6 +408,7 @@ static inline LegalCtx legal_ctx_k(const Board* b, int free)
     LegalCtx c;
     c.pinned = 0;
     c.evmask = ~0ULL;
+    c.kno = 0; c.kno_set = 0;
     c.slow_all = 1;
     int us = b->turn;
     uint64_t kbb = b->kings & b->occ[us];
@@ -444,6 +458,61 @@ static inline int legal_q(const Board* b, const LegalCtx* c,
         if (c->evmask != ~0ULL) return 0;          /* pinned while in check */
     }
     return legal(b, from, to, is_ep);
+}
+
+/* All legal moves of the pieces (N B R Q K) to squares in `mask`, from-squares
+ * descending, targets descending: python-chess's order, shared by the four
+ * generators below. Legality is settled once per piece: an unpinned piece has
+ * no illegal move (in check: outside evmask). Out of check no slider looks
+ * through our king, so with kno a king step is legal iff its target is not on
+ * the enemy's attack map. tag_victims = 0 when mask holds empty squares only. */
+static inline __attribute__((always_inline)) int gen_pieces(
+        const Board* b, const LegalCtx* lc, uint32_t* out, int cnt,
+        uint64_t mask, int tag_victims)
+{
+    const uint64_t own = b->occ[b->turn], occ = b->occ[0] | b->occ[1];
+    int from, to;
+    for (uint64_t t = own & ~b->pawns; t; t &= ~(1ULL << from)) {
+        from = 63 - __builtin_clzll(t);
+        const uint64_t fb = 1ULL << from;
+        uint64_t a;
+        int pt;
+        if      (b->knights & fb) { a = KNIGHT_ATT[from];          pt = PT_KNIGHT; }
+        else if (b->kings   & fb) { a = KING_ATT[from];            pt = PT_KING;   }
+        else if (b->bishops & fb) { a = bishop_attacks(from, occ); pt = PT_BISHOP; }
+        else if (b->rooks   & fb) { a = rook_attacks(from, occ);   pt = PT_ROOK;   }
+        else { a = rook_attacks(from, occ) | bishop_attacks(from, occ); pt = PT_QUEEN; }
+        a &= mask;
+        int scan = lc->slow_all;                   /* ask legal() per target */
+        if (pt == PT_KING) {
+            if (lc->kno_set) a &= ~lc->kno;
+            else scan = 1;
+        } else if (!scan) {
+            if (!(fb & lc->pinned)) a &= lc->evmask;
+            else if (lc->evmask != ~0ULL) continue;
+            else scan = 1;
+        }
+        const uint32_t base = MOVE_TAG(from, 0, 0, pt, 0, 0);
+        for (; a; a &= ~(1ULL << to)) {
+            to = 63 - __builtin_clzll(a);
+            if (scan && !legal(b, from, to, 0)) continue;
+            out[cnt++] = base | (uint32_t)to << 6
+                       | (tag_victims ? (uint32_t)board_piece_type_at(b, to)
+                                        << MV_SHIFT_VICTIM : 0);
+        }
+    }
+    return cnt;
+}
+/* our pawns that attack a square of `s` */
+static inline uint64_t pawns_onto(int us, uint64_t s)
+{
+    return us == WHITE ? ((s >> 9) & ~FILE_H) | ((s >> 7) & ~FILE_A)
+                       : ((s << 7) & ~FILE_H) | ((s << 9) & ~FILE_A);
+}
+/* sq_attacked_by_them, answered from the map when the caller has one */
+static inline int sq_hit(const Board* b, const LegalCtx* lc, int sq)
+{
+    return lc->kno_set ? (int)((lc->kno >> sq) & 1) : sq_attacked_by_them(b, sq);
 }
 
 /* ---------- Chess960 castling (UCI_Chess960) ------------------------------ *
@@ -543,6 +612,7 @@ static int gen_castle960(const Board* b, uint32_t* out)
 /* ---------- legal move generation (python-chess pseudo-legal order) ------- */
 /* Emits in exactly generate_pseudo_legal_moves order, minus illegal moves.
  * Correct SET in every position; correct ORDER when not in check. */
+static inline uint64_t opp_threats_occ(const Board* b, uint64_t occ);
 static int gen_legal(const Board* b, uint32_t* out)
 {
     int us = b->turn, them = us ^ 1, cnt = 0;
@@ -551,30 +621,19 @@ static int gen_legal(const Board* b, uint32_t* out)
     uint64_t t, a;
     int from, to;
     LegalCtx lc = legal_ctx(b);   /* FI-11 */
+    const uint64_t ev = lc.evmask;       /* in check: the squares that help */
+    if (ev != ~0ULL) {
+        /* one map for all king steps, with our king lifted off the board: a
+         * slider also attacks the squares behind it */
+        lc.kno = opp_threats_occ(b, occ & ~(b->kings & own));
+        lc.kno_set = 1;
+    }
 
     /* 1. non-pawn piece moves: all of (N|B|R|Q|K), descending from-square;
      *    for each, targets descending. (King's normal moves included here.)
      *    #2.3: mover_pt comes free from the same if/else that picked the
      *    attack set; victim_pt is non-zero only when `to` hits enemy. */
-    uint64_t nonpawns = (b->knights | b->bishops | b->rooks | b->queens | b->kings) & own;
-    for (t = nonpawns; t; t &= ~(1ULL << from)) {
-        from = 63 - __builtin_clzll(t);
-        uint64_t fb = 1ULL << from, att;
-        int mover_pt;
-        if      (b->knights & fb) { att = KNIGHT_ATT[from];               mover_pt = PT_KNIGHT; }
-        else if (b->kings   & fb) { att = KING_ATT[from];                 mover_pt = PT_KING;   }
-        else if (b->bishops & fb) { att = bishop_attacks(from, occ);      mover_pt = PT_BISHOP; }
-        else if (b->rooks   & fb) { att = rook_attacks(from, occ);        mover_pt = PT_ROOK;   }
-        else                      { att = rook_attacks(from, occ) |
-                                          bishop_attacks(from, occ);      mover_pt = PT_QUEEN;  }
-        for (a = att & ~own; a; a &= ~(1ULL << to)) {
-            to = 63 - __builtin_clzll(a);
-            if (legal_q(b, &lc, from, to, 0, mover_pt == PT_KING)) {
-                int victim_pt = ((1ULL << to) & enemy) ? board_piece_type_at(b, to) : 0;
-                out[cnt++] = MOVE_TAG(from, to, 0, mover_pt, victim_pt, 0);
-            }
-        }
-    }
+    cnt = gen_pieces(b, &lc, out, cnt, ~own, 1);
 
     /* 2. castling: descending rook-square => king side before queen side.
      *    Mover is the king; never a capture. */
@@ -607,9 +666,9 @@ static int gen_legal(const Board* b, uint32_t* out)
     /* 3. pawn captures (+ capture-promotions Q,R,B,N), descending from/to.
      *    Mover always PT_PAWN; victim is whatever sits on `to` (never
      *    empty here -- target was filtered by `& enemy`). */
-    for (t = pawns; t; t &= ~(1ULL << from)) {
+    for (t = pawns & pawns_onto(us, enemy & ev); t; t &= ~(1ULL << from)) {
         from = 63 - __builtin_clzll(t);
-        for (a = PAWN_ATT[us][from] & enemy; a; a &= ~(1ULL << to)) {
+        for (a = PAWN_ATT[us][from] & enemy & ev; a; a &= ~(1ULL << to)) {
             to = 63 - __builtin_clzll(a);
             int promo = (us == WHITE) ? (to >= 56) : (to < 8);
             if (promo) {
@@ -629,7 +688,7 @@ static int gen_legal(const Board* b, uint32_t* out)
 
     /* 4. single pawn pushes (+ promotions Q,R,B,N), descending to-square. */
     uint64_t single = (us == WHITE) ? ((pawns << 8) & empty) : ((pawns >> 8) & empty);
-    for (a = single; a; a &= ~(1ULL << to)) {
+    for (a = single & ev; a; a &= ~(1ULL << to)) {
         to = 63 - __builtin_clzll(a);
         from = (us == WHITE) ? to - 8 : to + 8;
         int promo = (us == WHITE) ? (to >= 56) : (to < 8);
@@ -684,30 +743,13 @@ static inline __attribute__((always_inline)) int gen_noisy_to(
     int from, to;
     LegalCtx lc = legal_ctx_k(b, 1);
 
-    uint64_t nonpawns = (b->knights | b->bishops | b->rooks | b->queens | b->kings) & own;
-    for (t = nonpawns; t; t &= ~(1ULL << from)) {
-        from = 63 - __builtin_clzll(t);
-        uint64_t fb = 1ULL << from, att;
-        int mover_pt;
-        if      (b->knights & fb) { att = KNIGHT_ATT[from];               mover_pt = PT_KNIGHT; }
-        else if (b->kings   & fb) { att = KING_ATT[from];                 mover_pt = PT_KING;   }
-        else if (b->bishops & fb) { att = bishop_attacks(from, occ);      mover_pt = PT_BISHOP; }
-        else if (b->rooks   & fb) { att = rook_attacks(from, occ);        mover_pt = PT_ROOK;   }
-        else                      { att = rook_attacks(from, occ) |
-                                          bishop_attacks(from, occ);      mover_pt = PT_QUEEN;  }
-        for (a = att & enemy & want; a; a &= ~(1ULL << to)) {      /* captures only */
-            to = 63 - __builtin_clzll(a);
-            if (legal_q(b, &lc, from, to, 0, mover_pt == PT_KING))
-                out[cnt++] = MOVE_TAG(from, to, 0, mover_pt,
-                                      board_piece_type_at(b, to), 0);
-        }
-    }
+    cnt = gen_pieces(b, &lc, out, cnt, enemy & want, 1);
 
     uint64_t pawns = b->pawns & own;
     uint64_t pwant = want | ((us == WHITE) ? RANK_8 : RANK_1);
 
-    for (t = pawns; t; t &= ~(1ULL << from)) {              /* pawn captures */
-        from = 63 - __builtin_clzll(t);
+    for (t = pawns & pawns_onto(us, enemy & pwant); t; t &= ~(1ULL << from)) {
+        from = 63 - __builtin_clzll(t);                     /* pawn captures */
         for (a = PAWN_ATT[us][from] & enemy & pwant; a; a &= ~(1ULL << to)) {
             to = 63 - __builtin_clzll(a);
             int promo = (us == WHITE) ? (to >= 56) : (to < 8);
@@ -837,27 +879,10 @@ static int gen_captures(const Board* b, uint32_t* out,
     uint64_t t, a;
     int from, to;
 
-    uint64_t nonpawns = (b->knights | b->bishops | b->rooks | b->queens | b->kings) & own;
-    for (t = nonpawns; t; t &= ~(1ULL << from)) {
-        from = 63 - __builtin_clzll(t);
-        uint64_t fb = 1ULL << from, att;
-        int mover_pt;
-        if      (b->knights & fb) { att = KNIGHT_ATT[from];               mover_pt = PT_KNIGHT; }
-        else if (b->kings   & fb) { att = KING_ATT[from];                 mover_pt = PT_KING;   }
-        else if (b->bishops & fb) { att = bishop_attacks(from, occ);      mover_pt = PT_BISHOP; }
-        else if (b->rooks   & fb) { att = rook_attacks(from, occ);        mover_pt = PT_ROOK;   }
-        else                      { att = rook_attacks(from, occ) |
-                                          bishop_attacks(from, occ);      mover_pt = PT_QUEEN;  }
-        for (a = att & enemy; a; a &= ~(1ULL << to)) {
-            to = 63 - __builtin_clzll(a);
-            if (legal_q(b, lc, from, to, 0, mover_pt == PT_KING))
-                out[cnt++] = MOVE_TAG(from, to, 0, mover_pt,
-                                      board_piece_type_at(b, to), 0);
-        }
-    }
+    cnt = gen_pieces(b, lc, out, cnt, enemy, 1);
     uint64_t pawns = b->pawns & own;
-    for (t = pawns; t; t &= ~(1ULL << from)) {              /* pawn captures */
-        from = 63 - __builtin_clzll(t);
+    for (t = pawns & pawns_onto(us, enemy); t; t &= ~(1ULL << from)) {
+        from = 63 - __builtin_clzll(t);                     /* pawn captures */
         for (a = PAWN_ATT[us][from] & enemy; a; a &= ~(1ULL << to)) {
             to = 63 - __builtin_clzll(a);
             int promo = (us == WHITE) ? (to >= 56) : (to < 8);
@@ -894,23 +919,7 @@ static int gen_quiets(const Board* b, uint32_t* out,
     uint64_t t, a;
     int from, to;
 
-    uint64_t nonpawns = (b->knights | b->bishops | b->rooks | b->queens | b->kings) & own;
-    for (t = nonpawns; t; t &= ~(1ULL << from)) {
-        from = 63 - __builtin_clzll(t);
-        uint64_t fb = 1ULL << from, att;
-        int mover_pt;
-        if      (b->knights & fb) { att = KNIGHT_ATT[from];               mover_pt = PT_KNIGHT; }
-        else if (b->kings   & fb) { att = KING_ATT[from];                 mover_pt = PT_KING;   }
-        else if (b->bishops & fb) { att = bishop_attacks(from, occ);      mover_pt = PT_BISHOP; }
-        else if (b->rooks   & fb) { att = rook_attacks(from, occ);        mover_pt = PT_ROOK;   }
-        else                      { att = rook_attacks(from, occ) |
-                                          bishop_attacks(from, occ);      mover_pt = PT_QUEEN;  }
-        for (a = att & empty; a; a &= ~(1ULL << to)) {
-            to = 63 - __builtin_clzll(a);
-            if (legal_q(b, lc, from, to, 0, mover_pt == PT_KING))
-                out[cnt++] = MOVE_TAG(from, to, 0, mover_pt, 0, 0);
-        }
-    }
+    cnt = gen_pieces(b, lc, out, cnt, empty, 0);
     if (g_chess960) {                                       /* castling */
         cnt += gen_castle960(b, out + cnt);
     } else {
@@ -920,17 +929,17 @@ static int gen_quiets(const Board* b, uint32_t* out,
         if (b->castling & (1ULL << ks_rook)) {
             int f = e + 1, g = e + 2;
             if (!(occ & ((1ULL << f) | (1ULL << g)))
-                && !sq_attacked_by_them(b, e)
-                && !sq_attacked_by_them(b, f)
-                && !sq_attacked_by_them(b, g))
+                && !sq_hit(b, lc, e)
+                && !sq_hit(b, lc, f)
+                && !sq_hit(b, lc, g))
                 out[cnt++] = MOVE_TAG(e, g, 0, PT_KING, 0, 0);
         }
         if (b->castling & (1ULL << qs_rook)) {
             int d = e - 1, c = e - 2, n2 = e - 3;
             if (!(occ & ((1ULL << d) | (1ULL << c) | (1ULL << n2)))
-                && !sq_attacked_by_them(b, e)
-                && !sq_attacked_by_them(b, d)
-                && !sq_attacked_by_them(b, c))
+                && !sq_hit(b, lc, e)
+                && !sq_hit(b, lc, d)
+                && !sq_hit(b, lc, c))
                 out[cnt++] = MOVE_TAG(e, c, 0, PT_KING, 0, 0);
         }
     }
@@ -1134,6 +1143,7 @@ static void apply_move(Board* b, uint32_t mv)
         int vsq = (capmask == tb) ? to : (int)__builtin_ctzll(capmask);
         ACC_REMOVE(acc_mg, acc_eg, acc_ph, them, victim, vsq);
         zkey ^= Z_PSQ[them][victim][vsq];
+        if (victim == PT_PAWN) b->pkey ^= Z_PSQ[them][PT_PAWN][vsq];
     }
 
     /* FI-66: targeted single-board updates instead of blanket sweeps.
@@ -1156,6 +1166,9 @@ static void apply_move(Board* b, uint32_t mv)
 
     int finalpt = promo ? promo : movpt;
     zkey ^= Z_PSQ[us][movpt][from] ^ Z_PSQ[us][finalpt][to];   /* FI-01 */
+    if (movpt == PT_PAWN)
+        b->pkey ^= Z_PSQ[us][PT_PAWN][from]
+                 ^ (promo ? 0 : Z_PSQ[us][PT_PAWN][to]);
     ACC_REMOVE(acc_mg, acc_eg, acc_ph, us, movpt, from);       /* FI-42 */
     ACC_ADD(acc_mg, acc_eg, acc_ph, us, finalpt, to);
     bb[finalpt - 1] |= tb;
@@ -1461,7 +1474,8 @@ int cs_acc_check(const Board* b)
 {
     Board t = *b;
     acc_from_scratch(&t);
-    return (t.a_mg == b->a_mg && t.a_eg == b->a_eg && t.a_ph == b->a_ph);
+    return (t.a_mg == b->a_mg && t.a_eg == b->a_eg && t.a_ph == b->a_ph
+            && b->pkey == pawn_key_from_scratch(b));
 }
 
 /* Walk every legal line to `depth`, applying REAL moves, and count the nodes
@@ -1811,6 +1825,9 @@ int csearch_eval_white(uint64_t pawns, uint64_t knights, uint64_t bishops,
 }
 
 #include <string.h>
+#ifdef __AVX2__
+#include <immintrin.h>
+#endif
 
 /* eval_white's first five lines: the FI-42 accumulator tapered against the
  * SYNCED PHASE_MAX, plus tempo, flipped to side-to-move POV like
@@ -1938,7 +1955,13 @@ static inline void lazy_probe_record(int nn, int cheap, int alpha, int beta)
  * (aarch64 Linux gains the same way; clang on x86-64 ELF already shares one
  * __tls_get_addr call among a function's objects, so expect little there.)
  * Scalars and per-ply slots first, big tables last. Zero-initialised per
- * thread, as before. */
+ * thread, as before.
+ *
+ * An array of one, so that g_tls is a pointer. The functions below negamax
+ * take a parameter of the SAME NAME, which hides the thread-local: they use
+ * the pointer their caller already has and never ask the resolver. A new
+ * function there should take it too (it also works without, only slower).
+ * gcc 13 needs it most: it asked again after every call it made. */
 #define CONT_N 768
 #define PH_BITS 9
 #define PH_SIZE (1 << PH_BITS)
@@ -1968,8 +1991,8 @@ typedef struct {
     uint8_t pv_len[PV_MAX];
     int seval[CS_MAXPLY + 8];
     uint32_t counter[4096];
-    int thist[2][4][4096];
-    int history[2][4096];
+    int16_t thist[2][4][4096];   /* gravity keeps |v| <= HIST_MAX = 16384 */
+    int16_t history[2][4096];
     int16_t cont[CONT_N][CONT_N];
     uint32_t root_pv[PV_MAX];
     uint32_t pv[PV_MAX][PV_MAX];
@@ -1978,45 +2001,46 @@ typedef struct {
     int16_t corr[2][CORR_SIZE];
     int16_t cf_pawn[2][CORR_SIZE];
     int16_t cf_np[2][2][CORR_SIZE];
+    struct NNThread* nn;         /* this thread's accumulators, set per root */
 } SearchTLS;
-static __thread SearchTLS g_tls;
-#define g_nodes (g_tls.nodes)
-#define g_se_rdepth (g_tls.se_rdepth)
-#define g_ng_seen (g_tls.ng_seen)
-#define g_node_pc (g_tls.node_pc)
-#define g_node_sig (g_tls.node_sig)
-#define g_is_helper (g_tls.is_helper)
-#define g_seldepth (g_tls.seldepth)
-#define g_cf_seen (g_tls.cf_seen)
-#define g_root_pv_len (g_tls.root_pv_len)
-#define g_no_null (g_tls.no_null)
-#define g_killers (g_tls.killers)
-#define g_ctx (g_tls.ctx)
-#define g_hs_red (g_tls.hs_red)
-#define g_hs_eval (g_tls.hs_eval)
-#define g_excl (g_tls.excl)
-#define g_fh_cnt (g_tls.fh_cnt)
-#define g_pq (g_tls.pq)
-#define g_thr (g_tls.thr)
-#define g_path (g_tls.path)
-#define g_pv_len (g_tls.pv_len)
-#define g_seval (g_tls.seval)
-#define g_counter (g_tls.counter)
-#define g_thist (g_tls.thist)
-#define g_history (g_tls.history)
-#define g_cont (g_tls.cont)
-#define g_root_pv (g_tls.root_pv)
-#define g_pv (g_tls.pv)
-#define g_capth (g_tls.capth)
-#define g_phist (g_tls.phist)
-#define g_corr (g_tls.corr)
-#define g_cf_pawn (g_tls.cf_pawn)
-#define g_cf_np (g_tls.cf_np)
+static __thread SearchTLS g_tls[1];
+/* The compiler must not see where the root's pointer comes from: gcc would
+ * put the resolver calls back into the search ("it is always &g_tls"). */
+#define HIDE_ORIGIN(p) __asm__("" : "+r"(p))
+#define g_nodes (g_tls->nodes)
+#define g_se_rdepth (g_tls->se_rdepth)
+#define g_ng_seen (g_tls->ng_seen)
+#define g_node_pc (g_tls->node_pc)
+#define g_node_sig (g_tls->node_sig)
+#define g_is_helper (g_tls->is_helper)
+#define g_seldepth (g_tls->seldepth)
+#define g_cf_seen (g_tls->cf_seen)
+#define g_root_pv_len (g_tls->root_pv_len)
+#define g_no_null (g_tls->no_null)
+#define g_killers (g_tls->killers)
+#define g_ctx (g_tls->ctx)
+#define g_hs_red (g_tls->hs_red)
+#define g_hs_eval (g_tls->hs_eval)
+#define g_excl (g_tls->excl)
+#define g_fh_cnt (g_tls->fh_cnt)
+#define g_pq (g_tls->pq)
+#define g_thr (g_tls->thr)
+#define g_path (g_tls->path)
+#define g_pv_len (g_tls->pv_len)
+#define g_seval (g_tls->seval)
+#define g_counter (g_tls->counter)
+#define g_thist (g_tls->thist)
+#define g_history (g_tls->history)
+#define g_cont (g_tls->cont)
+#define g_root_pv (g_tls->root_pv)
+#define g_pv (g_tls->pv)
+#define g_capth (g_tls->capth)
+#define g_phist (g_tls->phist)
+#define g_corr (g_tls->corr)
+#define g_cf_pawn (g_tls->cf_pawn)
+#define g_cf_np (g_tls->cf_np)
 
-/* SEE (exchange evaluation) from eval_c.c -- demotes losing captures. */
-extern int see(uint64_t pawns, uint64_t knights, uint64_t bishops, uint64_t rooks,
-               uint64_t queens, uint64_t kings, uint64_t occ_w, uint64_t occ_b,
-               int turn, int from_sq, int to_sq, int is_ep);
+/* from eval_c.c; for captures the search has its own (see_ge, see_val) */
 extern int see_quiet(uint64_t pawns, uint64_t knights, uint64_t bishops,
                      uint64_t rooks, uint64_t queens, uint64_t kings,
                      uint64_t occ_w, uint64_t occ_b, int turn, int from_sq,
@@ -2309,7 +2333,7 @@ static int g_capt_hist = 0;
 void set_capt_hist(int v) { g_capt_hist = v ? 1 : 0; }
 /* g_capth: in SearchTLS */
 
-static inline int16_t* capth_slot(int color, uint32_t m)
+static inline int16_t* capth_slot(SearchTLS* const g_tls, int color, uint32_t m)
 {
     return &g_capth[color][(m >> MV_SHIFT_MOVER) & 7][(m >> 6) & 63]
                    [(m >> MV_SHIFT_VICTIM) & 7];
@@ -2392,16 +2416,18 @@ void set_order_mode(int m) { g_order_mode = m; }
 
 /* out of line: inlined, the dormant CAPT_HIST read made stager_next resolve
  * g_capth's thread-local address on EVERY call (one per emitted move) */
-static __attribute__((noinline)) int capt_order_hist(int color, uint32_t m,
+static __attribute__((noinline)) int capt_order_hist(SearchTLS* const g_tls,
+                                                     int color, uint32_t m,
                                                      int victim, int mover)
 {
-    return ORD_CAPTURE + victim * 1024 + *capth_slot(color, m) / 16 - mover;
+    return ORD_CAPTURE + victim * 1024 + *capth_slot(g_tls, color, m) / 16 - mover;
 }
 /* the capture ordering score: MVV-LVA, or MVV + capture history when armed */
-static inline int capt_order(int color, uint32_t m, int victim, int mover)
+static inline int capt_order(SearchTLS* const g_tls,
+                             int color, uint32_t m, int victim, int mover)
 {
     if (!g_capt_hist) return ORD_CAPTURE + victim * 100 - mover;
-    return capt_order_hist(color, m, victim, mover);
+    return capt_order_hist(g_tls, color, m, victim, mover);
 }
 
 /* --- Phase-3 step 2: C-array transposition table ---------------------- *
@@ -2628,6 +2654,7 @@ void set_tt_pcfix(int v) { g_tt_pcfix = v ? 1 : 0; }
  * Needs TT_DEADTAG. Layout: d1 bits 47-62 = men-1 and pawns, 4 bits each,
  * White then Black; d2 bits 25-28 = rights per side, 2 bits each. All-zero
  * bits (an entry stored with the switch off) are never dead.
+ * Not in the FIXED list, so a match with the switch on keeps the fast search.
  * Ceiling: pawn advance is irreversible too and is not in the signature. */
 static int g_tt_deadsig = 0;
 static uint32_t g_root_sig = 0xFFFFF;         /* nothing exceeds it */
@@ -2809,7 +2836,8 @@ static void tt_maybe_grow(void)
                                          * oracle build tests it inside
                                          * tt_store_raw below */
 
-static inline void tt_store_raw(TTEntry* t, uint64_t key, int value,
+static inline void tt_store_raw(SearchTLS* const g_tls,
+                                TTEntry* t, uint64_t key, int value,
                                 uint32_t move, int depth, int flag, int ev,
                                 int pv)
 {
@@ -3008,7 +3036,7 @@ void cs_qsm_reset(void) { g_qsm_seen = g_qsm_flip = 0; }
  * the table gets four planes, [from attacked][to attacked], chosen by the
  * squares the side not to move attacks at the node. Every read and write
  * of the main history goes through hist_ref; armed, g_history is unused
- * and g_thist (128 KB per thread) takes its place, same lifecycle. The map
+ * and g_thist (64 KB per thread) takes its place, same lifecycle. The map
  * is one attack union per negamax node (g_thr[ply], kept per ply for
  * PRIOR_CM's parent credit); probcut orders captures only and reads plane 0,
  * and so does qsearch, which in check also orders quiet evasions: see
@@ -3029,24 +3057,58 @@ static int g_threat_hist_qs = 0;
 void set_threat_hist_qs(int v) { g_threat_hist_qs = v ? 1 : 0; }
 /* g_thist: in SearchTLS */
 /* g_thr: in SearchTLS */
-static inline uint64_t opp_threats(const Board* b)
+static inline uint64_t opp_threats_occ(const Board* b, uint64_t occ)
 {
     int them = b->turn ^ 1;
-    uint64_t occ = b->occ[0] | b->occ[1], o = b->occ[them], a = 0;
+    uint64_t o = b->occ[them], a = 0;
     uint64_t p = b->pawns & o;
     if (them == WHITE) a = ((p << 7) & ~FILE_H) | ((p << 9) & ~FILE_A);
     else               a = ((p >> 9) & ~FILE_H) | ((p >> 7) & ~FILE_A);
     for (uint64_t t = b->knights & o; t; t &= t - 1)
         a |= KNIGHT_ATT[__builtin_ctzll(t)];
+    for (uint64_t t = b->kings & o; t; t &= t - 1)
+        a |= KING_ATT[__builtin_ctzll(t)];
+#ifdef __AVX2__
+    /* All sliders at once, one lane per ray direction (north, east and the two
+     * diagonals, then their opposites): no loop over the pieces and no attack
+     * tables, which miss the cache here. */
+#define SLIDE(SH, m1) do {                                                   \
+        const __m256i M = (m1);                                              \
+        __m256i g = src, p = _mm256_and_si256(emp, M);                       \
+        g = _mm256_or_si256(g, _mm256_and_si256(p, SH(g, s1)));              \
+        p = _mm256_and_si256(p, SH(p, s1));                                  \
+        g = _mm256_or_si256(g, _mm256_and_si256(p, SH(g, s2)));              \
+        p = _mm256_and_si256(p, SH(p, s2));                                  \
+        g = _mm256_or_si256(g, _mm256_and_si256(p, SH(g, s4)));              \
+        all = _mm256_or_si256(all, _mm256_and_si256(M, SH(g, s1))); } while (0)
+    const long long rq = (long long)((b->rooks | b->queens) & o);
+    const long long bq = (long long)((b->bishops | b->queens) & o);
+    const long long nA = (long long)~FILE_A, nH = (long long)~FILE_H;
+    const __m256i src = _mm256_setr_epi64x(rq, rq, bq, bq);
+    const __m256i emp = _mm256_set1_epi64x((long long)~occ);
+    const __m256i s1 = _mm256_setr_epi64x(8, 1, 9, 7);
+    const __m256i s2 = _mm256_add_epi64(s1, s1), s4 = _mm256_add_epi64(s2, s2);
+    __m256i all = _mm256_setzero_si256();
+    SLIDE(_mm256_sllv_epi64, _mm256_setr_epi64x(-1, nA, nA, nH));
+    SLIDE(_mm256_srlv_epi64, _mm256_setr_epi64x(-1, nH, nH, nA));
+#undef SLIDE
+    __m128i h = _mm_or_si128(_mm256_castsi256_si128(all),
+                             _mm256_extracti128_si256(all, 1));
+    h = _mm_or_si128(h, _mm_unpackhi_epi64(h, h));
+    return a | (uint64_t)_mm_cvtsi128_si64(h);
+#else
     for (uint64_t t = (b->bishops | b->queens) & o; t; t &= t - 1)
         a |= bishop_attacks(__builtin_ctzll(t), occ);
     for (uint64_t t = (b->rooks | b->queens) & o; t; t &= t - 1)
         a |= rook_attacks(__builtin_ctzll(t), occ);
-    for (uint64_t t = b->kings & o; t; t &= t - 1)
-        a |= KING_ATT[__builtin_ctzll(t)];
     return a;
+#endif
 }
-static inline int* hist_ref(int color, int fromto, uint64_t thr)
+static inline uint64_t opp_threats(const Board* b)
+{
+    return opp_threats_occ(b, b->occ[0] | b->occ[1]);
+}
+static inline int16_t* hist_ref(SearchTLS* const g_tls, int color, int fromto, uint64_t thr)
 {
     if (!g_threat_hist) return &g_history[color][fromto];
     int t = (int)((((thr >> (fromto >> 6)) & 1) << 1)
@@ -3058,18 +3120,113 @@ static inline void hist_age(int hk)      /* the per-move wipe / halving */
     if (!g_threat_hist) return;
     if (hk == 2) return;
     if (hk) {
-        int* e = &g_thist[0][0][0];
+        int16_t* e = &g_thist[0][0][0];
         for (int i = 0; i < 2 * 4 * 4096; i++) e[i] /= 2;
     } else {
         memset(g_thist, 0, sizeof(g_thist));
     }
 }
 
-static void order_moves(const Board* b, uint32_t* mv, int n, int ply,
+/* --- the search's own SEE -------------------------------------------------
+ * eval_c.c's see() answers "how much" and scans for x-rays from scratch after
+ * every capture. The search mostly asks "at least thr?", and the usual answer
+ * is one look at the defending pawns: more than half of these captures die on
+ * a pawn. Same swap, same values (SEE_V), same king rule as see():
+ * see_ge(b, m, thr) == (see(...) >= thr) and see_val(b, m) == see(...), which
+ * testing/test_see_ge.py checks on random positions. */
+static const int SEE_V[7] = {0, 100, 320, 330, 500, 900, 20000};
+
+/* the cheapest of `own` leaves `occ`; slider lines through its square open */
+static inline __attribute__((always_inline)) int see_take(
+        const Board* b, int to, uint64_t own, uint64_t* occ, uint64_t* att)
+{
+    uint64_t s;
+    int pt;
+    if      ((s = own & b->pawns))   pt = PT_PAWN;
+    else if ((s = own & b->knights)) pt = PT_KNIGHT;
+    else if ((s = own & b->bishops)) pt = PT_BISHOP;
+    else if ((s = own & b->rooks))   pt = PT_ROOK;
+    else if ((s = own & b->queens))  pt = PT_QUEEN;
+    else { s = own; pt = PT_KING; }
+    *occ ^= s & -s;
+    if (pt != PT_KNIGHT && pt != PT_ROOK)
+        *att |= bishop_attacks(to, *occ) & (b->bishops | b->queens);
+    if (pt >= PT_ROOK)
+        *att |= rook_attacks(to, *occ) & (b->rooks | b->queens);
+    *att &= *occ;
+    return pt;
+}
+static inline __attribute__((always_inline)) uint64_t see_att(
+        const Board* b, int to, uint64_t occ)
+{
+    return occ & ((KNIGHT_ATT[to] & b->knights) | (KING_ATT[to] & b->kings)
+         | (PAWN_ATT[BLACK][to] & b->pawns & b->occ[WHITE])
+         | (PAWN_ATT[WHITE][to] & b->pawns & b->occ[BLACK])
+         | (bishop_attacks(to, occ) & (b->bishops | b->queens))
+         | (rook_attacks(to, occ) & (b->rooks | b->queens)));
+}
+/* m: a tagged capture (mover, victim and e.p. bits set) */
+static int see_ge(const Board* b, uint32_t m, int thr)
+{
+    int from = m & 63, to = (m >> 6) & 63, side = b->turn;
+    int swap = SEE_V[(m >> MV_SHIFT_VICTIM) & 7] - thr;
+    if (swap < 0) return 0;                      /* not even for free */
+    swap = SEE_V[(m >> MV_SHIFT_MOVER) & 7] - swap;
+    if (swap <= 0) return 1;                     /* the mover may be lost */
+    uint64_t occ = (b->occ[0] | b->occ[1]) ^ (1ULL << from);
+    if (m & MV_BIT_EP) occ ^= 1ULL << (side == WHITE ? to - 8 : to + 8);
+    if (swap > SEE_V[PT_PAWN]
+            && (PAWN_ATT[side][to] & b->pawns & b->occ[side ^ 1]))
+        return 0;                                /* a pawn takes and is ahead */
+    uint64_t att = see_att(b, to, occ);
+    int res = 1;
+    for (;;) {
+        side ^= 1;
+        uint64_t own = att & b->occ[side];
+        if (!own) return res;
+        res ^= 1;
+        swap = SEE_V[see_take(b, to, own, &occ, &att)] - swap;
+        if (swap < res) return res;
+    }
+}
+static int see_val(const Board* b, uint32_t m)
+{
+    int from = m & 63, to = (m >> 6) & 63, side = b->turn, d = 0;
+    int gain[34], v = SEE_V[(m >> MV_SHIFT_MOVER) & 7];
+    uint64_t occ = (b->occ[0] | b->occ[1]) ^ (1ULL << from);
+    if (m & MV_BIT_EP) occ ^= 1ULL << (side == WHITE ? to - 8 : to + 8);
+    uint64_t att = see_att(b, to, occ);
+    gain[0] = SEE_V[(m >> MV_SHIFT_VICTIM) & 7];
+    for (;;) {
+        side ^= 1;
+        uint64_t own = att & b->occ[side];
+        if (!own) break;
+        d++;
+        gain[d] = v - gain[d - 1];
+        v = SEE_V[see_take(b, to, own, &occ, &att)];
+    }
+    for (; d > 0; d--)
+        if (-gain[d] < gain[d - 1]) gain[d - 1] = -gain[d];
+    return gain[0];
+}
+/* the test's way in: thr = INT_MIN asks for see_val */
+int cs_see_probe(uint64_t pawns, uint64_t knights, uint64_t bishops,
+                 uint64_t rooks, uint64_t queens, uint64_t kings,
+                 uint64_t occ_w, uint64_t occ_b, int turn, int ep,
+                 uint32_t m, int thr)
+{
+    if (!tables_ready) init_tables();
+    Board b = make_board(pawns, knights, bishops, rooks, queens, kings,
+                         occ_w, occ_b, turn, ep, 0);
+    return thr == INT_MIN ? see_val(&b, m) : see_ge(&b, m, thr);
+}
+
+static void order_moves(SearchTLS* const g_tls,
+                        const Board* b, uint32_t* mv, int n, int ply,
                         uint32_t counter_key, uint32_t tt_move,
                         int* sc_out, const int16_t* ch1, const int16_t* ch2,
                         const int16_t* ph, const int16_t* ch4,
-                        const int16_t* ch6, uint64_t thr)
+                        const int16_t* ch6, uint64_t thr, int drop_neg)
 {
     int color = b->turn, full = g_order_mode;
     uint32_t k0 = g_killers[ply][0], k1 = g_killers[ply][1];
@@ -3084,11 +3241,15 @@ static void order_moves(const Board* b, uint32_t* mv, int n, int ply,
         if (full && tt_move && (m & 0x7FFF) == tt_move) {
             s = ORD_TT;                                /* TT move first */
         } else if (victim) {
-            s = capt_order(color, m, victim, mover);  /* MVV-LVA (+ CAPT_HIST) */
+            s = capt_order(g_tls, color, m, victim, mover);  /* MVV-LVA (+ CAPT_HIST) */
             if (full && mover > victim) {              /* maybe losing -> SEE */
-                int sv = see(b->pawns, b->knights, b->bishops, b->rooks,
-                             b->queens, b->kings, b->occ[WHITE], b->occ[BLACK],
-                             color, from, to, (m & MV_BIT_EP) ? 1 : 0);
+                /* how much it loses matters only where such captures are
+                 * searched, not to a caller that drops them (drop_neg), and
+                 * a legal king capture is never recaptured. A margin below 0
+                 * compares winning values too, so it needs them */
+                int sv = g_qs_see_margin < 0 ? see_val(b, m)
+                       : mover == PT_KING || see_ge(b, m, 0) ? 0
+                       : drop_neg && !g_qs_see_margin ? -1 : see_val(b, m);
                 if (sv < 0) s = ORD_BADCAP + sv;   /* FI-90: band keeps the
                                                     * honest sign -- ordering
                                                     * must not move, so the
@@ -3114,7 +3275,7 @@ static void order_moves(const Board* b, uint32_t* mv, int n, int ply,
             else if (key == k1)          s = ORD_KILLER1;
             else if (key == counter_key) s = ORD_COUNTER;
             else {
-                s = *hist_ref(color, (from << 6) | to, thr);  /* THREAT_HIST */
+                s = *hist_ref(g_tls, color, (from << 6) | to, thr);  /* THREAT_HIST */
                 if (ch1 || ch2 || ph || ch4) {   /* CONT_HIST / PAWN_HIST
                                                   * (NULL = off; ch6 is set
                                                   * only with ch4) */
@@ -3404,9 +3565,10 @@ static inline int hist_bonus(int depth)
 }
 
 /* gravity update toward +-HIST_MAX (same shape as the Python history tables) */
-static inline void hist_update(int color, int fromto, int bonus, uint64_t thr)
+static inline void hist_update(SearchTLS* const g_tls,
+                               int color, int fromto, int bonus, uint64_t thr)
 {
-    int *h = hist_ref(color, fromto, thr);
+    int16_t *h = hist_ref(g_tls, color, fromto, thr);
     /* The gravity formula stays bounded only while |bonus| <= HIST_MAX. The
      * callers pass hist_bonus(depth). With HIST_BONUS off that is
      * depth*depth, which crosses HIST_MAX at depth 128 and makes
@@ -3460,8 +3622,8 @@ void set_staged(int v) { g_staged = v; }
  * 120 fen.txt positions at d10 same nodes and moves): 28% of negamax makes
  * on the bench were made only to be dropped by frontier futility. XFUT
  * proves "no check" without the make; XFUT2 drops those quiets before the
- * stager scores and sorts them; XTOPK (below) sorts only the quiets LMP can
- * still reach. Together -5.78% instructions at d13, cycles -2 to -2.6% on a
+ * stager scores and sorts them; XTOPK sorted only the quiets LMP can
+ * still reach (qt_pick replaced it: no sort at all). Together -5.78% instructions at d13, cycles -2 to -2.6% on a
  * loaded Mac (arm64); nps13 on an idle box and x86 are unmeasured. */
 typedef struct { uint64_t chk[8]; uint64_t dc; int ok; } CheckInfo;
 static void check_info(const Board* b, CheckInfo* ci)
@@ -3512,7 +3674,7 @@ typedef struct {
     int stage;                          /* 0 tt, 1 caps, 2 k0, 3 k1, 4 cnt,
                                          * 5 quiets, 6 badcaps, 7 done */
     uint32_t k0, k1;                    /* killer keys snapshot */
-    const int* hist;                    /* THREAT_HIST: g_thist[stm] (4 planes)
+    const int16_t* hist;                /* THREAT_HIST: g_thist[stm] (4 planes)
                                          * else g_history[stm]; read live at
                                          * quiet-scoring time as before --
                                          * only the TLS lookup moves to init */
@@ -3525,14 +3687,14 @@ typedef struct {
     uint32_t cap[192]; int csc[192]; int ncap, icap;   /* B-07: adversarial
     * gen_captures ceiling computes to ~128 exactly; 192 = headroom */
     uint32_t bad[192]; int bsc[192]; int nbad, ibad;
-    uint32_t qt[256];  int qsc[256]; int nqt, iqt;
-    /* XTOPK: LMP-bounded partial sort of the quiet stage */
-    int qlimit, sat, skipped, partial, qk, qpromo;
+    uint32_t qt[256];  int qsc[256]; int nqt, iqt;    /* qsc: qt_pick's keys */
+    int qn;                             /* keys to scan, padded to eights */
+    uint32_t qnext;                     /* picked ahead for the prefetch */
+    int sat, skipped, qpromo;
     int lmpchk;                         /* LMP_CHECK: qt[] holds checks only */
-    uint32_t tq[16]; int tsc[16];
 } Stager;
 
-static void stager_init(Stager* st, const Board* b, int ply,
+static void stager_init(SearchTLS* const g_tls, Stager* st, const Board* b, int ply,
                         uint32_t counter_key, uint32_t tt_move,
                         const int16_t* ch1, const int16_t* ch2,
                         const int16_t* ph, const int16_t* ch4,
@@ -3548,8 +3710,27 @@ static void stager_init(Stager* st, const Board* b, int ply,
     if (g_threat_hist) st->hist = g_thist[b->turn][0];
     else { st->hist = g_history[b->turn]; st->thr = 0; }   /* plane 0 only */
     st->ncap = st->icap = st->nbad = st->ibad = st->nqt = st->iqt = 0; st->fut = 0; st->futdrop = 0;
-    st->qlimit = st->sat = st->skipped = st->partial = st->qk = st->qpromo = 0;
+    st->sat = st->skipped = st->qpromo = 0; st->qn = 0; st->qnext = 0;
     st->lmpchk = 0;
+}
+
+/* Quiets are not sorted: most lists are left after a few moves. Each pick
+ * takes the largest key, score * 256 + (255 - index), so equal scores leave
+ * in generation order, exactly as the stable sort emitted them. |score| is at
+ * most 16384 per table and six tables, which fits. The maximum of an int
+ * array is a loop every compiler turns into SIMD. Replaces a full insertion
+ * sort and its top-K shortcut: +3.5% (clang) and +4% (gcc) search speed. */
+#define QKEY(s, i) ((s) * 256 + 255 - (i))
+#define QKEY_GONE  INT_MIN
+static inline uint32_t qt_pick(Stager* st)
+{
+    int best = QKEY_GONE;
+    const int n = st->qn;
+    const int* k = st->qsc;
+    for (int i = 0; i < n; i++) best = k[i] > best ? k[i] : best;
+    int i = 255 - (best & 255);
+    st->qsc[i] = QKEY_GONE;
+    return st->qt[i];
 }
 
 /* stable insertion sort of (mv, sc) pairs, score desc -- same comparator
@@ -3563,7 +3744,25 @@ static void stager_sort(uint32_t* mv, int* sc, int n)
     }
 }
 
-static uint32_t stager_next(Stager* st)
+/* The move stager_next will most likely return after this one, 0 = not known
+ * yet. The search prefetches its child's table line while it searches the
+ * current child: the prefetch before the make comes ~100 cycles ahead of a
+ * probe that waits for memory, and that wait was the largest single item of
+ * the profile (28% of negamax). A wrong guess costs one line, never a node.
+ * Measured and left out: a second move ahead (-1.0% +/- 0.3), the killers
+ * (-0.7% +/- 0.3), the TT move and the null child right after the probe (0). */
+static inline uint32_t stager_peek(Stager* st)
+{
+    switch (st->stage) {
+    case 1:  return st->icap < st->ncap ? st->cap[st->icap] : 0;
+    case 5:  if (!st->qnext && st->iqt < st->nqt) st->qnext = qt_pick(st);
+             return st->qnext;
+    case 6:  return st->ibad < st->nbad ? st->bad[st->ibad] : 0;
+    default: return 0;
+    }
+}
+
+static uint32_t stager_next(SearchTLS* const g_tls, Stager* st)
 {
     const Board* b = st->b;
     int color = b->turn;
@@ -3579,24 +3778,21 @@ static uint32_t stager_next(Stager* st)
             if (st->icap == 0 && st->ncap == 0) {    /* lazy generation */
                 uint32_t raw[192];                   /* B-07 headroom */
                 st->lc = legal_ctx_k(b, 1);          /* shared with stage 5 */
+                if (g_threat_hist) {                 /* the node's own map */
+                    st->lc.kno = st->thr; st->lc.kno_set = 1;
+                }
                 int n = gen_captures(b, raw, &st->lc);
                 for (int i = 0; i < n; i++) {
                     uint32_t m = raw[i];
                     if ((m & 0x7FFF) == st->tt_key) continue;  /* emitted */
-                    int from = m & 63, to = (m >> 6) & 63;
                     int victim = (m >> MV_SHIFT_VICTIM) & 7;
                     int mover  = (m >> MV_SHIFT_MOVER) & 7;
-                    int s = capt_order(color, m, victim, mover);
-                    if (mover > victim) {            /* maybe losing -> SEE */
-                        int sv = see(b->pawns, b->knights, b->bishops,
-                                     b->rooks, b->queens, b->kings,
-                                     b->occ[WHITE], b->occ[BLACK],
-                                     color, from, to, (m & MV_BIT_EP) ? 1 : 0);
-                        if (sv < -g_qs_see_margin) {          /* FI-90 */
-                            st->bad[st->nbad] = m;
-                            st->bsc[st->nbad++] = ORD_BADCAP + sv;
-                            continue;
-                        }
+                    int s = capt_order(g_tls, color, m, victim, mover);
+                    if (mover > victim                        /* maybe losing */
+                            && (mover != PT_KING || g_qs_see_margin < 0)
+                            && !see_ge(b, m, -g_qs_see_margin)) {    /* FI-90 */
+                        st->bad[st->nbad++] = m;     /* scored in stage 6 */
+                        continue;
                     }
                     st->cap[st->ncap] = m;
                     st->csc[st->ncap++] = s;
@@ -3646,7 +3842,7 @@ static uint32_t stager_next(Stager* st)
                 static const int16_t zrow[CONT_N];    /* a NULL row reads 0 */
                 const uint32_t k_tt = st->tt_key, k0 = st->k0, k1 = st->k1;
                 const uint32_t k_cm = st->counter_key;
-                const int* const H = st->hist;
+                const int16_t* const H = st->hist;
                 const uint64_t thr = st->thr;
                 const int16_t* const c1 = st->ch1 ? st->ch1 : zrow;
                 const int16_t* const c2 = st->ch2 ? st->ch2 : zrow;
@@ -3681,62 +3877,27 @@ static uint32_t stager_next(Stager* st)
                     }
                     promo |= m;
                     st->qt[nq] = m;
-                    st->qsc[nq++] = s;
+                    st->qsc[nq] = QKEY(s, nq);
+                    nq++;
                 }
                 st->nqt = nq;
+                for (; nq & 7; nq++) st->qsc[nq] = QKEY_GONE;
+                st->qn = nq;
                 st->qpromo = (int)((promo >> 12) & 7);
-                int K = st->qlimit;
-                if (K > 0 && K <= 16 && !st->qpromo && st->nqt > K) {
-                    int tc = 0;
-                    for (int i = 0; i < st->nqt; i++) {
-                        int s = st->qsc[i], j;
-                        if (tc < K) j = tc++;
-                        else if (s > st->tsc[K - 1]) j = K - 1;
-                        else continue;
-                        while (j > 0 && st->tsc[j - 1] < s) {
-                            st->tq[j] = st->tq[j - 1]; st->tsc[j] = st->tsc[j - 1]; j--;
-                        }
-                        st->tq[j] = st->qt[i]; st->tsc[j] = s;
-                    }
-                    st->partial = 1; st->qk = K;
-                } else
-                stager_sort(st->qt, st->qsc, st->nqt);
-                /* (FI-26 note, 2026-07-12: a lazy-pick variant of this sort
-                 * was tried -- stream-identical, ladder-verified -- but the
-                 * paired bench could not separate it from noise and its
-                 * worst case (all-nodes consuming the whole quiet list) is
-                 * memmove-heavy. Parked for the full FI-26 batch; the
-                 * staged path reaches here mostly at non-cut nodes, unlike
-                 * the FI-02.4 paths where lazy picking paid.) */
-            }
-            if (st->partial) {
-                if (st->iqt < st->qk) return st->tq[st->iqt++];
-                if (!st->sat) {              /* LMP did not saturate: finish
-                                              * the sort; its first qk slots
-                                              * are exactly tq[] */
-                    stager_sort(st->qt, st->qsc, st->nqt);
-                    st->partial = 0;
-                }
             }
             if (st->sat && !st->qpromo && g_lmp_check) {
-                if (!st->lmpchk) {           /* keep the direct checks, in the
-                                              * full sort's order */
+                if (!st->lmpchk) {           /* keep the direct checks only */
                     CheckInfo ci; check_info(b, &ci);
-                    int n = 0, drop = 0;
-                    for (int i = st->partial ? 0 : st->iqt; i < st->nqt; i++) {
-                        uint32_t m = st->qt[i];
-                        if (st->partial) {   /* tq[] went out already */
-                            int j = 0;
-                            while (j < st->qk && st->tq[j] != m) j++;
-                            if (j < st->qk) continue;
-                        }
-                        if (!direct_check(&ci, m)) { drop++; continue; }
-                        st->qsc[n] = st->qsc[i];
-                        st->qt[n++] = m;
+                    int drop = 0;
+                    if (st->qnext && !direct_check(&ci, st->qnext)) {
+                        st->qnext = 0; drop++;
                     }
-                    if (st->partial) stager_sort(st->qt, st->qsc, n);
+                    for (int i = 0; i < st->qn; i++)
+                        if (st->qsc[i] != QKEY_GONE && !direct_check(&ci, st->qt[i])) {
+                            st->qsc[i] = QKEY_GONE; drop++;
+                        }
                     st->skipped = drop;
-                    st->partial = 0; st->iqt = 0; st->nqt = n;
+                    st->nqt -= drop;
                     st->lmpchk = 1;
                 }
             } else if (st->sat && !st->qpromo) {
@@ -3745,13 +3906,20 @@ static uint32_t stager_next(Stager* st)
                 st->skipped = st->nqt - st->iqt;
                 st->iqt = st->nqt;
             }
-            if (st->iqt < st->nqt) return st->qt[st->iqt++];
+            if (st->iqt < st->nqt) {
+                uint32_t m = st->qnext ? st->qnext : qt_pick(st);
+                st->qnext = 0; st->iqt++;
+                return m;
+            }
             st->stage = 6;
             break;
         }
         case 6: {                                    /* bad captures */
-            if (st->ibad == 0 && st->nbad > 1)
+            if (st->ibad == 0 && st->nbad > 1) {
+                for (int i = 0; i < st->nbad; i++)
+                    st->bsc[i] = see_val(b, st->bad[i]);
                 stager_sort(st->bad, st->bsc, st->nbad);
+            }
             if (st->ibad < st->nbad) return st->bad[st->ibad++];
             st->stage = 7;
             break;
@@ -3988,7 +4156,7 @@ void set_rep_strict(int v) { g_rep_strict = v; }
 /* Repetition scan for the node at `ply` with key `key` and halfmove clock
  * `hmc`: same-side positions 4, 6, ... plies back, first through the search
  * path, then on into the game history. */
-static inline int is_repetition(uint64_t key, int ply, int hmc)
+static inline int is_repetition(SearchTLS* const g_tls, uint64_t key, int ply, int hmc)
 {
     int seen = 0;
     for (int k = 4; k <= hmc; k += 2) {
@@ -4010,7 +4178,8 @@ static inline int is_repetition(uint64_t key, int ply, int hmc)
  * a second occurrence of that same key at the SAME parity (step 2 keeps the
  * side to move). Called only after a verified cuckoo delta match, so it is
  * off the hot path by construction. */
-static inline int repeats_further_back(uint64_t past, int k, int ply, int hmc)
+static inline int repeats_further_back(SearchTLS* const g_tls,
+                                       uint64_t past, int k, int ply, int hmc)
 {
     for (int j = k + 2; j <= hmc; j += 2) {
         uint64_t older;
@@ -4103,7 +4272,8 @@ static void cuckoo_build(void)
  * distances (those positions had the OTHER side to move -- one move of
  * ours away): a delta match means playing the tabled move reproduces the
  * past key exactly. Call with hmc >= 3 and not in check. */
-static inline int upcoming_repetition(const Board* b, uint64_t key,
+static inline int upcoming_repetition(SearchTLS* const g_tls,
+                                      const Board* b, uint64_t key,
                                       int ply, int hmc)
 {
     uint64_t occ = b->occ[0] | b->occ[1];
@@ -4155,7 +4325,7 @@ static inline int upcoming_repetition(const Board* b, uint64_t key,
          * SF's has_game_cycle returns immediately only for an in-tree match
          * (ply > i); at or before the root it additionally requires the
          * matched state to carry a repetition of its own. */
-        if (g_rep_strict && k >= ply && !repeats_further_back(past, k, ply, hmc))
+        if (g_rep_strict && k >= ply && !repeats_further_back(g_tls, past, k, ply, hmc))
             continue;
         return 1;
     }
@@ -4280,18 +4450,12 @@ void set_corr_hist(int v, int cap)
     g_corr_cap  = cap < 1 ? 1 : cap;
 }
 
-static inline uint64_t pawn_key(const Board* b)
-{
-    uint64_t k = 0;
-    for (int c = 0; c < 2; c++)
-        for (uint64_t t = b->pawns & b->occ[c]; t; t &= t - 1)
-            k ^= Z_PSQ[c][PT_PAWN][__builtin_ctzll(t)];
-    return k;
-}
+static inline uint64_t pawn_key(const Board* b) { return b->pkey; }
 
 /* EWMA toward the observed (search - static) gap, weighted by depth: a
  * depth-12 disagreement is better evidence than a depth-4 one. */
-static inline void corr_update(const Board* b, int diff, int depth)
+static inline void corr_update(SearchTLS* const g_tls,
+                               const Board* b, int diff, int depth)
 {
     int16_t* e = &g_corr[b->turn][pawn_key(b) & (CORR_SIZE - 1)];
     int w = depth > 16 ? 16 : depth;
@@ -4416,7 +4580,18 @@ static inline CfKeys cf_keys(const Board* b)
                  (uint32_t)(np_key(b, 1) & (CORR_SIZE - 1)) };
     return k;
 }
-static inline int corr_full_read(int t, CfKeys k)
+/* keys first, tables later: the three entries sit in 192 KB that the L1 does
+ * not hold, so both searches ask for them BEFORE the net runs (~150 ns) and
+ * read them after it */
+static inline CfKeys cf_keys_touch(SearchTLS* const g_tls, const Board* b)
+{
+    CfKeys k = cf_keys(b);
+    __builtin_prefetch(&g_cf_pawn[b->turn][k.p]);
+    __builtin_prefetch(&g_cf_np[b->turn][0][k.w]);
+    __builtin_prefetch(&g_cf_np[b->turn][1][k.b]);
+    return k;
+}
+static inline int corr_full_read(SearchTLS* const g_tls, int t, CfKeys k)
 {
     int v = 2 * g_cf_pawn[t][k.p] + g_cf_np[t][0][k.w] + g_cf_np[t][1][k.b];
     if (g_corr_full >= 2)
@@ -4427,9 +4602,9 @@ static inline int corr_full_read(int t, CfKeys k)
     if (v < -g_cf_cap) v = -g_cf_cap;
     return v;
 }
-static inline int corr_full_get(const Board* b)
+static inline int corr_full_get(SearchTLS* const g_tls, const Board* b)
 {
-    return corr_full_read(b->turn, cf_keys(b));
+    return corr_full_read(g_tls, b->turn, cf_keys(b));
 }
 static inline void cf_ewma(int16_t* e, int diff, int w)
 {
@@ -4445,7 +4620,8 @@ static inline void cf_gravity(int16_t* e, int bonus)
     if (v < -1024) v = -1024;
     *e = (int16_t)v;
 }
-static inline void corr_full_update(int t, CfKeys k, int diff, int depth)
+static inline void corr_full_update(SearchTLS* const g_tls,
+                                    int t, CfKeys k, int diff, int depth)
 {
     int w = depth + 1 > 16 ? 16 : depth + 1;
     if (g_corr_full >= 2) {
@@ -4606,7 +4782,7 @@ static const int DELTA_VAL[7] = {0, 100, 360, 360, 520, 1150, 0};
 static int g_pv_exact = 0;
 void set_pv_exact(int v) { g_pv_exact = v ? 1 : 0; }
 
-static inline void pv_store(int ply, uint32_t m)
+static inline void pv_store(SearchTLS* const g_tls, int ply, uint32_t m)
 {
     int cl = (ply + 1 < PV_MAX) ? g_pv_len[ply + 1] : 0;
     if (cl > PV_MAX - 1) cl = PV_MAX - 1;
@@ -4879,7 +5055,7 @@ static inline int has_non_pawn(const Board* b, int side)
  * untouched). Everything is behind g_use_nnue (set_use_nnue, default 0 =
  * v50 byte-exact; the driver attr is cengine.USE_NNUE). Hybrid rules and
  * the frozen architecture: DESIGN_nnue.md "Phase 1 spec".
- * The four opt-ins below select code the Old Engine snapshots (which include
+ * The opt-ins below select code the Old Engine snapshots (which include
  * this same file) must NOT get: the lazy accumulator, the 512-wide
  * accumulator cap, the huge-page w1 and the pawn-pair inputs (N8, read only
  * when a feature-set-2 net is loaded). */
@@ -4888,6 +5064,10 @@ static inline int has_non_pawn(const Board* b, int side)
 #define NN_HP_ALLOC 1
 #define NN_PAIRS 1
 #define NN_FAST_FWD 1           /* the fused forward pass (arm64 dotprod) */
+#define NN_THREAD_ARG 1         /* thread state as a parameter */
+#define NN_FAST_X86 1           /* the AVX2 kernels. Its own macro: snapshots
+                                 * 71 and 72 define NN_FAST_FWD, and a match
+                                 * against 72 must meet 72's speed */
 #include "NNUE/nnue.c"
 
 /* --- Phase-3 step 4: quiescence --------------------------------------- *
@@ -5382,7 +5562,8 @@ void set_iir_weak(int v) { g_iir_weak = v ? 1 : 0; }
 static int g_lmr_badcap = 0;
 void set_lmr_badcap(int v) { g_lmr_badcap = v ? 1 : 0; }
 
-static void tt_store_terminal(TTEntry* t, uint64_t key, int val, int ply)
+static void tt_store_terminal(SearchTLS* const g_tls,
+                              TTEntry* t, uint64_t key, int val, int ply)
 {
     if (!g_term_store || !g_use_tt || t == NULL || CS_UNWINDING()) return;
     if (g_tt_ways == 2) t = tt_slot(key);   /* TT_WAYS: re-pick after the
@@ -5390,7 +5571,7 @@ static void tt_store_terminal(TTEntry* t, uint64_t key, int val, int ply)
     int sv = val;
     if (sv >= MATE_THRESH) sv += ply;                /* node -> ply-relative */
     else if (sv <= -MATE_THRESH) sv -= ply;
-    tt_store_raw(t, key, sv, 0, 200, TT_EXACT, TT_EVAL_NONE, 0);
+    tt_store_raw(g_tls, t, key, sv, 0, 200, TT_EXACT, TT_EVAL_NONE, 0);
 }
 
 /* FB-12(c), the qsearch-store clobber, RESOLVED-AS-ACCEPTED 2026-07-25.
@@ -5412,7 +5593,8 @@ static void tt_store_terminal(TTEntry* t, uint64_t key, int val, int ply)
  *
  * Written down so the next reader knows it was measured and chosen, not
  * missed -- and does not "fix" it with a CAS that costs NPS for nothing. */
-static inline void qs_tt_store(TTEntry* t, uint64_t key, int val, int ply,
+static inline void qs_tt_store(SearchTLS* const g_tls,
+                               TTEntry* t, uint64_t key, int val, int ply,
                                uint32_t move, int flag, int ev,
                                int depth)  /* FI-52: depth; FI-71: slot in */
 {
@@ -5446,7 +5628,7 @@ static inline void qs_tt_store(TTEntry* t, uint64_t key, int val, int ply,
                                                       * a same-key entry's
                                                       * ordering asset */
         mv = TT_MOVE(cur) & 0x7FFF;
-    tt_store_raw(t, key, sv, mv, depth, flag, ev, 0);
+    tt_store_raw(g_tls, t, key, sv, mv, depth, flag, ev, 0);
 }
 
 /* FB-40: the FI-30(a) stand-pat sharpen rule, shared by both qsearch
@@ -5491,10 +5673,11 @@ static inline int qs_nn_on(void) { return g_qs_nnue && g_use_nnue; }
  * compared with a full refresh of the board: nn_push's own check only proves
  * the deltas that were recorded, so this one catches a child site that
  * forgot to record one (the slot would silently hold a sibling's state). */
-static int qs_static(const Board* b, int ply)
+static int qs_static(SearchTLS* const g_tls, const Board* b, int ply)
 {
     if (!qs_nn_on()) return eval_full_stm(b);
-    int v = nn_eval(b, ply);
+    NNThread* const g_nnt = g_tls->nn;
+    int v = nn_eval(g_nnt, b, ply);
     if (g_nnue_verify) {
         NNAccum ref;
         int h = g_net.h;
@@ -5541,8 +5724,9 @@ void set_qs_lazy_nnue(int on, int margin)
  * little less. Bench 683,814 -> 677,167. 0 = v70 node-exact. */
 static int g_qs_lazy_bound = 0;
 void set_qs_lazy_bound(int v) { g_qs_lazy_bound = v ? 1 : 0; }
-static inline int qs_stand_eval(const Board* b, int ply, int alpha, int beta,
-                                int* lazy)
+static inline int qs_stand_eval(SearchTLS* const g_tls,
+                                const Board* b, int ply, int alpha, int beta,
+                                int* lazy, CfKeys* k)
 {
     *lazy = 0;
     if (g_qs_lazy_nnue && qs_nn_on()) {
@@ -5557,7 +5741,8 @@ static inline int qs_stand_eval(const Board* b, int ply, int alpha, int beta,
             return cheap;
         }
     }
-    return qs_static(b, ply);
+    if (g_corr_full) *k = cf_keys_touch(g_tls, b);
+    return qs_static(g_tls, b, ply);
 }
 
 /* FI-66: the PT-indexed piece array in apply_move requires pawns..kings
@@ -5570,8 +5755,180 @@ _Static_assert(offsetof(Board, knights) == offsetof(Board, pawns) + 1 * sizeof(u
             && offsetof(Board, queens)  == offsetof(Board, pawns) + 4 * sizeof(uint64_t),
                "FI-66 PT-indexed piece array needs exact PT order");
 
-static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
-                   int hmc)
+/* Two instances of the search. About 100 switches are read again and again in
+ * qsearch and negamax, and each read is a load and a branch. Both bodies are
+ * compiled twice: F = 0 reads the switches, F = 1 has the shipped values
+ * below as constants. search_pick() takes F = 1 only when every switch has
+ * its shipped value, so both instances search the same tree.
+ * Measured with constants alone: +4.2% (clang 18), +4.6% (gcc 13).
+ *
+ * When a default changes in cengine.py, change it here too. Otherwise the
+ * engine still plays the same moves, but in the slower instance;
+ * testing/test_fast_search.py (part of selftest.py) reports it.
+ *
+ * A match that tests one of these switches must set FAST_SEARCH = False on
+ * BOTH sides: only the side with the shipped values would be faster. */
+static const int TN_SHIPPED[TN_COUNT] = {
+    101, 223, 1546, 30, 177, 471, 104, 41, 51, 5, 283, 273, 151
+};
+#define FIXED(v, x) (F ? (v) : (x))
+#define g_tn (F ? TN_SHIPPED : g_tn)
+#define g_alpha_raise      FIXED(0, g_alpha_raise)
+#define g_capt_hist        FIXED(0, g_capt_hist)
+#define g_cb2              FIXED(1, g_cb2)
+#define g_check_ext        FIXED(1, g_check_ext)
+#define g_cont_46          FIXED(0, g_cont_46)
+#define g_cont_hist        FIXED(1, g_cont_hist)
+#define g_cont_lmr         FIXED(0, g_cont_lmr)
+#define g_corr_cap         FIXED(64, g_corr_cap)
+#define g_corr_full        FIXED(3, g_corr_full)
+#define g_corr_hist        FIXED(0, g_corr_hist)
+#define g_cutnode_lmr      FIXED(0, g_cutnode_lmr)
+#define g_cycle            FIXED(1, g_cycle)
+#define g_cycle_pv         FIXED(0, g_cycle_pv)
+#define g_delta_margin     FIXED(259, g_delta_margin)
+#define g_eval_swing_hist  FIXED(0, g_eval_swing_hist)
+#define g_fh_blend         FIXED(0, g_fh_blend)
+#define g_fut_best         FIXED(0, g_fut_best)
+#define g_fut_imp          FIXED(0, g_fut_imp)
+#define g_fut_lmr          FIXED(0, g_fut_lmr)
+#define g_fut_margin       FIXED(169, g_fut_margin)
+#define g_hindsight        FIXED(0, g_hindsight)
+#define g_hist_bonus       FIXED(1, g_hist_bonus)
+#define g_histb_lmr_div    FIXED(3927, g_histb_lmr_div)
+#define g_iir              FIXED(1, g_iir)
+#define g_iir_weak         FIXED(0, g_iir_weak)
+#define g_improving        FIXED(1, g_improving)
+#define g_killer_clear     FIXED(1, g_killer_clear)
+#define g_killer_inherit   FIXED(0, g_killer_inherit)
+#define g_lazy_cantwin     FIXED(0, g_lazy_cantwin)
+#define g_lazy_margin      FIXED(407, g_lazy_margin)
+#define g_lazy_nnue        FIXED(1, g_lazy_nnue)
+#define g_lmp_check        FIXED(0, g_lmp_check)
+#define g_lmp_deep         FIXED(1, g_lmp_deep)
+#define g_lmp_formula      FIXED(1, g_lmp_formula)
+#define g_lmr_badcap       FIXED(0, g_lmr_badcap)
+#define g_lmr_check        FIXED(0, g_lmr_check)
+#define g_lmr_chist        FIXED(1, g_lmr_chist)
+#define g_lmr_failhigh     FIXED(0, g_lmr_failhigh)
+#define g_lmr_hist         FIXED(0, g_lmr_hist)
+#define g_lmr_ttcap        FIXED(0, g_lmr_ttcap)
+#define g_malus_shrink     FIXED(0, g_malus_shrink)
+#define g_multicut_score   FIXED(0, g_multicut_score)
+#define g_nmp_cut          FIXED(0, g_nmp_cut)
+#define g_null_evalr       FIXED(1, g_null_evalr)
+#define g_null_nodouble    FIXED(1, g_null_nodouble)
+#define g_null_r50         FIXED(0, g_null_r50)
+#define g_null_verify      FIXED(0, g_null_verify)
+#define g_order_mode       FIXED(1, g_order_mode)
+#define g_pawn_hist        FIXED(0, g_pawn_hist)
+#define g_prior_cm         FIXED(0, g_prior_cm)
+#define g_probcut_cp       FIXED(0, g_probcut_cp)
+#define g_probcut_depth    FIXED(5, g_probcut_depth)
+#define g_probcut_margin   FIXED(182, g_probcut_margin)
+#define g_probcut_mate     FIXED(1, g_probcut_mate)
+#define g_probcut_red      FIXED(4, g_probcut_red)
+#define g_probcut_store    FIXED(0, g_probcut_store)
+#define g_prune            FIXED(1, g_prune)
+#define g_pv_exact         FIXED(1, g_pv_exact)
+#define g_qgen             FIXED(1, g_qgen)
+#define g_qs_beta_narrow   FIXED(0, g_qs_beta_narrow)
+#define g_qs_chk_d1        FIXED(0, g_qs_chk_d1)
+#define g_qs_evasion_cap   FIXED(0, g_qs_evasion_cap)
+#define g_qs_lazy          FIXED(1, g_qs_lazy)
+#define g_qs_nnue          FIXED(1, g_qs_nnue)
+#define g_qs_see_margin    FIXED(0, g_qs_see_margin)
+#define g_qs_tt            FIXED(1, g_qs_tt)
+#define g_qs_ttfirst       FIXED(0, g_qs_ttfirst)
+#define g_qs_ttm_exempt    FIXED(0, g_qs_ttm_exempt)
+#define g_qsearch          FIXED(1, g_qsearch)
+#define g_quiet_hist_prune FIXED(0, g_quiet_hist_prune)
+#define g_quiet_malus_all  FIXED(0, g_quiet_malus_all)
+#define g_razor_depth      FIXED(3, g_razor_depth)
+#define g_razor_margin     FIXED(0, g_razor_margin)
+#define g_research_adj     FIXED(0, g_research_adj)
+#define g_rfp_blend        FIXED(0, g_rfp_blend)
+#define g_rfp_depth        FIXED(6, g_rfp_depth)
+#define g_rfp_margin       FIXED(60, g_rfp_margin)
+#define g_score_hyg        FIXED(1, g_score_hyg)
+#define g_se_double        FIXED(0, g_se_double)
+#define g_se_mind          FIXED(7, g_se_mind)
+#define g_see_quiet        FIXED(0, g_see_quiet)
+#define g_see_scaled       FIXED(69, g_see_scaled)
+#define g_singext          FIXED(1, g_singext)
+#define g_single_reply     FIXED(0, g_single_reply)
+#define g_sm_contempt      FIXED(1, g_sm_contempt)
+#define g_staged           FIXED(1, g_staged)
+#define g_threat_hist      FIXED(1, g_threat_hist)
+#define g_threat_hist_qs   FIXED(0, g_threat_hist_qs)
+#define g_tt_cut_bonus     FIXED(1, g_tt_cut_bonus)
+#define g_tt_deadtag       FIXED(1, g_tt_deadtag)
+#define g_tt_eval_early    FIXED(1, g_tt_eval_early)
+#define g_tt_eval_sharpen  FIXED(1, g_tt_eval_sharpen)
+#define g_tt_fh_tight      FIXED(0, g_tt_fh_tight)
+#define g_tt_keep_move     FIXED(1, g_tt_keep_move)
+#define g_tt_mate_cut      FIXED(1, g_tt_mate_cut)
+#define g_tt_ways          FIXED(1, g_tt_ways)
+#define g_ttpv_lmr         FIXED(0, g_ttpv_lmr)
+#define g_use_tt           FIXED(1, g_use_tt)
+
+static int g_fast = 0;          /* the instance of the running search */
+static int g_fast_allow = 1;
+void set_fast_search(int v) { g_fast_allow = v ? 1 : 0; }
+int get_fast_search(void) { return g_fast; }
+
+#define CFG_MAX 160
+static inline __attribute__((always_inline)) int cfg_vals(const int F, int* v)
+{
+    int n = 0;
+#define C(x) v[n++] = x;
+    C(g_alpha_raise) C(g_capt_hist) C(g_cb2) C(g_check_ext) C(g_cont_46)
+    C(g_cont_hist) C(g_cont_lmr) C(g_corr_cap) C(g_corr_full) C(g_corr_hist)
+    C(g_cutnode_lmr) C(g_cycle) C(g_cycle_pv) C(g_delta_margin)
+    C(g_eval_swing_hist) C(g_fh_blend) C(g_fut_best) C(g_fut_imp) C(g_fut_lmr)
+    C(g_fut_margin) C(g_hindsight) C(g_hist_bonus) C(g_histb_lmr_div) C(g_iir)
+    C(g_iir_weak) C(g_improving) C(g_killer_clear) C(g_killer_inherit)
+    C(g_lazy_cantwin) C(g_lazy_margin) C(g_lazy_nnue) C(g_lmp_check)
+    C(g_lmp_deep) C(g_lmp_formula) C(g_lmr_badcap) C(g_lmr_check)
+    C(g_lmr_chist) C(g_lmr_failhigh) C(g_lmr_hist) C(g_lmr_ttcap)
+    C(g_malus_shrink) C(g_multicut_score) C(g_nmp_cut) C(g_null_evalr)
+    C(g_null_nodouble) C(g_null_r50) C(g_null_verify) C(g_order_mode)
+    C(g_pawn_hist) C(g_prior_cm) C(g_probcut_cp) C(g_probcut_depth)
+    C(g_probcut_margin) C(g_probcut_mate) C(g_probcut_red) C(g_probcut_store)
+    C(g_prune) C(g_pv_exact) C(g_qgen) C(g_qs_beta_narrow) C(g_qs_chk_d1)
+    C(g_qs_evasion_cap) C(g_qs_lazy) C(g_qs_nnue) C(g_qs_see_margin)
+    C(g_qs_tt) C(g_qs_ttfirst) C(g_qs_ttm_exempt) C(g_qsearch)
+    C(g_quiet_hist_prune) C(g_quiet_malus_all) C(g_razor_depth)
+    C(g_razor_margin) C(g_research_adj) C(g_rfp_blend) C(g_rfp_depth)
+    C(g_rfp_margin) C(g_score_hyg) C(g_se_double) C(g_se_mind) C(g_see_quiet)
+    C(g_see_scaled) C(g_singext) C(g_single_reply) C(g_sm_contempt)
+    C(g_staged) C(g_threat_hist) C(g_threat_hist_qs) C(g_tt_cut_bonus)
+    C(g_tt_deadtag) C(g_tt_eval_early) C(g_tt_eval_sharpen) C(g_tt_fh_tight)
+    C(g_tt_keep_move) C(g_tt_mate_cut) C(g_tt_ways) C(g_ttpv_lmr) C(g_use_tt)
+#undef C
+    for (int i = 0; i < TN_COUNT; i++) v[n++] = g_tn[i];
+    return n;
+}
+/* Called by the root entry points before any helper thread starts. */
+static void search_pick(void)
+{
+    int now[CFG_MAX], ship[CFG_MAX];
+    int n = cfg_vals(0, now);
+    cfg_vals(1, ship);
+    g_fast = g_fast_allow && !memcmp(now, ship, (size_t)n * sizeof(int));
+}
+
+static int qsearch_0(SearchTLS*, Board*, int, int, int, int, int);
+static int qsearch_1(SearchTLS*, Board*, int, int, int, int, int);
+static int negamax_0(SearchTLS*, Board*, int, int, int, int, uint32_t, int, int, int, int, int);
+static int negamax_1(SearchTLS*, Board*, int, int, int, int, uint32_t, int, int, int, int, int);
+#define qsearch(...) (F ? qsearch_1(g_tls, __VA_ARGS__) : qsearch_0(g_tls, __VA_ARGS__))
+#define negamax(...) (F ? negamax_1(g_tls, __VA_ARGS__) : negamax_0(g_tls, __VA_ARGS__))
+
+static inline __attribute__((always_inline))
+int qsearch_body(SearchTLS* const g_tls,
+                 const int F, Board* b, int alpha, int beta, int ply, int in_chk,
+                 int hmc)
 {
     g_node_pc = __builtin_popcountll(b->occ[0] | b->occ[1]);  /* FI-115 */
     g_nodes++;
@@ -5583,7 +5940,7 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
     CS_TIME_CHECK();
     if (in_chk < 0) in_chk = in_check(b);
     if (ply >= CS_MAXPLY + 60)                       /* hard recursion guard */
-        return in_chk ? 0 : qs_static(b, ply);
+        return in_chk ? 0 : qs_static(g_tls, b, ply);
     int is_pv = (beta - alpha) > 1;
 
     /* P-44: TT probe -- before movegen AND eval, so a hit costs nothing.
@@ -5604,7 +5961,7 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
                                               * its key so in-check nodes can
                                               * see even-distance ancestors */
         g_path[ply] = key;
-        if (in_chk && hmc >= 4 && is_repetition(key, ply, hmc))
+        if (in_chk && hmc >= 4 && is_repetition(g_tls, key, ply, hmc))
             return draw_score(b);            /* perpetual-check lines */
     }
     int tt_eval = TT_EVAL_NONE;      /* FI-03: cached static eval, if any */
@@ -5650,6 +6007,7 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
                                   * beat the PRE-narrow alpha as EXACT */
 
     int color = b->turn, best, stand = 0, raw_stand = 0;
+    CfKeys cfk = { 0, 0, 0 };  /* set by qs_stand_eval when the net ran */
     int qlz = 0;               /* QS_LAZY: stand is the cheap bound, so no
                                 * TT entry of this node may carry it */
     uint32_t moves[256];
@@ -5662,7 +6020,7 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
         if (n == 0) {                                /* checkmate */
             if (use_qtt) {                           /* FI-54: permanent fact */
                 SIG_SYNC(b);
-                tt_store_terminal(tt_slot(key), key,
+                tt_store_terminal(g_tls, tt_slot(key), key,
                                   -CS_INF + ply, ply);
             }
             return -CS_INF + ply;
@@ -5677,14 +6035,15 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
          * no legal move at all is still a 0 draw, never an eval.
          * VALUE-IDENTICAL to the v35 path at every node => node-identical. */
         stand = (tt_eval != TT_EVAL_NONE) ? tt_eval    /* FI-03: exact cache */
-                    : qs_stand_eval(b, ply, alpha, beta, &qlz);  /* QS_NNUE */
+                    : qs_stand_eval(g_tls, b, ply, alpha, beta, &qlz, &cfk); /* QS_NNUE */
         raw_stand = qlz ? TT_EVAL_NONE   /* QS_LAZY: never cached */
                         : stand;         /* FI-30: the FI-03 store stays RAW */
         if (g_corr_full && qs_nn_on() && !qlz    /* CORR_FULL: the tables */
                 && stand > -MATE_THRESH && stand < MATE_THRESH)  /* learn the
                                                   * NET's gap; an HCE stand-pat
                                                   * is on another scale */
-            stand += corr_full_get(b);           /* (raw stays raw) */
+            stand += corr_full_read(g_tls, b->turn,     /* (raw stays raw) */
+                                    tt_eval != TT_EVAL_NONE ? cf_keys(b) : cfk);
         stand = qs_sharpen_stand(stand, qs_sh_flag, qs_sh_val);   /* FB-40 */
         if (stand >= beta) {                         /* fail-soft stand-pat */
             if (has_legal_quiet(b) || gen_noisy(b, moves) > 0) {
@@ -5692,7 +6051,7 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
                 if (use_qtt && !CS_UNWINDING() && !qlz)   /* P-44: cache the
                                                   * cutoff (QS_LAZY: not a
                                                   * cheap bound) */
-                    qs_tt_store(qslot, key, stand, ply, 0, TT_LOWER, raw_stand, 0);
+                    qs_tt_store(g_tls, qslot, key, stand, ply, 0, TT_LOWER, raw_stand, 0);
                 return stand;
             }
             SM_TALLY(b);
@@ -5715,11 +6074,7 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
                 if (mover > victim && !is_ttm) { /* Q-02; word untagged (tag 0
                                                   * from move_from_key) so the
                                                   * loop would fresh-SEE too */
-                    int from = m & 63, to = (m >> 6) & 63;
-                    if (see(b->pawns, b->knights, b->bishops, b->rooks,
-                            b->queens, b->kings, b->occ[WHITE], b->occ[BLACK],
-                            color, from, to, (m & MV_BIT_EP) ? 1 : 0)
-                            < -g_qs_see_margin)                /* FI-90 */
+                    if (!see_ge(b, m, -g_qs_see_margin))       /* FI-90 */
                         go = 0;
                 }
                 if (go && !is_ttm
@@ -5733,7 +6088,7 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
                 Board c = *b;
                 apply_move(&c, m);
                 TT_PREFETCH(c.key);              /* FI-17 */
-                if (qs_nn_on()) nn_push(ply, b, &c, m);   /* QS_NNUE */
+                if (qs_nn_on()) nn_push(g_tls->nn, ply, b, &c, m);   /* QS_NNUE */
                 int child_hmc = (victim
                                  || ((m >> MV_SHIFT_MOVER) & 7) == PT_PAWN
                                  || is_promo) ? 0 : hmc + 1;
@@ -5741,7 +6096,7 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
                                  child_hmc);
                 if (CS_UNWINDING()) return 0;
                 if (is_pv && v > alpha && v < beta)
-                    pv_store(ply, m);            /* PV-01 */
+                    pv_store(g_tls, ply, m);            /* PV-01 */
                 if (v > best) { best = v; bm = m; }
                 if (v > alpha) alpha = v;
                 if (alpha >= beta) {             /* cutoff: NO movegen at all.
@@ -5751,7 +6106,7 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
                                                   * eval kept, FI-52 tag 0) */
                     PC_RESYNC(b);
                     if (use_qtt && !CS_UNWINDING())
-                        qs_tt_store(qslot, key, best, ply, bm, TT_LOWER,
+                        qs_tt_store(g_tls, qslot, key, best, ply, bm, TT_LOWER,
                                     raw_stand, 0);
                     return best;
                 }
@@ -5797,20 +6152,21 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
             return g_sm_contempt ? draw_score(b) : 0;  /* FB-48: stalemate */
         }
         stand = (tt_eval != TT_EVAL_NONE) ? tt_eval    /* FI-03: exact cache */
-                    : qs_stand_eval(b, ply, alpha, beta, &qlz);  /* QS_NNUE */
+                    : qs_stand_eval(g_tls, b, ply, alpha, beta, &qlz, &cfk); /* QS_NNUE */
         raw_stand = qlz ? TT_EVAL_NONE   /* QS_LAZY: never cached */
                         : stand;         /* FI-30: the FI-03 store stays RAW */
         if (g_corr_full && qs_nn_on() && !qlz    /* CORR_FULL: the tables */
                 && stand > -MATE_THRESH && stand < MATE_THRESH)  /* learn the
                                                   * NET's gap; an HCE stand-pat
                                                   * is on another scale */
-            stand += corr_full_get(b);           /* (raw stays raw) */
+            stand += corr_full_read(g_tls, b->turn,     /* (raw stays raw) */
+                                    tt_eval != TT_EVAL_NONE ? cf_keys(b) : cfk);
         stand = qs_sharpen_stand(stand, qs_sh_flag, qs_sh_val);   /* FB-40 */
         if (stand >= beta) {                         /* fail-soft stand-pat */
             PC_RESYNC(b);
             if (use_qtt && !CS_UNWINDING() && !qlz)  /* P-44: cache the cutoff
                                                   * (QS_LAZY: not a cheap bound) */
-                qs_tt_store(qslot, key, stand, ply, 0, TT_LOWER, raw_stand, 0);
+                qs_tt_store(g_tls, qslot, key, stand, ply, 0, TT_LOWER, raw_stand, 0);
             return stand;
         }
         if (stand > alpha) alpha = stand;
@@ -5822,13 +6178,15 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
     /* CB-01 (g): plies past the killer table read the LAST slot, not the
      * root's (the old clamp-to-0 ordered deep qsearch with root killers). */
     int msc[256];                    /* FI-02.4: lazy pick, no up-front sort */
-    order_moves(b, moves, n,
+    order_moves(g_tls, b, moves, n,
                 ply < CS_MAXPLY ? ply : (g_score_hyg ? CS_MAXPLY - 1 : 0),
                 0, tt_move, msc, NULL, NULL, NULL, NULL, NULL,
                 (in_chk && g_threat_hist && g_threat_hist_qs)
-                    ? opp_threats(b) : 0);                /* THREAT_HIST_QS */
+                    ? opp_threats(b) : 0,                 /* THREAT_HIST_QS */
+                !in_chk && !g_qs_ttm_exempt);   /* the loop skips SEE losers */
+    int picked = 0;                  /* moves[0 .. picked-1] are in order */
     for (int i = 0; i < n; i++) {
-        uint32_t m = pick_next(moves, msc, i, n);
+        uint32_t m = i < picked ? moves[i] : pick_next(moves, msc, i, n);
         if (qs_ttdone && (m & 0x7FFF) == tt_move)
             continue;      /* FI-67: searched before the loop. Dedup only when
                             * actually searched -- a gate-out falls through to
@@ -5860,12 +6218,7 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
                     int tag = (m >> 22) & 3;
                     int neg = (tag == 2);
                     if (tag == 0) {
-                        int from = m & 63, to = (m >> 6) & 63;
-                        neg = see(b->pawns, b->knights, b->bishops, b->rooks,
-                                  b->queens, b->kings, b->occ[WHITE],
-                                  b->occ[BLACK],
-                                  color, from, to, (m & MV_BIT_EP) ? 1 : 0)
-                              < -g_qs_see_margin;              /* FI-90 */
+                        neg = !see_ge(b, m, -g_qs_see_margin);   /* FI-90 */
                     }
                     if (neg) continue;               /* skip losing captures */
                 }
@@ -5881,16 +6234,26 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
         }
         uint64_t pk = key_after_approx(b, m);        /* see negamax */
         TT_PREFETCH(pk);
+        /* ... and the next move's: only one ahead. Prefetching every child was
+         * tried and lost, most captures never get their turn. */
+        if (i + 1 < n) {
+            uint32_t nx = pick_next(moves, msc, i + 1, n);
+            picked = i + 2;
+            if (msc[i + 1] > 0) {                    /* not a SEE loser */
+                uint64_t nk = key_after_approx(b, nx);
+                TT_PREFETCH(nk);
+            }
+        }
         Board c = *b;
         apply_move(&c, m);
         if (c.key != pk) TT_PREFETCH(c.key);         /* FI-17 */
-        if (qs_nn_on()) nn_push(ply, b, &c, m);      /* QS_NNUE */
+        if (qs_nn_on()) nn_push(g_tls->nn, ply, b, &c, m);      /* QS_NNUE */
         int child_hmc = (victim || ((m >> MV_SHIFT_MOVER) & 7) == PT_PAWN
                          || is_promo) ? 0 : hmc + 1;
         int v = -qsearch(&c, -beta, -alpha, ply + 1, in_check(&c), child_hmc);
         if (CS_UNWINDING()) return 0;                /* v is garbage: unwind */
         if (is_pv && v > alpha && v < beta)          /* PV-01: in-window best */
-            pv_store(ply, m);
+            pv_store(g_tls, ply, m);
         if (v > best) { best = v; bm = m; }
         if (v > alpha) alpha = v;
         if (alpha >= beta) break;
@@ -5903,14 +6266,16 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
         int flag = (best <= alpha_orig) ? TT_UPPER
                  : (best >= beta)       ? TT_LOWER : TT_EXACT;
         PC_RESYNC(b);
-        qs_tt_store(qslot, key, best, ply, bm, flag,
+        qs_tt_store(g_tls, qslot, key, best, ply, bm, flag,
                     in_chk ? TT_EVAL_NONE : raw_stand,   /* FI-03: RAW eval */
                     (g_qs_chk_d1 && in_chk) ? 1 : 0);    /* FI-52: depth-1 tag */
     }
     return best;
 }
 
-static int negamax(Board* b, int depth, int alpha, int beta, int ply,
+static inline __attribute__((always_inline))
+int negamax_body(SearchTLS* const g_tls,
+                 const int F, Board* b, int depth, int alpha, int beta, int ply,
                    uint32_t prev12, int in_chk, int hmc, int chk, int srb,
                    int cutnode)
 {
@@ -5933,7 +6298,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
      * future extensions may push ply past the root depth. g_killers is
      * sized [CS_MAXPLY] and g_path [CS_MAXPLY+8]; stop strictly below. */
     if (ply >= CS_MAXPLY)
-        return in_chk ? 0 : (g_use_nnue ? nn_eval(b, ply) : eval_full_stm(b));
+        return in_chk ? 0 : (g_use_nnue ? nn_eval(g_tls->nn, b, ply) : eval_full_stm(b));
     if (g_killer_clear)                  /* KILLER_CLEAR: ply+2 < CS_MAXPLY+8 */
         g_killers[ply + 2][0] = g_killers[ply + 2][1] = 0;
 
@@ -5948,7 +6313,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         return draw_score(b);
     uint64_t key = board_key(b);
     g_path[ply] = key;
-    if (hmc >= 4 && is_repetition(key, ply, hmc))
+    if (hmc >= 4 && is_repetition(g_tls, key, ply, hmc))
         return draw_score(b);
     /* FI-29: the side to move can FORCE a repetition with one reversible
      * move -- bound the node by the contempt draw one search earlier.
@@ -5962,7 +6327,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         /* (not in a singular exclusion search: the forcing move could be
          * the excluded one) */
         int d = draw_score(b);
-        if (alpha < d && upcoming_repetition(b, key, ply, hmc)) {
+        if (alpha < d && upcoming_repetition(g_tls, b, key, ply, hmc)) {
             cyc_pv = g_cycle_pv && (beta - alpha) > 1;
             alpha = d;
             if (alpha >= beta) return alpha;
@@ -5985,7 +6350,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
 
     if (depth <= 0) {
         int v = g_qsearch ? qsearch(b, alpha, beta, ply, in_chk, hmc)
-                          : qs_static(b, ply);
+                          : qs_static(g_tls, b, ply);
         if (cyc_pv && g_cycle_pv > 1 && v < alpha)
             v = alpha;                   /* CYCLE_PV 2: alpha is the draw the
                                           * FI-29 raise claimed */
@@ -6061,7 +6426,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                                      && !((occa >> t) & 1)
                                      && !(pawnmv && ((f ^ t) & 7));  /* ep */
                             if (quiet && ((b->occ[b->turn] >> f) & 1))
-                                hist_update(b->turn, (f << 6) | t,
+                                hist_update(g_tls, b->turn, (f << 6) | t,
                                             hist_bonus(depth),   /* HIST_BONUS */
                                             g_threat_hist ? opp_threats(b) : 0);
                         }
@@ -6108,6 +6473,8 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
     int want_eval = !in_chk && (!is_pv || g_improving);
     int lazy_used = 0;                   /* FI-106: this eval is the BOUND */
     int static_eval;
+    CfKeys cfk = { 0, 0, 0 };
+    int cfk_set = 0;
     if (!want_eval) {
         static_eval = 0;
     } else if (tt_eval != TT_EVAL_NONE) {
@@ -6127,7 +6494,8 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             static_eval = cheap;
             lazy_used = 1;
         } else {
-            static_eval = nn_eval(b, ply);
+            if (g_corr_full == 3) { cfk = cf_keys_touch(g_tls, b); cfk_set = 1; }
+            static_eval = nn_eval(g_tls->nn, b, ply);
         }
     } else {
         static_eval = eval_full_stm(b);
@@ -6158,7 +6526,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                     || (g_tt_deadtag && TT_PC(cur) && TT_DEAD(cur))
                     || TT_DEPTH(cur) <= 0)) {
             SIG_SYNC(b);                 /* no child ran yet: the count is right */
-            tt_store_raw(tte, key, 0, 0, -1, TT_NOBOUND, store_eval, ttpv);
+            tt_store_raw(g_tls, tte, key, 0, 0, -1, TT_NOBOUND, store_eval, ttpv);
         }
     }
 
@@ -6183,12 +6551,11 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
      * static_eval stays raw for the TT; ceval is static_eval in every other
      * mode, so they are unchanged. */
     int ceval = static_eval;
-    CfKeys cfk = { 0, 0, 0 };
     const int cf3 = g_corr_full == 3 && want_eval && !lazy_used && !in_chk
                     && static_eval > -MATE_THRESH && static_eval < MATE_THRESH;
     if (cf3) {
-        cfk = cf_keys(b);
-        ceval += corr_full_read(b->turn, cfk);
+        if (!cfk_set) cfk = cf_keys(b);
+        ceval += corr_full_read(g_tls, b->turn, cfk);
     }
 
     /* P-04: record this ply's eval and compare to our own two plies ago.
@@ -6217,7 +6584,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             && g_seval[ply - 1] != SEVAL_NONE) {         /* EVAL_SWING_HIST */
         int sw = -(static_eval + g_seval[ply - 1]) / 2;
         sw = sw < EVH_MIN ? EVH_MIN : sw > EVH_MAX ? EVH_MAX : sw;
-        hist_update(b->turn ^ 1, (int)prev12, sw,
+        hist_update(g_tls, b->turn ^ 1, (int)prev12, sw,
                     g_threat_hist ? g_thr[ply - 1] : 0);   /* parent's map */
     }
 
@@ -6248,7 +6615,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
     }
     if (g_corr_full && g_corr_full != 3 && want_eval && !lazy_used  /* CORR_FULL */
             && prune_eval > -MATE_THRESH && prune_eval < MATE_THRESH)
-        prune_eval += corr_full_get(b);
+        prune_eval += corr_full_get(g_tls, b);
 
     /* --- pre-move pruning (non-PV, not in check) ------------------- */
     if (g_prune && !is_pv && !in_chk && abs(beta) < MATE_THRESH) {
@@ -6289,7 +6656,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             if (g_use_nnue)                  /* FI-15: null moves no pieces --
                                               * propagate the slot; nn_eval
                                               * swaps perspectives via turn */
-                nn_push_null(ply);           /* (lazy: copied on first read) */
+                nn_push_null(g_tls->nn, ply);           /* (lazy: copied on first read) */
             g_pq[ply + 1] = 0;               /* PRIOR_CM: no prior move */
             int ns = -negamax(&c, depth - 1 - R, -beta, -beta + 1, ply + 1,
                               0xFFFFFFFF, 0, 0, chk, srb,
@@ -6326,7 +6693,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                          * FI-104 marker that the note calls sticky. The bit
                          * has a reader only with TTPV_LMR on. */
                         if (!g_cb2) {
-                            tt_store_raw(tte, key, ns, 0, depth, TT_LOWER,
+                            tt_store_raw(g_tls, tte, key, ns, 0, depth, TT_LOWER,
                                          store_eval, ttpv);   /* FI-106 */
                         } else {
                             /* CB-02(a)/FB-22: obey the replacement policy;
@@ -6338,14 +6705,14 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                                 if (depth >= TT_DEPTH(cur)
                                     && !tt_exact_shield(cur, depth,
                                                         TT_LOWER))  /* FI-48 */
-                                    tt_store_raw(tte, key, ns,
+                                    tt_store_raw(g_tls, tte, key, ns,
                                                  TT_MOVE(cur) & 0x7FFF,
                                                  depth, TT_LOWER,
                                                  store_eval, ttpv);
                             } else if (TT_GEN(cur) != (int)(uint16_t)g_gen
                                        || depth >= TT_DEPTH(cur)
                                                    + tt_exact_bonus(cur)) {
-                                tt_store_raw(tte, key, ns, 0, depth,
+                                tt_store_raw(g_tls, tte, key, ns, 0, depth,
                                              TT_LOWER, store_eval, ttpv);
                             }
                         }
@@ -6372,14 +6739,14 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
              * already its "none" sentinel -- captures order on MVV-LVA/SEE
              * (plus capture history under CAPT_HIST) anyway, so the counter
              * slot buys nothing here. */
-            order_moves(b, pcm, npc, ply, 0, tt_move, NULL, NULL, NULL, NULL,
-                        NULL, NULL, 0);
+            order_moves(g_tls, b, pcm, npc, ply, 0, tt_move, NULL, NULL, NULL, NULL,
+                        NULL, NULL, 0, 0);
             for (int i = 0; i < npc; i++) {
                 uint32_t m = pcm[i] & 0x3FFFFF;
                 Board c = *b;
                 apply_move(&c, m);
                 int gc = in_check(&c);
-                if (g_use_nnue) nn_push(ply, b, &c, m);
+                if (g_use_nnue) nn_push(g_tls->nn, ply, b, &c, m);
                 /* stage 1: cheap filter */
                 int v = -qsearch(&c, -pbeta, -pbeta + 1, ply + 1, gc, 0);
                 if (CS_UNWINDING()) return 0;
@@ -6407,7 +6774,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                             : (TT_GEN(cur) != (int)(uint16_t)g_gen
                                || TT_DEPTH(cur) + tt_exact_bonus(cur) <= pd)) {
                         PC_RESYNC(b);
-                        tt_store_raw(tte, key,
+                        tt_store_raw(g_tls, tte, key,
                                      v >= MATE_THRESH ? v + ply : v,
                                      m & 0x7FFF, pd, TT_LOWER, store_eval,
                                      ttpv);
@@ -6506,7 +6873,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
     int msc[256];                    /* FI-02.4: lazy-pick scores */
     int n = 0, sr_ext = 0;
     if (staged) {
-        stager_init(&st, b, ply, counter_key, tt_move, ch1, ch2, phr,
+        stager_init(g_tls, &st, b, ply, counter_key, tt_move, ch1, ch2, phr,
                     ch4w, ch6w, thr);
     } else {
         n = gen_legal(b, moves);
@@ -6515,7 +6882,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             int tv = in_chk ? -CS_INF + ply
                             : (g_sm_contempt ? draw_score(b) : 0);   /* FB-48 */
             PC_RESYNC(b);
-            tt_store_terminal(tte, key, tv, ply);    /* FI-54 */
+            tt_store_terminal(g_tls, tte, key, tv, ply);    /* FI-54 */
             return tv;
         }
         /* P-43: single-reply extension -- node-level, fires when this node
@@ -6527,13 +6894,13 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
              * array move-for-move at every eligible node. */
             uint32_t ref[256];
             for (int i = 0; i < n; i++) ref[i] = moves[i];
-            order_moves(b, ref, n, ply, counter_key, tt_move, NULL, ch1, ch2,
-                        phr, ch4w, ch6w, thr);
+            order_moves(g_tls, b, ref, n, ply, counter_key, tt_move, NULL, ch1, ch2,
+                        phr, ch4w, ch6w, thr, 0);
             Stager vs;
-            stager_init(&vs, b, ply, counter_key, tt_move, ch1, ch2, phr,
+            stager_init(g_tls, &vs, b, ply, counter_key, tt_move, ch1, ch2, phr,
                         ch4w, ch6w, thr);
             for (int i = 0; i < n; i++) {
-                uint32_t sm = stager_next(&vs);
+                uint32_t sm = stager_next(g_tls, &vs);
                 /* FI-02.3 tags live in bits 22-23 of order_moves' output;
                  * the staged stream never sets them -- compare payload. */
                 if ((sm & 0x3FFFFF) != (ref[i] & 0x3FFFFF)) {
@@ -6542,14 +6909,14 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                     abort();
                 }
             }
-            if (stager_next(&vs) != 0) {
+            if (stager_next(g_tls, &vs) != 0) {
                 fprintf(stderr, "P-23 VERIFY: staged stream longer than "
                         "gen_legal (n=%d)\n", n);
                 abort();
             }
         }
-        order_moves(b, moves, n, ply, counter_key, tt_move, msc, ch1, ch2, phr,
-                    ch4w, ch6w, thr);
+        order_moves(g_tls, b, moves, n, ply, counter_key, tt_move, msc, ch1, ch2, phr,
+                    ch4w, ch6w, thr, 0);
     }
 
     int color = b->turn, best = -CS_INF;
@@ -6580,8 +6947,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                 && best > -MATE_THRESH
                 && prune_eval + g_fut_margin
                    + fut_imp <= alpha);
-            st.qlimit = (lmp_lim < 999 && best > -MATE_THRESH) ? lmp_lim - nq : 0;
-            m = stager_next(&st);
+            m = stager_next(g_tls, &st);
             /* FUT_BEST: raise only once the stager has really dropped a
              * futile quiet, as the unstaged path raises at its `continue`.
              * prune_eval, alpha and the margin are fixed at a depth-1
@@ -6631,32 +6997,41 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                 continue;          /* XFUT: provably no check => futility-pruned unmade */
             }
         }
-        uint64_t pk = key_after_approx(b, m);        /* prefetch before the */
-        TT_PREFETCH(pk);                             /* make, not after it  */
-        Board c = *b;
-        apply_move(&c, m);
-        if (c.key != pk) TT_PREFETCH(c.key);         /* FI-17 */
-        /* From the second move on, answer from the node's CheckInfo: an
-         * ordinary move (no promotion, no ep, not the king, not a discovery
-         * candidate) checks iff it lands on a checking square of its type.
-         * The first move takes the scan: many nodes cut on it. */
-        int gives_check;
+        /* The check test without the make: an ordinary move (no promotion, no
+         * ep, not the king, not a discovery candidate) checks iff it lands on
+         * a checking square of its type. The first move takes the scan after
+         * the make instead: many nodes cut on it. -1 = ask after the make. */
+        int gives_check = -1;
         if (i >= 1 && !ci_state) { check_info(b, &ci); ci_state = 1; }
         if (ci_state && ci.ok && mover != PT_KING
                 && !(m & (0x7000u | MV_BIT_EP)) && !(ci.dc & (1ULL << (m & 63))))
             gives_check = (int)((ci.chk[mover] >> ((m >> 6) & 63)) & 1);
-        else
-            gives_check = in_check(&c);
 
         /* FI-38: prune a SEE-losing capture whose loss exceeds K per ply of
-         * depth. Re-SEE'd here because the stager/tag only records the sign. */
-        if (g_see_scaled && badcap && !is_pv && !in_chk && !gives_check
-                && depth <= 6 && best > -MATE_THRESH
-                && see(b->pawns, b->knights, b->bishops, b->rooks,
-                       b->queens, b->kings, b->occ[WHITE], b->occ[BLACK],
-                       b->turn, m & 63, (m >> 6) & 63,
-                       (m & MV_BIT_EP) ? 1 : 0) < -g_see_scaled * depth)
+         * depth -- before its table line, its copy and its make are paid for,
+         * whenever the check test needed none of them. */
+        const int see_prune = g_see_scaled && badcap && !is_pv && !in_chk
+                              && depth <= 6 && best > -MATE_THRESH;
+        if (see_prune && gives_check == 0
+                && !see_ge(b, m, -g_see_scaled * depth))
             continue;
+
+        uint64_t pk = key_after_approx(b, m);        /* prefetch before the */
+        TT_PREFETCH(pk);                             /* make, not after it  */
+        uint32_t nx = staged ? stager_peek(&st) : 0;
+        if (nx) {
+            uint64_t nk = key_after_approx(b, nx);
+            TT_PREFETCH(nk);
+        }
+        Board c = *b;
+        apply_move(&c, m);
+        if (c.key != pk) TT_PREFETCH(c.key);         /* FI-17 */
+        if (gives_check < 0) {
+            gives_check = in_check(&c);
+            if (see_prune && !gives_check
+                    && !see_ge(b, m, -g_see_scaled * depth))
+                continue;
+        }
 
         /* FI-38 quiets half: prune a quiet move that hangs more than
          * K2 * depth^2 on its destination square. A Chess960 castle (king
@@ -6673,7 +7048,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
 
         if (g_quiet_hist_prune && quiet && !is_pv && !in_chk && !gives_check
                 && depth <= QHP_DEPTH && best > -MATE_THRESH) {  /* QUIET_HIST_PRUNE */
-            int hs = *hist_ref(b->turn, ((m & 63) << 6) | ((m >> 6) & 63), thr);
+            int hs = *hist_ref(g_tls, b->turn, ((m & 63) << 6) | ((m >> 6) & 63), thr);
             int ck = cont_pc(color, m);
             if (ch1) hs += ch1[ck];
             if (ch2) hs += ch2[ck];
@@ -6725,7 +7100,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             if (g_ttpv_lmr && ttpv && R) R--;             /* FI-104 */
             if (g_improving && !improving) R++;      /* P-04: sharpen declining lines */
             if (g_lmr_chist && quiet) {              /* LMR_CHIST */
-                int hs = *hist_ref(b->turn, ((m & 63) << 6) | ((m >> 6) & 63), thr);
+                int hs = *hist_ref(g_tls, b->turn, ((m & 63) << 6) | ((m >> 6) & 63), thr);
                 if (ch1 || ch2) {
                     int ck = cont_pc(color, m);
                     if (ch1) hs += ch1[ck];
@@ -6738,7 +7113,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             } else if (g_lmr_hist && quiet) {        /* FI-04: history nudge --
                                                       * quiet-only butterfly
                                                       * table (FI-64 gate) */
-                int adj = *hist_ref(b->turn, ((m & 63) << 6) | ((m >> 6) & 63), thr)
+                int adj = *hist_ref(g_tls, b->turn, ((m & 63) << 6) | ((m >> 6) & 63), thr)
                         / g_lmr_hist;
                 if (adj > 1) adj = 1; else if (adj < -1) adj = -1;
                 R -= adj;
@@ -6758,7 +7133,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
 
         if (g_use_nnue)      /* FI-15: child accumulator (after every prune
                               * gate above -- pruned moves never pay) */
-            nn_push(ply, b, &c, m);
+            nn_push(g_tls->nn, ply, b, &c, m);
         if (g_cont_hist)     /* CONT_HIST: the move entering ply+1 (after
                               * the prune gates, like the accumulator) */
             g_ctx[ply + 1] = (uint16_t)(cont_pc(color, m) + 1);
@@ -6803,7 +7178,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                                                       * the last (re)search was
                                                       * full-window, so the
                                                       * child line is fresh */
-            pv_store(ply, m);
+            pv_store(g_tls, ply, m);
 
         if (v > best) { best = v; best_move = m; }
         if (g_alpha_raise && is_pv && v > alpha && v < beta && depth > 2
@@ -6819,16 +7194,16 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                                                       * every other searched
                                                       * capture loses */
                 int bonus = depth * depth;           /* not HIST_BONUS: see there */
-                if (victim) cont_update(capth_slot(color, m), bonus);
+                if (victim) cont_update(capth_slot(g_tls, color, m), bonus);
                 for (int q = 0; q < nct; q++)
                     if ((caps_tried[q] & 0x7FFF) != (m & 0x7FFF))
-                        cont_update(capth_slot(color, caps_tried[q]), -bonus);
+                        cont_update(capth_slot(g_tls, color, caps_tried[q]), -bonus);
             }
             if (quiet) {
                 int bonus = hist_bonus(depth);       /* HIST_BONUS */
-                hist_update(color, fromto, bonus, thr);
+                hist_update(g_tls, color, fromto, bonus, thr);
                 for (int q = 0; q < nq - 1; q++)
-                    hist_update(color, quiets[q],
+                    hist_update(g_tls, color, quiets[q],
                                 g_malus_shrink ? -(bonus * 8 / (8 + q))
                                                : -bonus, thr);   /* MALUS_SHRINK */
                 if (ch1w || ch2w || phr || ch4w) {   /* CONT_HIST / PAWN_HIST:
@@ -6858,7 +7233,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                  * counter write (those stay quiet-only). */
                 int bonus = hist_bonus(depth);       /* HIST_BONUS */
                 for (int q = 0; q < nq; q++)
-                    hist_update(color, quiets[q], -bonus, thr);
+                    hist_update(g_tls, color, quiets[q], -bonus, thr);
                 for (int q = 0; q < nq && (ch1w || ch2w || phr || ch4w); q++) {
                     if (ch1w) cont_update(&ch1w[quiets_ck[q]], -bonus);
                     if (ch2w) cont_update(&ch2w[quiets_ck[q]], -bonus);
@@ -6884,7 +7259,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         int tv = in_chk ? -CS_INF + ply
                         : (g_sm_contempt ? draw_score(b) : 0);       /* FB-48 */
         PC_RESYNC(b);
-        tt_store_terminal(tte, key, tv, ply);        /* FI-54 */
+        tt_store_terminal(g_tls, tte, key, tv, ply);        /* FI-54 */
         return tv;
     }
 
@@ -6894,7 +7269,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                                 * CB-02 null-verify re-search: it re-enters
                                 * THIS node, which would credit twice */
             && !CS_UNWINDING())
-        hist_update(color ^ 1, (int)prev12, hist_bonus(depth),   /* HIST_BONUS */
+        hist_update(g_tls, color ^ 1, (int)prev12, hist_bonus(depth),   /* HIST_BONUS */
                     g_threat_hist ? g_thr[ply - 1] : 0);   /* parent's map */
 
     /* FH_BLEND: pull a non-mate fail-high toward beta, weighted by depth */
@@ -6943,7 +7318,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                  * versa. This is Stockfish's rule. */
                 && ((best < static_eval && flag != TT_LOWER)
                     || (best > static_eval && flag != TT_UPPER)))
-            corr_update(b, best - static_eval, depth);
+            corr_update(g_tls, b, best - static_eval, depth);
         if (g_corr_full && g_corr_full != 3 && want_eval && !lazy_used && !in_chk  /* CORR_FULL */
                 && !excluded
                 && !(best_move && (((best_move >> MV_SHIFT_VICTIM) & 7)
@@ -6951,7 +7326,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                 && best > -MATE_THRESH && best < MATE_THRESH
                 && ((best < static_eval && flag != TT_LOWER)
                     || (best > static_eval && flag != TT_UPPER)))
-            corr_full_update(b->turn, cf_keys(b), best - static_eval, depth);
+            corr_full_update(g_tls, b->turn, cf_keys(b), best - static_eval, depth);
         if (cf3 && !excluded                                   /* mode 3 */
                 && best > -MATE_THRESH && best < MATE_THRESH
                 && !(best > alpha_orig
@@ -6959,7 +7334,7 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
                          || ((best_move >> 12) & 7)))
                 && ((best < ceval && flag != TT_LOWER)
                     || (best > ceval && flag != TT_UPPER)))
-            corr_full_update(b->turn, cfk, best - ceval, depth);
+            corr_full_update(g_tls, b->turn, cfk, best - ceval, depth);
         int replace = (cur_key == key)
                     ? (TT_DEPTH(cur) <= depth + ar_cut
                        && !tt_exact_shield(cur, depth, flag))   /* FI-48 */
@@ -6978,12 +7353,132 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
             if (g_tt_keep_move && flag == TT_UPPER)  /* TT_KEEP_MOVE */
                 sm = cur_key == key ? TT_MOVE(cur) & 0x7FFF : 0;
             PC_RESYNC(b);
-            tt_store_raw(tte, key, sv, sm, depth, flag,
+            tt_store_raw(g_tls, tte, key, sv, sm, depth, flag,
                          store_eval, ttpv);                       /* FI-104 */
         }
     }
     return best;
 }
+
+static int qsearch_0(SearchTLS* g_tls, Board* b, int alpha, int beta, int ply,
+                     int in_chk, int hmc)
+{ return qsearch_body(g_tls, 0, b, alpha, beta, ply, in_chk, hmc); }
+static int qsearch_1(SearchTLS* g_tls, Board* b, int alpha, int beta, int ply,
+                     int in_chk, int hmc)
+{ return qsearch_body(g_tls, 1, b, alpha, beta, ply, in_chk, hmc); }
+#define NEGAMAX_INST(NAME, F)                                                 \
+static int NAME(SearchTLS* g_tls, Board* b, int depth, int alpha, int beta,   \
+                int ply, uint32_t prev12, int in_chk, int hmc, int chk,         \
+                int srb, int cutnode)                                         \
+{ return negamax_body(g_tls, F, b, depth, alpha, beta, ply, prev12, in_chk, hmc,     \
+                      chk, srb, cutnode); }
+NEGAMAX_INST(negamax_0, 0)
+NEGAMAX_INST(negamax_1, 1)
+#undef NEGAMAX_INST
+/* the root and everything below read the switches again */
+#undef qsearch
+#undef negamax
+#undef g_tn
+#undef g_alpha_raise
+#undef g_capt_hist
+#undef g_cb2
+#undef g_check_ext
+#undef g_cont_46
+#undef g_cont_hist
+#undef g_cont_lmr
+#undef g_corr_cap
+#undef g_corr_full
+#undef g_corr_hist
+#undef g_cutnode_lmr
+#undef g_cycle
+#undef g_cycle_pv
+#undef g_delta_margin
+#undef g_eval_swing_hist
+#undef g_fh_blend
+#undef g_fut_best
+#undef g_fut_imp
+#undef g_fut_lmr
+#undef g_fut_margin
+#undef g_hindsight
+#undef g_hist_bonus
+#undef g_histb_lmr_div
+#undef g_iir
+#undef g_iir_weak
+#undef g_improving
+#undef g_killer_clear
+#undef g_killer_inherit
+#undef g_lazy_cantwin
+#undef g_lazy_margin
+#undef g_lazy_nnue
+#undef g_lmp_check
+#undef g_lmp_deep
+#undef g_lmp_formula
+#undef g_lmr_badcap
+#undef g_lmr_check
+#undef g_lmr_chist
+#undef g_lmr_failhigh
+#undef g_lmr_hist
+#undef g_lmr_ttcap
+#undef g_malus_shrink
+#undef g_multicut_score
+#undef g_nmp_cut
+#undef g_null_evalr
+#undef g_null_nodouble
+#undef g_null_r50
+#undef g_null_verify
+#undef g_order_mode
+#undef g_pawn_hist
+#undef g_prior_cm
+#undef g_probcut_cp
+#undef g_probcut_depth
+#undef g_probcut_margin
+#undef g_probcut_mate
+#undef g_probcut_red
+#undef g_probcut_store
+#undef g_prune
+#undef g_pv_exact
+#undef g_qgen
+#undef g_qs_beta_narrow
+#undef g_qs_chk_d1
+#undef g_qs_evasion_cap
+#undef g_qs_lazy
+#undef g_qs_nnue
+#undef g_qs_see_margin
+#undef g_qs_tt
+#undef g_qs_ttfirst
+#undef g_qs_ttm_exempt
+#undef g_qsearch
+#undef g_quiet_hist_prune
+#undef g_quiet_malus_all
+#undef g_razor_depth
+#undef g_razor_margin
+#undef g_research_adj
+#undef g_rfp_blend
+#undef g_rfp_depth
+#undef g_rfp_margin
+#undef g_score_hyg
+#undef g_se_double
+#undef g_se_mind
+#undef g_see_quiet
+#undef g_see_scaled
+#undef g_singext
+#undef g_single_reply
+#undef g_sm_contempt
+#undef g_staged
+#undef g_threat_hist
+#undef g_threat_hist_qs
+#undef g_tt_cut_bonus
+#undef g_tt_deadtag
+#undef g_tt_eval_early
+#undef g_tt_eval_sharpen
+#undef g_tt_fh_tight
+#undef g_tt_keep_move
+#undef g_tt_mate_cut
+#undef g_tt_ways
+#undef g_ttpv_lmr
+#undef g_use_tt
+#undef FIXED
+#define negamax(...) (g_fast ? negamax_1(g_tls, __VA_ARGS__) : negamax_0(g_tls, __VA_ARGS__))
 
 /* --- Phase-3 step 6: per-move / per-iteration entry points ------------- *
  * The Python driver (cengine.py) calls, per game move:
@@ -7067,6 +7562,12 @@ static uint32_t root_search(const Board* rb, int depth, int alpha, int beta,
                             uint32_t prev_key, int hmc,
                             int* out_score, int* out_done, int* out_second)
 {
+    SearchTLS* self = g_tls;
+    NNThread* nn = g_nnt;
+    HIDE_ORIGIN(self);
+    HIDE_ORIGIN(nn);
+    SearchTLS* const g_tls = self;
+    g_tls->nn = nn;
     Board b = *rb;
     uint64_t key = board_key(&b);
     g_path[0] = key;
@@ -7112,8 +7613,8 @@ static uint32_t root_search(const Board* rb, int depth, int alpha, int beta,
     }
     uint64_t rthr = 0;                   /* THREAT_HIST: the root's map */
     if (g_threat_hist) { rthr = opp_threats(&b); g_thr[0] = rthr; }
-    order_moves(&b, moves, n, 0, 0, prev_key, NULL, NULL, NULL, NULL,
-                NULL, NULL, rthr);
+    order_moves(g_tls, &b, moves, n, 0, 0, prev_key, NULL, NULL, NULL, NULL,
+                NULL, NULL, rthr, 0);
 
     /* FI-06(a): same root position as the recorded iteration -> keep the
      * ordered-first move, stable-sort the rest by prior subtree node
@@ -7165,7 +7666,7 @@ static uint32_t root_search(const Board* rb, int depth, int alpha, int beta,
         Board c = b;
         apply_move(&c, m);
         TT_PREFETCH(c.key);                          /* FI-17 */
-        if (g_use_nnue) nn_push(0, &b, &c, m);       /* FI-15: slot 0 -> 1 */
+        if (g_use_nnue) nn_push(nn, 0, &b, &c, m);       /* FI-15: slot 0 -> 1 */
         if (g_cont_hist) {                           /* CONT_HIST: root has
                                                       * no context; ply 1's
                                                       * is this move */
@@ -7237,7 +7738,7 @@ static uint32_t root_search(const Board* rb, int depth, int alpha, int beta,
         int flag = (best <= alpha_orig) ? TT_UPPER
                  : (best >= beta)       ? TT_LOWER : TT_EXACT;
         PC_RESYNC(rb);
-        tt_store_raw(tt_slot(key), key, best,
+        tt_store_raw(g_tls, tt_slot(key), key, best,
                      best_move & 0x7FFF, depth, flag, TT_EVAL_NONE, 1);
     }
     *out_score = best;
@@ -7431,6 +7932,7 @@ uint32_t cs_search_root(uint64_t pawns, uint64_t knights, uint64_t bishops,
 {
     Board b = make_board(pawns, knights, bishops, rooks, queens, kings,
                          occ_w, occ_b, turn, ep, castling);
+    search_pick();
 
     /* Helpers only pay off once the tree is non-trivial. */
     int nh = (g_threads > 1 && depth >= 4) ? g_threads - 1 : 0;
@@ -7594,13 +8096,14 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     for (int i = 0; i <= ply && i < CS_MAXPLY; i++) g_path[i] = path[i];
     g_nhist = nhist < CS_HIST_MAX ? nhist : CS_HIST_MAX;
     for (int i = 0; i < g_nhist; i++) g_hist[i] = hist[i];
-    int r = is_repetition(key, ply, hmc);
+    int r = is_repetition(g_tls, key, ply, hmc);
     g_rep_strict = save_strict;
     g_nhist = save_nhist;
     return r;
 }
 
-int csearch_abi(void) { return 98; }  /* 98 = set_rfp_deep_step;
+int csearch_abi(void) { return 99; }  /* 99 = set_fast_search, get_fast_search;
+                                       * 98 = set_rfp_deep_step;
                                        * 97 = set_corr_start;
                                        * 96 = set_tt_deadsig, cs_set_root_sig;
                                        * 95 = set_lmr_ttcap, set_lmr_failhigh, set_lmr_check,

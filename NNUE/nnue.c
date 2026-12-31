@@ -79,13 +79,21 @@ typedef struct {
     int      s2;                        /* layer-1 shift: 6 = weights in 1/64,
                                          * 7 = 1/128 (header, see nnue_load) */
     int      d2p, d3p;                  /* padded strides */
-    int8_t*  w23;                       /* NN_TAIL_NEON: w2 and w3 re-ordered
-                                         * for the 16/32 kernel, else NULL */
+    int8_t*  w23;                       /* the fused kernel's weights, NULL =
+                                         * nn_tail runs. NN_TAIL_NEON: w2 and
+                                         * w3; NN_TAIL_AVX2: w2 by 4-byte
+                                         * input chunk (the rest in g_nnx) */
 } NNUENet;
 static NNUENet g_net;                   /* process-wide, like the TT */
 
+#if defined(NN_FAST_X86) && defined(__AVX2__)
+/* 2,052 bytes unaligned put half of all vector loads across a cache line */
+#define NN_ALIGN __attribute__((aligned(64)))
+#else
+#define NN_ALIGN
+#endif
 typedef struct {
-    int16_t v[2][NN_H_MAX];             /* [WHITE/BLACK perspective] */
+    int16_t v[2][NN_H_MAX] NN_ALIGN;    /* [WHITE/BLACK perspective] */
     uint8_t mirror[2], bucket[2];       /* per-perspective view state */
 } NNAccum;
 #ifndef NN_LAZY_ACC
@@ -121,14 +129,26 @@ static __thread NNAccum g_nn_acc[CS_MAXPLY + 62];   /* mirrors g_path sizing */
 typedef struct { const Board* parent; const Board* child; uint32_t m; } NNPend;
 /* one __thread object = one resolver call per function (see SearchTLS);
  * acc mirrors g_path's sizing, ok: 1 = slot is computed */
-static __thread struct {
+typedef struct NNThread {
     uint8_t ok[CS_MAXPLY + 62];
     NNPend  pend[CS_MAXPLY + 62];
     NNAccum acc[CS_MAXPLY + 62];
-} g_nnt;
-#define g_nn_ok   (g_nnt.ok)
-#define g_nn_pend (g_nnt.pend)
-#define g_nn_acc  (g_nnt.acc)
+} NNThread;
+static __thread NNThread g_nnt[1];
+#define g_nn_ok   (g_nnt->ok)
+#define g_nn_pend (g_nnt->pend)
+#define g_nn_acc  (g_nnt->acc)
+/* NN_THREAD_ARG (the live csearch.c): the search passes its thread's state in
+ * a parameter that hides the thread-local, see SearchTLS there. */
+#ifdef NN_THREAD_ARG
+#define NN_P NNThread* const g_nnt,
+#define NN_A g_nnt,
+#endif
+#endif
+
+#ifndef NN_P
+#define NN_P
+#define NN_A
 #endif
 
 /* verify mode (Phase-4 gate b): every nn_push re-derives the child slot by
@@ -669,7 +689,7 @@ static void nn_apply4(int16_t* restrict d, const int16_t* restrict s,
  * move word (FI-02.2); ep and castling are derived exactly like apply_move.
  * King move => full refresh of the mover's perspective (bucket/mirror).
  * This is the EAGER apply; the search calls nn_push, which defers it. */
-static void nn_push_apply(int ply, const Board* parent, const Board* child,
+static void nn_push_apply(NN_P int ply, const Board* parent, const Board* child,
                           uint32_t m)
 {
     const int from = m & 63, to = (m >> 6) & 63, promo = (m >> 12) & 7;
@@ -783,8 +803,8 @@ static void nn_push_apply(int ply, const Board* parent, const Board* child,
 
 #ifdef NN_LAZY_ACC
 /* The search's entry points: record the delta, apply it on first read. */
-static inline void nn_push(int ply, const Board* parent, const Board* child,
-                           uint32_t m)
+static inline void nn_push(NN_P int ply, const Board* parent,
+                           const Board* child, uint32_t m)
 {
     NNPend* p = &g_nn_pend[ply + 1];
     p->parent = parent;
@@ -792,34 +812,34 @@ static inline void nn_push(int ply, const Board* parent, const Board* child,
     p->m = m;
     g_nn_ok[ply + 1] = 0;
 }
-static inline void nn_push_null(int ply)
+static inline void nn_push_null(NN_P int ply)
 {
     g_nn_pend[ply + 1].m = NN_PEND_NULL;
     g_nn_ok[ply + 1] = 0;
 }
-static void nn_materialize(int ply)
+static void nn_materialize(NN_P int ply)
 {
     int k = ply;
     while (k > 0 && !g_nn_ok[k]) k--;   /* slot 0 is refreshed per root */
     for (int j = k + 1; j <= ply; j++) {
         const NNPend* p = &g_nn_pend[j];
         if (p->m == NN_PEND_NULL) g_nn_acc[j] = g_nn_acc[j - 1];
-        else nn_push_apply(j - 1, p->parent, p->child, p->m);
+        else nn_push_apply(NN_A j - 1, p->parent, p->child, p->m);
         g_nn_ok[j] = 1;
     }
 }
-static inline void nn_ensure(int ply)
+static inline void nn_ensure(NN_P int ply)
 {
-    if (!g_nn_ok[ply]) nn_materialize(ply);
+    if (!g_nn_ok[ply]) nn_materialize(NN_A ply);
 }
 #else
 /* snapshot builds: the eager push they were measured with */
-static inline void nn_push(int ply, const Board* parent, const Board* child,
-                           uint32_t m)
+static inline void nn_push(NN_P int ply, const Board* parent,
+                           const Board* child, uint32_t m)
 {
-    nn_push_apply(ply, parent, child, m);
+    nn_push_apply(NN_A ply, parent, child, m);
 }
-static inline void nn_ensure(int ply) { (void)ply; }
+static inline void nn_ensure(NN_P int ply) { (void)ply; }
 #endif
 
 /* --------------------------- forward pass -------------------------------- */
@@ -1379,6 +1399,481 @@ static inline int nn_net_neon(const NNAccum* acc, int us, int8x16_t t)
 }
 #endif
 
+#if defined(NN_FAST_X86) && defined(__AVX2__)
+#define NN_TAIL_AVX2 1
+/* The x86 counterpart of nn_net_neon: threats, clamp and all three layers for
+ * the shipped tail shape (d2 = 16, d3 = 32, tdim = 16), nothing stored but
+ * the clamped input. It differs from the arm64 kernel in one idea: layer 1
+ * SKIPS the zero inputs. On the 384-wide net 78% of the clamped accumulator
+ * bytes are 0 (335,164 perspectives sampled from fixed-depth games), and once
+ * co-zero neurons share a 4-byte chunk (nn_avx2_arm) half of all chunks are
+ * all-zero. The old 256-wide net had 12%, which is why the audit of 11/2026
+ * priced this idea and did not build it.
+ *
+ * One chunk is broadcast against the 16 outputs' weights for it (64 bytes),
+ * so there is no horizontal sum. Without VNNI, maddubs gives int16 pair sums
+ * and four chunks are added BEFORE the widening madd: Zen 2 has one vector
+ * multiplier port for both instructions, so madds are not free there. The
+ * sum of four cannot wrap for any input: nn_avx2_arm bounds every int16 lane
+ * by its four largest chunks and moves the chunks that break the bound into
+ * the first `hr` 32-byte rows of each perspective, which are widened one by
+ * one. A net with only large weights gets hr = every row and stays exact.
+ *
+ * Same int32 sums as nn_tail in another order: bit-identical. */
+typedef struct {
+    int8_t  w3[4 * 128] NN_ALIGN;       /* [chunk of y][output][4] */
+    int8_t  w4[32] NN_ALIGN;
+    int32_t b2[16] NN_ALIGN, b3[32] NN_ALIGN;
+    int     hr;                         /* leading rows widened one by one */
+} NNFastX;
+static NNFastX g_nnx;
+static uint64_t g_nn_nz8[256];          /* mask -> its set bits, one per byte */
+
+/* The threat bytes of nn_threat_vec: the attack unions as four parallel
+ * Kogge-Stone fills instead of up to ten data-dependent loops, the sixteen
+ * popcounts and the saturation in vectors. Byte order o0 o2 o4 o6 o1 o3 o5 o7,
+ * side to move first; nn_avx2_arm orders the weights to match. */
+static inline __m128i nn_threat_avx2(const Board* b)
+{
+    const int us = b->turn;
+    const uint64_t ou = b->occ[us], ot = b->occ[us ^ 1];
+    const uint64_t ku = b->kings & ou, kt = b->kings & ot;
+#define NN_SET1(v) _mm256_set1_epi64x((long long)(v))
+#define NN_AND _mm256_and_si256
+#define NN_OR  _mm256_or_si256
+    /* lanes: rook-like us, rook-like them, bishop-like us, bishop-like them */
+    const __m128i O2 = _mm_set_epi64x((long long)ot, (long long)ou);
+    const __m256i O = _mm256_broadcastsi128_si256(O2);
+    const uint64_t rq = b->rooks | b->queens, bq = b->bishops | b->queens;
+    const __m256i S = NN_AND(O, _mm256_set_epi64x((long long)bq, (long long)bq,
+                                                  (long long)rq, (long long)rq));
+    const __m256i E = NN_SET1(~(ou | ot));
+    const long long nA = (long long)~FILE_A, nH = (long long)~FILE_H;
+    __m256i A = _mm256_setzero_si256();
+#define NN_FILL4(SH, k, m) do {                                              \
+        const __m256i s1 = (k), M = (m);                                     \
+        const __m256i s2 = _mm256_add_epi64(s1, s1);                         \
+        const __m256i s4 = _mm256_add_epi64(s2, s2);                         \
+        __m256i g = S, p = NN_AND(E, M);                                     \
+        g = NN_OR(g, NN_AND(p, SH(g, s1))); p = NN_AND(p, SH(p, s1));        \
+        g = NN_OR(g, NN_AND(p, SH(g, s2))); p = NN_AND(p, SH(p, s2));        \
+        g = NN_OR(g, NN_AND(p, SH(g, s4)));                                  \
+        A = NN_OR(A, NN_AND(M, SH(g, s1))); } while (0)
+    const __m256i k1 = _mm256_setr_epi64x(8, 8, 9, 9);
+    const __m256i k2 = _mm256_setr_epi64x(1, 1, 7, 7);
+    NN_FILL4(_mm256_sllv_epi64, k1, _mm256_setr_epi64x(-1, -1, nA, nA));
+    NN_FILL4(_mm256_srlv_epi64, k1, _mm256_setr_epi64x(-1, -1, nH, nH));
+    NN_FILL4(_mm256_sllv_epi64, k2, _mm256_setr_epi64x(nA, nA, nH, nH));
+    NN_FILL4(_mm256_srlv_epi64, k2, _mm256_setr_epi64x(nH, nH, nA, nA));
+#undef NN_FILL4
+    /* knights: one file over then two ranks, two files over then one rank */
+    const __m128i nA2 = _mm_set1_epi64x(nA), nH2 = _mm_set1_epi64x(nH);
+    const __m128i N = _mm_and_si128(O2, _mm_set1_epi64x((long long)b->knights));
+    const __m128i e1 = _mm_and_si128(_mm_slli_epi64(N, 1), nA2);
+    const __m128i w1 = _mm_and_si128(_mm_srli_epi64(N, 1), nH2);
+    const __m128i e2 = _mm_and_si128(_mm_slli_epi64(e1, 1), nA2);
+    const __m128i w2 = _mm_and_si128(_mm_srli_epi64(w1, 1), nH2);
+    const __m128i h1 = _mm_or_si128(e1, w1), h2 = _mm_or_si128(e2, w2);
+    const __m128i KN = _mm_or_si128(
+        _mm_or_si128(_mm_slli_epi64(h1, 16), _mm_srli_epi64(h1, 16)),
+        _mm_or_si128(_mm_slli_epi64(h2, 8), _mm_srli_epi64(h2, 8)));
+    const uint64_t wp = b->pawns & b->occ[WHITE], bp = b->pawns & b->occ[BLACK];
+    const uint64_t wa = ((wp << 9) & ~FILE_A) | ((wp << 7) & ~FILE_H);
+    const uint64_t ba = ((bp >> 7) & ~FILE_A) | ((bp >> 9) & ~FILE_H);
+    const __m128i P = _mm_set_epi64x((long long)(us == WHITE ? ba : wa),
+                                     (long long)(us == WHITE ? wa : ba));
+    const __m128i K = _mm_set_epi64x(
+        (long long)(kt ? KING_ATT[__builtin_ctzll(kt)] : 0),
+        (long long)(ku ? KING_ATT[__builtin_ctzll(ku)] : 0));
+    const __m128i a = _mm_or_si128(
+        _mm_or_si128(_mm256_castsi256_si128(A), _mm256_extracti128_si256(A, 1)),
+        _mm_or_si128(KN, _mm_or_si128(P, K)));
+#undef NN_SET1
+#undef NN_AND
+#undef NN_OR
+#define NN_SWAP(v) _mm_shuffle_epi32(v, 0x4E)
+#define NN_PAIR(lo, hi) \
+    _mm256_inserti128_si256(_mm256_castsi128_si256(lo), hi, 1)
+    const __m128i ao = NN_SWAP(a), hit = _mm_and_si128(O2, ao);
+    const __m128i mm = _mm_and_si128(O2, _mm_set1_epi64x(
+        (long long)(b->knights | b->bishops | b->rooks | b->queens)));
+    const __m256i v0 = NN_PAIR(a, _mm_and_si128(a, NN_SWAP(K)));
+    const __m256i v1 = NN_PAIR(_mm_and_si128(mm, NN_SWAP(P)),
+                               _mm_andnot_si128(a, hit));
+    const __m256i v2 = NN_PAIR(
+        _mm_andnot_si128(ao, _mm_and_si128(NN_SWAP(O2), a)), hit);
+    const __m256i v3 = NN_PAIR(
+        _mm_and_si128(_mm_andnot_si128(_mm_set1_epi64x((long long)b->pawns),
+                                       O2), P),
+        _mm_and_si128(a, _mm_set1_epi64x((long long)NN_CENTER4)));
+#undef NN_PAIR
+#undef NN_SWAP
+#if defined(__AVX512VPOPCNTDQ__) && defined(__AVX512VL__)
+#define NN_CNT(v) _mm256_popcnt_epi64(v)
+#else
+    const __m256i lut = _mm256_setr_epi8(0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3,
+        2, 3, 3, 4, 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4);
+    const __m256i nib = _mm256_set1_epi8(15);
+#define NN_CNT(v) _mm256_sad_epu8(_mm256_add_epi8(                           \
+        _mm256_shuffle_epi8(lut, _mm256_and_si256(v, nib)),                  \
+        _mm256_shuffle_epi8(lut, _mm256_and_si256(_mm256_srli_epi16(v, 4),   \
+                                                  nib))),                    \
+        _mm256_setzero_si256())
+#endif
+    /* counts are at most 64: one byte each, eight per side */
+    const __m256i c = _mm256_or_si256(
+        _mm256_or_si256(NN_CNT(v0), _mm256_slli_epi64(NN_CNT(v1), 8)),
+        _mm256_or_si256(_mm256_slli_epi64(NN_CNT(v2), 16),
+                        _mm256_slli_epi64(NN_CNT(v3), 24)));
+#undef NN_CNT
+    const __m128i c8 = _mm_or_si128(_mm256_castsi256_si128(c),
+        _mm_slli_epi64(_mm256_extracti128_si256(c, 1), 32));
+    const __m256i t = _mm256_min_epi16(_mm256_mullo_epi16(
+        _mm256_cvtepu8_epi16(c8),
+        _mm256_setr_epi16(2, 32, 32, 16, 16, 32, 16, 32,
+                          2, 32, 32, 16, 16, 32, 16, 32)),
+        _mm256_set1_epi16(127));
+    return _mm_packus_epi16(_mm256_castsi256_si128(t),
+                            _mm256_extracti128_si256(t, 1));
+}
+static const uint8_t NN_THR_ORDER[8] = {0, 2, 4, 6, 1, 3, 5, 7};
+
+#if defined(__AVX512VNNI__) && defined(__AVX512VL__)
+#define NN_DPBUSD _mm256_dpbusd_epi32
+#elif defined(__AVXVNNI__)
+#define NN_DPBUSD _mm256_dpbusd_avx_epi32
+#endif
+
+static inline int32_t nn_i32(const uint8_t* p)
+{
+    int32_t v;
+    memcpy(&v, p, 4);
+    return v;
+}
+/* t = the 16 threat bytes of nn_threat_avx2 */
+static inline int nn_net_avx2(const NNAccum* acc, int us, __m128i t)
+{
+#define NN_LD(p) _mm256_load_si256((const __m256i*)(p))
+/* the accumulators are thread-local: not every loader honours 64 bytes there */
+#define NN_LDU(p) _mm256_loadu_si256((const __m256i*)(p))
+#define NN_BC(p) _mm256_set1_epi32(nn_i32(p))
+    const int h = g_net.h, nt = h >> 1;          /* nt: first threat chunk */
+    const int8_t* const w = g_net.w23;
+    uint8_t x[2 * NN_H_MAX + 32] __attribute__((aligned(64)));
+    uint16_t hv[NN_H_MAX / 2 + 16], lt[NN_H_MAX / 2 + 16];
+    int nh = 0, nl = 0;
+    const __m256i zero = _mm256_setzero_si256(), top = _mm256_set1_epi8(127);
+    const int hrow = g_nnx.hr * 32;
+    /* clamp to 0..127, pack, and list the chunks that are not all zero */
+#define NN_ROW(list, cnt) do {                                               \
+        __m256i r = _mm256_min_epu8(top, _mm256_packus_epi16(                \
+            NN_LDU(v + i), NN_LDU(v + i + 16)));                             \
+        _mm256_store_si256((__m256i*)(x + s * h + i), r);                    \
+        unsigned nz = 255u ^ (unsigned)_mm256_movemask_ps(                   \
+            _mm256_castsi256_ps(_mm256_cmpeq_epi32(r, zero)));               \
+        _mm_storeu_si128((__m128i*)(list + cnt), _mm_add_epi16(              \
+            _mm_cvtepu8_epi16(_mm_loadl_epi64(                               \
+                (const __m128i*)&g_nn_nz8[nz])),                             \
+            _mm_set1_epi16((short)((s * h + i) >> 2))));                     \
+        cnt += __builtin_popcount(nz); } while (0)
+    for (int s = 0; s < 2; s++) {
+        const int16_t* v = acc->v[s ? us ^ 1 : us];
+        int i = 0;
+        for (; i < hrow; i += 32) NN_ROW(hv, nh);
+        for (; i < h; i += 32)    NN_ROW(lt, nl);
+    }
+#undef NN_ROW
+    _mm_store_si128((__m128i*)(x + 2 * h), t);
+    _mm_store_si128((__m128i*)(x + 2 * h + 16), _mm_setzero_si128());
+    /* the light list is read in fours: pad it with the all-zero chunk */
+    lt[nl] = lt[nl + 1] = lt[nl + 2] = (uint16_t)(nt + 4);
+
+    __m256i a0 = zero, a1 = zero;                /* outputs 0-7, 8-15 */
+#ifdef NN_DPBUSD
+    __m256i c0 = zero, c1 = zero, d0 = zero, d1 = zero, e0 = zero, e1 = zero;
+#define NN_Q(A, B, q) do { const size_t _q = (size_t)(q);                    \
+        const __m256i X = NN_BC(x + 4 * _q);                                 \
+        A = NN_DPBUSD(A, X, NN_LD(w + 64 * _q));                             \
+        B = NN_DPBUSD(B, X, NN_LD(w + 64 * _q + 32)); } while (0)
+    NN_Q(a0, a1, nt); NN_Q(c0, c1, nt + 1);
+    NN_Q(d0, d1, nt + 2); NN_Q(e0, e1, nt + 3);
+    for (int i = 0; i < nh; i++) NN_Q(a0, a1, hv[i]);
+    for (int i = 0; i < nl; i += 4) {
+        NN_Q(a0, a1, lt[i]);     NN_Q(c0, c1, lt[i + 1]);
+        NN_Q(d0, d1, lt[i + 2]); NN_Q(e0, e1, lt[i + 3]);
+    }
+    a0 = _mm256_add_epi32(_mm256_add_epi32(a0, c0), _mm256_add_epi32(d0, e0));
+    a1 = _mm256_add_epi32(_mm256_add_epi32(a1, c1), _mm256_add_epi32(d1, e1));
+#undef NN_Q
+#else
+    const __m256i one = _mm256_set1_epi16(1);
+#define NN_Q(q) do { const size_t _q = (size_t)(q);                          \
+        const __m256i X = NN_BC(x + 4 * _q);                                 \
+        a0 = _mm256_add_epi32(a0, _mm256_madd_epi16(one,                     \
+            _mm256_maddubs_epi16(X, NN_LD(w + 64 * _q))));                   \
+        a1 = _mm256_add_epi32(a1, _mm256_madd_epi16(one,                     \
+            _mm256_maddubs_epi16(X, NN_LD(w + 64 * _q + 32)))); } while (0)
+    NN_Q(nt); NN_Q(nt + 1); NN_Q(nt + 2); NN_Q(nt + 3);
+    for (int i = 0; i < nh; i++) NN_Q(hv[i]);
+#undef NN_Q
+    for (int i = 0; i < nl; i += 4) {
+        const size_t p = lt[i], q = lt[i + 1], r = lt[i + 2], s = lt[i + 3];
+        const __m256i P = NN_BC(x + 4 * p), Q = NN_BC(x + 4 * q);
+        const __m256i R = NN_BC(x + 4 * r), S = NN_BC(x + 4 * s);
+#define NN_M(X, k, o) _mm256_maddubs_epi16(X, NN_LD(w + 64 * (k) + (o)))
+#define NN_4(o) _mm256_madd_epi16(one, _mm256_add_epi16(                     \
+        _mm256_add_epi16(NN_M(P, p, o), NN_M(Q, q, o)),                      \
+        _mm256_add_epi16(NN_M(R, r, o), NN_M(S, s, o))))
+        a0 = _mm256_add_epi32(a0, NN_4(0));
+        a1 = _mm256_add_epi32(a1, NN_4(32));
+#undef NN_4
+#undef NN_M
+    }
+#endif
+    /* packs saturates at 32767, far above the cap: max(v,0) >> s capped at
+     * 127 equals clamp-then-shift. Both packs work per 128-bit lane; the
+     * resulting order of y and z is built into w3 and w4. */
+    const __m128i s2 = _mm_cvtsi32_si128(g_net.s2);
+    a0 = _mm256_sra_epi32(_mm256_add_epi32(a0, NN_LD(g_nnx.b2)), s2);
+    a1 = _mm256_sra_epi32(_mm256_add_epi32(a1, NN_LD(g_nnx.b2 + 8)), s2);
+    a0 = _mm256_packs_epi32(a0, a1);
+    const __m256i y = _mm256_broadcastsi128_si256(_mm_min_epu8(
+        _mm256_castsi256_si128(top), _mm_packus_epi16(
+            _mm256_castsi256_si128(a0), _mm256_extracti128_si256(a0, 1))));
+    const __m256i y0 = _mm256_shuffle_epi32(y, 0x00);
+    const __m256i y1 = _mm256_shuffle_epi32(y, 0x55);
+    const __m256i y2 = _mm256_shuffle_epi32(y, 0xAA);
+    const __m256i y3 = _mm256_shuffle_epi32(y, 0xFF);
+    __m256i z[4];
+    for (int k = 0; k < 4; k++) {
+        const int8_t* c = g_nnx.w3 + 32 * k;
+        __m256i v = NN_LD(g_nnx.b3 + 8 * k);
+#ifdef NN_DPBUSD
+        v = NN_DPBUSD(v, y0, NN_LD(c));
+        v = NN_DPBUSD(v, y1, NN_LD(c + 128));
+        v = NN_DPBUSD(v, y2, NN_LD(c + 256));
+        v = NN_DPBUSD(v, y3, NN_LD(c + 384));
+#else
+#define NN_M(X, o) _mm256_madd_epi16(one, _mm256_maddubs_epi16(X, NN_LD(c + (o))))
+        v = _mm256_add_epi32(v, _mm256_add_epi32(
+            _mm256_add_epi32(NN_M(y0, 0), NN_M(y1, 128)),
+            _mm256_add_epi32(NN_M(y2, 256), NN_M(y3, 384))));
+#undef NN_M
+#endif
+        z[k] = _mm256_srai_epi32(v, 6);
+    }
+    const __m256i u = _mm256_min_epu8(top, _mm256_packus_epi16(
+        _mm256_packs_epi32(z[0], z[1]), _mm256_packs_epi32(z[2], z[3])));
+    const __m256i o = _mm256_madd_epi16(_mm256_set1_epi16(1),
+        _mm256_maddubs_epi16(u, NN_LD(g_nnx.w4)));
+    __m128i q = _mm_add_epi32(_mm256_castsi256_si128(o),
+                              _mm256_extracti128_si256(o, 1));
+    q = _mm_add_epi32(q, _mm_shuffle_epi32(q, 0x4E));
+    q = _mm_add_epi32(q, _mm_shuffle_epi32(q, 0xB1));
+    const int32_t out = g_net.b4 + _mm_cvtsi128_si32(q);
+    return (int)((int64_t)out * 400 / NN_ACT_MAX);   /* trunc division */
+#undef NN_BC
+#undef NN_LDU
+#undef NN_LD
+}
+
+/* ---- arming: group the neurons, bound the int16 sums, lay out the weights */
+/* seed positions of the sample walk (openings, middlegames, endgames) */
+static const char* const NN_SEEDS[16] = {
+    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w",
+    "rnbqk2r/pp2ppb1/2p2npp/P2p4/2PP4/2N2NP1/1P2PP1P/R1BQKB1R b",
+    "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b",
+    "rnb1kbnr/ppp1pppp/8/4q3/8/2N5/PPPP1PPP/R1BQKBNR w",
+    "r1bq1rk1/ppp2ppp/5n2/2bp4/2NPP3/2P5/PP3PPP/RNBQK2R w",
+    "r2q1rk1/ppp1ppbp/2np1npB/8/2PP4/2N2P2/PP1Q1PPP/R3KB1R w",
+    "rn1q1rk1/1bp1ppbp/p2p1np1/1p6/3PP3/2PB1N2/PP1NQPPP/R1B2RK1 w",
+    "rnbqkbnr/pp2pppp/2p5/8/2pP4/4P3/PP3PPP/RNBQKBNR w",
+    "r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w",
+    "2r3k1/1q3pp1/p2bpn1p/1p1n4/3P4/PB3N1P/1P1BQPP1/3R2K1 w",
+    "2kr3r/ppp2ppp/2n1b3/2b1P3/8/2P2N2/PP2BPPP/R1B2RK1 b",
+    "r2r2k1/pp2ppbp/2n3p1/8/3P4/2P1BN2/P4PPP/1R2R1K1 w",
+    "8/5pk1/1p2p1p1/3rP2p/3P1P1P/1R4P1/5K2/8 w",
+    "4r1k1/5ppp/p1p5/1p1b4/3P4/P1P2B2/1P3PPP/4R1K1 b",
+    "8/2k5/3p4/p2P1p2/P2P1P2/3K4/2N5/4b3 w",
+    "3q2k1/p4pp1/1p2p2p/8/3Q4/1P2P1P1/P4P1P/6K1 b"};
+static Board nn_seed_board(const char* s)
+{
+    uint64_t pc[7] = {0}, occ[2] = {0};
+    int sq = 56;
+    for (; *s && *s != ' '; s++) {
+        if (*s == '/') sq -= 16;
+        else if (*s >= '1' && *s <= '8') sq += *s - '0';
+        else {
+            const int c = *s >= 'a' ? BLACK : WHITE, l = *s | 32;
+            const int pt = l == 'p' ? PT_PAWN : l == 'n' ? PT_KNIGHT
+                         : l == 'b' ? PT_BISHOP : l == 'r' ? PT_ROOK
+                         : l == 'q' ? PT_QUEEN : PT_KING;
+            pc[pt] |= 1ULL << sq; occ[c] |= 1ULL << sq; sq++;
+        }
+    }
+    return make_board(pc[1], pc[2], pc[3], pc[4], pc[5], pc[6], occ[WHITE],
+                      occ[BLACK], s[1] == 'w' ? WHITE : BLACK, -1, 0);
+}
+
+/* Order of the hidden neurons: the order is free, because w1, b1 and layer 1
+ * are permuted together. (1) Greedy co-zero grouping into fours, on 1,024
+ * accumulators from random walks out of the seed positions. Share of zero
+ * chunks on 335,164 held-out game accumulators: 37.9% in file order, 49.8%
+ * with this sample, 51.1% when trained on real search nodes; so a net needs
+ * no preparation step and no table of its own here. (2) The fours with the
+ * largest layer-1 weights go first, into the rows that are widened singly.
+ * Costs ~10 ms per load. Only the speed depends on the outcome. */
+#define NN_SAMP_W 16                    /* 64-bit words of samples per neuron */
+static void nn_avx2_order(int16_t* perm)
+{
+    const int h = g_net.h, ng = h / 4;
+    static uint64_t z[NN_H_MAX][NN_SAMP_W];
+    memset(z, 0, sizeof z);
+    uint64_t seed = 0x9E3779B97F4A7C15ULL;
+    uint32_t mv[256];
+    for (int s = 0; s < NN_SAMP_W * 64; s += 2) {
+        Board b = nn_seed_board(NN_SEEDS[(s >> 1) & 15]);
+        for (int k = (int)(splitmix64(&seed) % 80); k > 0; k--) {
+            int n = gen_legal(&b, mv);
+            if (!n) break;
+            Board c = b;
+            apply_move(&c, mv[splitmix64(&seed) % (unsigned)n]);
+            b = c;
+        }
+        NNAccum a;
+        for (int p = 0; p < 2; p++) {
+            nn_acc_refresh_persp(&b, &a, p);
+            for (int i = 0; i < h; i++)
+                z[i][s >> 6] |= (uint64_t)(a.v[p][i] <= 0) << ((s + p) & 63);
+        }
+    }
+    int16_t grp[NN_H_MAX];
+    uint8_t used[NN_H_MAX] = {0};
+    for (int g = 0; g < ng; g++) {
+        uint64_t cur[NN_SAMP_W];
+        memset(cur, 0xFF, sizeof cur);
+        for (int k = 0; k < 4; k++) {
+            int best = -1, bc = -1;
+            for (int j = 0; j < h; j++) {
+                if (used[j]) continue;
+                int c = 0;
+                for (int i = 0; i < NN_SAMP_W; i++)
+                    c += __builtin_popcountll(cur[i] & z[j][i]);
+                if (c > bc) { bc = c; best = j; }
+            }
+            used[best] = 1;
+            grp[4 * g + k] = (int16_t)best;
+            for (int i = 0; i < NN_SAMP_W; i++) cur[i] &= z[best][i];
+        }
+    }
+    /* heaviest group first (largest |int16 lane| it can add), stable */
+    int hv[NN_H_MAX / 4], ord[NN_H_MAX / 4];
+    for (int g = 0; g < ng; g++) {
+        hv[g] = 0; ord[g] = g;
+        for (int o = 0; o < 16; o++)
+            for (int l = 0; l < 4; l++) {        /* two halves x two lanes */
+                const int8_t* r = g_net.w2 + (size_t)o * g_net.in2p
+                                + (l >> 1) * h;
+                int a = r[grp[4 * g + 2 * (l & 1)]];
+                int c = r[grp[4 * g + 2 * (l & 1) + 1]];
+                int p = (a > 0 ? a : 0) + (c > 0 ? c : 0);
+                int n = (a < 0 ? -a : 0) + (c < 0 ? -c : 0);
+                if (p > hv[g]) hv[g] = p;
+                if (n > hv[g]) hv[g] = n;
+            }
+    }
+    for (int i = 1; i < ng; i++) {
+        int g = ord[i], j = i - 1;
+        while (j >= 0 && hv[ord[j]] < hv[g]) { ord[j + 1] = ord[j]; j--; }
+        ord[j + 1] = g;
+    }
+    /* chunk k of a packed 32-byte row holds accumulator entries at[k].. */
+    static const uint8_t at[8] = {0, 4, 16, 20, 8, 12, 24, 28};
+    for (int g = 0; g < ng; g++)
+        for (int k = 0; k < 4; k++)
+            perm[(g >> 3) * 32 + at[g & 7] + k] = grp[4 * ord[g] + k];
+}
+
+/* g_net is loaded and in file order: reorder it and build the kernel's
+ * weights. Any shape but the shipped one, or no memory: w23 stays NULL and
+ * nn_tail runs. */
+static void nn_avx2_arm(void)
+{
+    const int h = g_net.h, in2p = g_net.in2p, nt = h >> 1;
+    if (g_net.d2 != 16 || g_net.d3 != 32 || g_net.tdim != 16 || (h & 31))
+        return;
+    int8_t* w = (int8_t*)aligned_alloc(64, (size_t)(nt + 8) * 64);
+    if (!w) return;
+    memset(w, 0, (size_t)(nt + 8) * 64);         /* chunk nt + 4 stays zero */
+    int16_t perm[NN_H_MAX];
+    nn_avx2_order(perm);
+    for (int f = -1; f < g_net.in_dim; f++) {
+        int16_t* r = f < 0 ? g_net.b1 : g_net.w1 + (size_t)f * h;
+        int16_t t[NN_H_MAX];
+        for (int i = 0; i < h; i++) t[i] = r[perm[i]];
+        memcpy(r, t, (size_t)h * sizeof(int16_t));
+    }
+    for (int o = 0; o < 16; o++) {
+        int8_t* r = g_net.w2 + (size_t)o * in2p;
+        int8_t t[NN_H_MAX];
+        for (int s = 0; s < 2; s++) {
+            for (int i = 0; i < h; i++) t[i] = r[s * h + perm[i]];
+            memcpy(r + s * h, t, (size_t)h);
+        }
+        for (int i = 0; i < 2 * h; i++) {        /* packus order per 32 */
+            static const uint8_t at[4] = {0, 16, 8, 24};
+            w[(i >> 2) * 64 + o * 4 + (i & 3)] =
+                r[(i & ~31) + at[(i >> 3) & 3] + (i & 7)];
+        }
+        for (int i = 0; i < 16; i++)
+            w[(nt + (i >> 2)) * 64 + o * 4 + (i & 3)] =
+                r[2 * h + (i & 8) + NN_THR_ORDER[i & 7]];
+    }
+    /* y byte k is output (k & 3) + {0, 8, 4, 12}[k >> 2]; z byte k is output
+     * (k & 3) + 8 * ((k >> 2) & 3) + 4 * (k >> 4) */
+    static const uint8_t yo[4] = {0, 8, 4, 12};
+    for (int k = 0; k < 16; k++)
+        for (int j = 0; j < 32; j++)
+            g_nnx.w3[(k >> 2) * 128 + j * 4 + (k & 3)] =
+                g_net.w3[j * 16 + yo[k >> 2] + (k & 3)];
+    for (int k = 0; k < 32; k++)
+        g_nnx.w4[k] = g_net.w4[(k & 3) + 8 * ((k >> 2) & 3) + 4 * (k >> 4)];
+    memcpy(g_nnx.b2, g_net.b2, sizeof g_nnx.b2);
+    memcpy(g_nnx.b3, g_net.b3, sizeof g_nnx.b3);
+    for (int m = 0; m < 256; m++) {
+        uint8_t e[8] = {0};
+        for (int i = 0, c = 0; i < 8; i++) if ((m >> i) & 1) e[c++] = (uint8_t)i;
+        memcpy(&g_nn_nz8[m], e, 8);
+    }
+    /* fewest leading rows such that ANY four chunks behind them fit int16:
+     * per lane, the four largest positive and negative contributions */
+    int hr = 0;
+    for (; hr < h / 32; hr++) {
+        int ok = 1;
+        for (int l = 0; l < 32 && ok; l++) {
+            int top[2][4] = {{0}};
+            for (int q = 0; q < nt; q++) {
+                if ((q % (h / 4)) / 8 < hr) continue;
+                int a = w[q * 64 + 2 * l], c = w[q * 64 + 2 * l + 1];
+                int v[2] = {127 * ((a > 0 ? a : 0) + (c > 0 ? c : 0)),
+                            127 * ((a < 0 ? -a : 0) + (c < 0 ? -c : 0))};
+                for (int s = 0; s < 2; s++)
+                    for (int i = 0; i < 4; i++)
+                        if (v[s] > top[s][i]) {
+                            int x = top[s][i]; top[s][i] = v[s]; v[s] = x;
+                        }
+            }
+            for (int s = 0; s < 2; s++)
+                if (top[s][0] + top[s][1] + top[s][2] + top[s][3] > 32767)
+                    ok = 0;
+        }
+        if (ok) break;
+    }
+    g_nnx.hr = hr;
+    g_net.w23 = w;
+}
+#endif
+
 /* raw quantized net output for the side to move, in centipawns -- NO
  * post-network shaping (cantwin is applied by nn_eval, matching how
  * shaping wraps eval_white today; F5-19 keeps it outside the net). */
@@ -1387,6 +1882,10 @@ static int nn_forward(const Board* b, const NNAccum* a)
 #ifdef NN_TAIL_NEON
     if (__builtin_expect(g_net.w23 != NULL, 1))
         return nn_net_neon(a, b->turn, nn_threat16(b));
+#endif
+#ifdef NN_TAIL_AVX2
+    if (__builtin_expect(g_net.w23 != NULL, 1))
+        return nn_net_avx2(a, b->turn, nn_threat_avx2(b));
 #endif
     const int h = g_net.h, tdim = g_net.tdim;
     const int us = b->turn, them = us ^ 1;
@@ -1417,9 +1916,9 @@ static int nn_forward(const Board* b, const NNAccum* a)
 /* the engine's NN static eval: stm-relative, with post-network shaping
  * (cantwin_clamp on the White-POV value, exactly as it wraps eval_white;
  * mop-up/simplify are HCE-internal terms and do NOT apply to the net). */
-static int nn_eval(const Board* b, int ply)
+static int nn_eval(NN_P const Board* b, int ply)
 {
-    nn_ensure(ply);
+    nn_ensure(NN_A ply);
     int v = nn_forward(b, &g_nn_acc[ply]);
     if (g_nn_matscale) {                            /* E-04 */
 #ifdef ACC_ADD
@@ -1601,6 +2100,9 @@ int nnue_load(const char* path)
     n.loaded = 1;
     g_net = n;
     g_nn_net_gen++;                     /* FINNY: every cached view is stale */
+#ifdef NN_TAIL_AVX2
+    nn_avx2_arm();                      /* reorders the net just swapped in */
+#endif
     return 0;
 }
 
@@ -1760,6 +2262,13 @@ int nnue_profile(uint64_t pawns, uint64_t knights, uint64_t bishops,
         NN_TIME(sink += nn_net_neon(&g_nn_acc[0], b.turn, t16), 2);
     } else
 #endif
+#ifdef NN_TAIL_AVX2
+    if (g_net.w23) {
+        const __m128i t16 = nn_threat_avx2(&b);
+        NN_TIME(sink += _mm_cvtsi128_si32(nn_threat_avx2(&b)), 1);
+        NN_TIME(sink += nn_net_avx2(&g_nn_acc[0], b.turn, t16), 2);
+    } else
+#endif
     {
     const int h = g_net.h, tdim = g_net.tdim;
     NN_TIME({
@@ -1813,7 +2322,7 @@ int nnue_profile(uint64_t pawns, uint64_t knights, uint64_t bishops,
             c.turn = us ^ 1;
             uint32_t m = (uint32_t)from | ((uint32_t)to << 6)
                        | ((uint32_t)PT_PAWN << MV_SHIFT_MOVER);
-            NN_TIME(nn_push_apply(0, &b, &c, m), 4);
+            NN_TIME(nn_push_apply(NN_A 0, &b, &c, m), 4);
         }
     }
 

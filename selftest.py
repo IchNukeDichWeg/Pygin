@@ -2323,7 +2323,13 @@ for _wdl_t, _wdl_label in (
         (os.path.join("testing", "test_wdl_nnue_model.py"),
          "WDL: --nnue fits its own model and match.py loads it per side"),
         (os.path.join("testing", "test_avx2_kernel.py"),
-         "FI-110: x86 NNUE dot kernel == scalar (skips off x86)")):
+         "FI-110: x86 NNUE dot kernel == scalar (skips off x86)"),
+        (os.path.join("testing", "test_avx2_forward.py"),
+         "x86 NNUE whole-net kernel == nn_tail (skips off x86)"),
+        (os.path.join("testing", "test_see_ge.py"),
+         "the search's own SEE == eval_c.c's see()"),
+        (os.path.join("testing", "test_fast_search.py"),
+         "FAST_SEARCH: shipped values run the fast instance, same tree")):
     if not os.path.exists(_wdl_t):
         skip(f"{_wdl_t} is not in this checkout: {_wdl_label}")
         continue
