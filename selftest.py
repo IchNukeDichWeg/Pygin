@@ -1676,6 +1676,33 @@ _gap = _names(_src[_j:_k]) - _names(_src[_i:_j]) - _free
 check("config guard: every setting pushed after it is in its tuple",
       not _gap, "missing: " + ", ".join(sorted(_gap)))
 
+# TT_DEADSIG only judges entries of OLDER searches. On an empty table it must
+# therefore change nothing (a root signature cut to 32 bits, or a signature
+# that spills into the stored move, score or depth, fails here), and in a game
+# through a small table it must change the tree. Each set is one process.
+def _deadsig(on):
+    code = ("import sys; sys.path.insert(0, '.'); import chess, cengine\n"
+            f"cengine.Engine.TT_DEADSIG = {on}; cengine.Engine.TT_BITS = 16\n"
+            "e = cengine.Engine(); e.use_book = e.use_tb = False; cold = []; game = 0\n"
+            "for f in ('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',\n"
+            "          'r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1',\n"
+            "          'n1n5/PPPk4/8/8/8/8/4Kppp/5N1N b - - 0 1'):\n"
+            "    b = chess.Board(f); e.new_game(); e._lib.cs_tt_reset()\n"
+            "    e.get_best_move(b, 10); cold.append(e.nodes_searched)\n"
+            "    for _ in range(12):\n"
+            "        b.push(e.get_best_move(b, 8)); game += e.nodes_searched\n"
+            "        if b.is_game_over(): break\n"
+            "print('DSG', *cold, game)\n")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                       text=True, timeout=300)
+    return next((ln.split()[1:] for ln in r.stdout.splitlines()
+                 if ln.startswith("DSG ")), None)
+
+_ds0, _ds1 = _deadsig(False), _deadsig(True)
+check("TT_DEADSIG: exact on an empty table, engages over a game",
+      bool(_ds0 and _ds1) and _ds0[0:3] == _ds1[0:3] and _ds0[3] != _ds1[3],
+      f"off {_ds0}, on {_ds1}")
+
 _hs = [_toggle_nodes("HINDSIGHT", v) for v in ("True", "2")]
 check("HINDSIGHT = 2 (centred): its own tree, not off and not mode 1",
       None not in _hs + [_tg_off] and len({*_hs, _tg_off}) == 3,

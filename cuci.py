@@ -1227,6 +1227,7 @@ def main():
                     # a v61 build and a v60 build are indistinguishable to
                     # anyone who cannot read the source.
                     f" deadtag={int(getattr(engine, 'TT_DEADTAG', False))}"
+                    f" deadsig={int(engine.TT_DEADSIG)}"
                     f" r50_check_draw={int(engine.R50_CHECK_DRAW)}"
                     f" deadtag_pc_fix={int(engine.DEADTAG_PC_FIX)}"
                     f" probcut_sentinel_fix={int(engine.PROBCUT_SENTINEL_FIX)}"
