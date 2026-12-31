@@ -297,18 +297,14 @@ static Board make_board(uint64_t pawns, uint64_t knights, uint64_t bishops,
 
 /* #2.3: piece type at `sq`, or 0 if empty. Used to encode victim PT inside
  * the move word at emit time so the Python search loop never has to call
- * board.piece_type_at / board.is_capture again per move. ~5 bit-AND tests,
- * usually short-circuits early -- only run for capture targets. */
+ * board.piece_type_at / board.is_capture again per move. No branches: what
+ * stands on a capture square is close to random, so the old chain of tests
+ * paid for wrong predictions. */
 static inline int board_piece_type_at(const Board* b, int sq)
 {
-    uint64_t bb = 1ULL << sq;
-    if (b->pawns   & bb) return PT_PAWN;
-    if (b->knights & bb) return PT_KNIGHT;
-    if (b->bishops & bb) return PT_BISHOP;
-    if (b->rooks   & bb) return PT_ROOK;
-    if (b->queens  & bb) return PT_QUEEN;
-    if (b->kings   & bb) return PT_KING;
-    return 0;
+    return (int)(((b->pawns >> sq) & 1) | ((b->knights >> sq) & 1) * 2
+               | ((b->bishops >> sq) & 1) * 3 | ((b->rooks >> sq) & 1) * 4
+               | ((b->queens >> sq) & 1) * 5 | ((b->kings >> sq) & 1) * 6);
 }
 
 /* Is `sq` attacked by `them`, given occupancy `occ`?  `us` = colour of the
