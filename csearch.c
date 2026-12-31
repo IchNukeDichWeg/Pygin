@@ -4784,7 +4784,7 @@ static inline int has_non_pawn(const Board* b, int side)
  * untouched). Everything is behind g_use_nnue (set_use_nnue, default 0 =
  * v50 byte-exact; the driver attr is cengine.USE_NNUE). Hybrid rules and
  * the frozen architecture: DESIGN_nnue.md "Phase 1 spec".
- * The four opt-ins below select code the Old Engine snapshots (which include
+ * The opt-ins below select code the Old Engine snapshots (which include
  * this same file) must NOT get: the lazy accumulator, the 512-wide
  * accumulator cap, the huge-page w1 and the pawn-pair inputs (N8, read only
  * when a feature-set-2 net is loaded). */
@@ -4793,6 +4793,9 @@ static inline int has_non_pawn(const Board* b, int side)
 #define NN_HP_ALLOC 1
 #define NN_PAIRS 1
 #define NN_FAST_FWD 1           /* the fused forward pass (arm64 dotprod) */
+#define NN_FAST_X86 1           /* the AVX2 kernels. Its own macro: snapshots
+                                 * 71 and 72 define NN_FAST_FWD, and a match
+                                 * against 72 must meet 72's speed */
 #include "NNUE/nnue.c"
 
 /* --- Phase-3 step 4: quiescence --------------------------------------- *
