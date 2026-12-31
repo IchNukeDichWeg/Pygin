@@ -32,15 +32,15 @@ correction history lost) and [engine_survey_ports.md](engine_survey_ports.md)
 
 ## 1. The short version
 
-Pygin's own placement is about 3500 ±9 on the CCRL Blitz scale, measured for
-v71 on 27.12.2026 and 28.12.2026 in 1,920 games against four anchors at 2'+1"
+Pygin's own placement is about 3580 ±25 on the CCRL Blitz scale, measured for
+v72 on 30.12.2026 and 31.12.2026 in 1,920 games against four anchors at 2'+1"
 (see the README). This is a self-measured, single-thread placement, not a CCRL
-listing. v70 had placed at about 3352 ±11 on 23.12.2026. v68 at about 3258 ±11
+listing. v71 had placed at about 3500 ±9 on 28.12.2026, v70 at about 3352 ±11 on 23.12.2026. v68 at about 3258 ±11
 on 17.12.2026 and v64 at about 3164 ±15 in September were both on other
 machines.
 
 The search is where most of the gap is. Two of these four engines with **no
-net at all** were rated above v70, and one is still above v71. The ratings below are the single-CPU
+net at all** were rated above v70, and one was above v71. None is above v72. The ratings below are the single-CPU
 entries on the lists of 12.12.2026, the same conditions as our placement.
 An earlier version of this table mixed in multi-CPU entries (Weiss 2.0 at
 3425 on 8 CPUs, and the 4-CPU 40/15 rows for Sirius, Weiss and Stash):
@@ -51,7 +51,7 @@ An earlier version of this table mixed in multi-CPU entries (Weiss 2.0 at
 | Stash 37.0 | hand-crafted | 3419 | 3372 |
 | Weiss 2.0 | hand-crafted | 3319 | 3263 |
 | Simbelmyne 1.10.0 | hand-crafted | 3237 | 3192 |
-| Pygin v71 (self-measured placement) | NNUE, 4.7 MB | ~3500 ±9 | n/a |
+| Pygin v72 (self-measured placement) | NNUE, 4.7 MB | ~3580 ±25 | n/a |
 
 And at the other end, two engines with nets far smaller than the current
 state of the art:
@@ -210,7 +210,7 @@ than the rated build, the matrix marks the cells that differ.
 | [Frozenight](https://github.com/MinusKelvin/frozenight) | 6.0.0 | 3361 (1) | 3336 (4) | Rust | tag `1b89891` | 768 -> 384, SCReLU, 16 out | ~0.6 | net in qsearch, tiny search |
 | [Svart](https://github.com/1337crisis/svart) | 6.0.0 | 3255 (1) | 3239 (1) | Rust | tag `f7fd183` | 768 -> 512, CReLU | 0.8 | no SE, no corrhist |
 | [Simbelmyne](https://github.com/sroelants/simbelmyne) | 1.10.0 | 3239 (1) | 3192 (1) | Rust | tag `025efdb` | none (hand-crafted) | n/a | every search PR has an Elo number |
-| **Pygin** | v71 placement | ~3500 | n/a | Python + C | `89e4fa6` (read) | 8 kb x 768 + 16 threat scalars -> 384, 16-32-1, 1 out | 4.7 | the matrix shows `89e4fa6`, before v68; section 4 lists what shipped since |
+| **Pygin** | v72 placement | ~3580 | n/a | Python + C | `89e4fa6` (read) | 8 kb x 768 + 16 threat scalars -> 384, 16-32-1, 1 out | 4.7 | the matrix shows `89e4fa6`, before v68; section 4 lists what shipped since |
 
 "kb" is king buckets. "out" is output buckets. Sizes are MB; "~" means
 inferred from the net's struct, not stated. Full commit hashes are in

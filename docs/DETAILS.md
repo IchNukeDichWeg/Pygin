@@ -77,26 +77,31 @@ in `NNUE/nets/`.
 
 ## Placement on the CCRL Blitz scale
 
-**~3500 ±9 on the CCRL Blitz scale**, from 1,920 games at 2'+1" on 27.12.2026
-and 28.12.2026 with **v71** against four opponents rated on that list (read on
-27.12.2026), 480 games each, on a 96-thread server with 48 games at a time:
+**~3580 ±25 on the CCRL Blitz scale**, from 1,920 games at 2'+1" on 30.12.2026
+and 31.12.2026 with **v72** against four opponents rated on that list (read on
+30.12.2026), 480 games each, on two 96-thread servers with 48 games at a time:
 
 | Opponent | Games | Score | Result | Places us at |
 |---|---|---|---|---|
-| rated 3319 | 480 | 74.06% (265W/181D/34L) | **+182.27 ±21.3** | 3501 |
-| rated 3425 | 480 | 58.65% (172W/219D/89L) | **+60.69 ±17.0** | 3486 |
-| rated 3530 | 480 | 47.19% (101W/251D/128L) | **-19.56 ±19.4** | 3510 |
-| rated 3576 | 480 | 40.10% (72W/241D/167L) | **-69.68 ±17.8** | 3506 |
+| rated 3530 | 480 | 59.69% (159W/255D/66L) | **+68.18 ±17.0** | 3598 |
+| rated 3576 | 480 | 54.27% (124W/273D/83L) | **+29.75 ±15.7** | 3606 |
+| rated 3633 | 480 | 41.56% (68W/263D/149L) | **-59.20 ±16.9** | 3574 |
+| rated 3679 | 480 | 32.19% (32W/245D/203L) | **-129.45 ±16.7** | 3550 |
 
-None of the matches stopped early. The opponents are 257 points apart and the
-four placements fall within 24 Elo of each other; pooled by inverse variance
-they give 3500.
-The ±9 is the match error only; the opponents' own ratings carry an error of
-their own on the list. This is a **placement on that list's scale under our
-conditions, not a rating from it** (our openings, our machine, opponents
-built from source); reproduce with `scripts/rating_ladder.py`. The build recipe
-of the 3425 opponent has no AVX2, which may make it a little weaker than the
-build the list rated; that cost is not measured.
+None of the matches stopped early. Pooled by inverse variance they give 3582. The
+four placements lie 56 Elo apart, more than their match errors explain, and the two
+strongest opponents place v72 lowest. The cause is not known. The match error of the
+pool is only ±8, so the ±25 comes from the spread between the opponents instead.
+The opponents' own ratings carry an error of their own on the list. This is a
+**placement on that list's scale under our conditions, not a rating from it** (our
+openings, our machine, opponents built from source); reproduce with
+`scripts/rating_ladder.py`.
+
+v71 placed at ~3500 ±9 (match error only) on 27.12.2026 and 28.12.2026, against
+opponents rated 3319, 3425, 3530 and 3576. Two of them played v72 as well: against the
+one rated 3530, v71 scored -19.56 ±19.4 and v72 +68.18 ±17.0, and against the one rated
+3576, v71 scored -69.68 ±17.8 and v72 +29.75 ±15.7. That is a gain of 88 and 99 Elo,
+less than the +117.63 of the direct match.
 
 v70 placed at ~3352 ±11 on 23.12.2026 on the same type of server, against
 opponents rated 3255, 3319 and 3425. v68 placed at ~3258 ±11 on 17.12.2026 and
@@ -147,10 +152,12 @@ refresh, and development fuzzing compared 20,000 random back-rank positions
 with 11,554 legal castles against python-chess, 0 mismatches.
 `match.py --chess960` needs both engines to declare `SUPPORTS_CHESS960`.
 
-**Strength:** tested on 28.12.2026 against two engines rated 3408 and 3611 on the
-CCRL 40/2 FRC list, 400 games each at 50+0.5. v71 scored 78.88% and 50.12%, which
-puts it at about 3620 ±20 on that list. This is our own estimate, and the list
-has its own scale, so it does not compare with the ~3500 on the Blitz list.
+**Strength:** tested on 31.12.2026 against two engines rated 3611 and 3756 on the
+CCRL 40/2 FRC list, 400 games each at 50+0.5. v72 scored 64.88% (186W/147D/67L,
++106.58 ±27.9) and 41.50% (40W/252D/108L, -59.64 ±19.8), which puts it at about
+3700 ±20 on that list. v71 had scored 50.12% against the first one and was at about
+3620. This is our own estimate, and the list has its own scale, so it does not
+compare with the ~3580 on the Blitz list.
 
 **The net** was trained on standard chess only and still helps: v71 beat itself
 with the net off by +470 ±79 Elo from Chess960 start positions and by +443 ±68

@@ -7,8 +7,8 @@ own neural net. It never calls another engine at runtime;
 [`python-chess`](https://pypi.org/project/chess/) is used only for board
 representation, move generation and legality.
 
-![Strength](https://img.shields.io/badge/placement-~3500_CCRL_Blitz-58a6ff)
-![Chess960](https://img.shields.io/badge/Chess960-~3620_CCRL_FRC-58a6ff)
+![Strength](https://img.shields.io/badge/placement-~3580_CCRL_Blitz-58a6ff)
+![Chess960](https://img.shields.io/badge/Chess960-~3700_CCRL_FRC-58a6ff)
 ![Versions](https://img.shields.io/badge/versions-72-8b949e)
 ![C--era_gains](https://img.shields.io/badge/C--era_gains-%2B984_Elo-f0883e)
 ![Source](https://img.shields.io/badge/source-MIT-green)
@@ -19,9 +19,9 @@ representation, move generation and legality.
 ### At a glance
 
 <table>
-<tr><td><b>~3500</b></td><td>CCRL Blitz placement of v71, &plusmn;9</td><td><b>~3620</b></td><td>CCRL Chess960 placement of v71, &plusmn;20</td></tr>
+<tr><td><b>~3580</b></td><td>CCRL Blitz placement of v72, &plusmn;25</td><td><b>~3700</b></td><td>CCRL Chess960 placement of v72, &plusmn;20</td></tr>
 <tr><td><b>~+984 Elo</b></td><td>A/B-confirmed, v31&rarr;v72</td><td><b>24 ply</b></td><td>from startpos in 5 s (v72)</td></tr>
-<tr><td><b>+117.63 Elo</b></td><td>v71&rarr;v72, over 10,000 games</td><td><b>34.2%</b></td><td>against full-strength Stockfish 19 minus one pawn</td></tr>
+<tr><td><b>+117.63 Elo</b></td><td>v71&rarr;v72, over 10,000 games</td><td><b>34.2%</b></td><td>against full-strength Stockfish 19 minus one pawn (v71)</td></tr>
 <tr><td><b>+678 Elo</b></td><td>since the net, v57&rarr;v72</td><td><b>1 dependency</b></td><td><code>python-chess</code> only</td></tr>
 </table>
 
@@ -35,17 +35,17 @@ The chart starts at v57, the last version without the net.
 
 ## Strength
 
-**About 3500 ±9 on the CCRL Blitz scale.** v71 played 480 games at 2'+1" against
-each of four engines from that list on 27.12.2026 and 28.12.2026:
+**About 3580 ±25 on the CCRL Blitz scale.** v72 played 480 games at 2'+1" against
+each of four engines from that list on 30.12.2026 and 31.12.2026:
 
-| Opponent | Score | Elo difference | Places v71 at |
+| Opponent | Score | Elo difference | Places v72 at |
 |---|---|---|---|
-| rated 3319 | 74.06% | +182 ±21 | 3501 |
-| rated 3425 | 58.65% | +61 ±17 | 3486 |
-| rated 3530 | 47.19% | -20 ±19 | 3510 |
-| rated 3576 | 40.10% | -70 ±18 | 3506 |
+| rated 3530 | 59.69% | +68 ±17 | 3598 |
+| rated 3576 | 54.27% | +30 ±16 | 3606 |
+| rated 3633 | 41.56% | -59 ±17 | 3574 |
+| rated 3679 | 32.19% | -129 ±17 | 3550 |
 
-This is our own placement, not a CCRL rating.
+This is our own placement, not a CCRL rating. v71 was at about 3500.
 
 **Against Stockfish 19 at full strength, with Stockfish missing one pawn,** v71
 scores 34.2% over 1,600 games at 50+0.5. Its best result is 43.25% without the
@@ -164,15 +164,15 @@ There is no `UCI_Elo`, because no Elo curve has been fitted.
 
 Turn it on with `setoption name UCI_Chess960 value true`.
 
-**About 3620 ±20 on CCRL's Chess960 list.** v71 played 400 games at 50+0.5 against
-each of two engines from that list on 28.12.2026:
+**About 3700 ±20 on CCRL's Chess960 list.** v72 played 400 games at 50+0.5 against
+each of two engines from that list on 31.12.2026:
 
-| Opponent | Score | Elo difference | Places v71 at |
+| Opponent | Score | Elo difference | Places v72 at |
 |---|---|---|---|
-| rated 3408 | 78.88% | +229 ±34 | 3637 |
-| rated 3611 | 50.12% | +1 ±25 | 3612 |
+| rated 3611 | 64.88% | +107 ±28 | 3718 |
+| rated 3756 | 41.50% | -60 ±20 | 3696 |
 
-This list has its own scale, so 3620 here does not compare with 3500 on the Blitz
+This list has its own scale, so 3700 here does not compare with 3580 on the Blitz
 list. The net was trained on standard chess only, but it helps in Chess960 just
 as much. [Details](docs/DETAILS.md#chess960)
 
