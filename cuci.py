@@ -55,6 +55,7 @@ import os as _os, sys as _sys
 _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "lib"))
 
 import os
+import queue
 import struct
 import sys
 import threading
@@ -733,6 +734,47 @@ def certify_premoves(engine, board, my_move, stop_evt):
     return chain
 
 
+class SearchJob:
+    """One `go`, with the calls of a Thread. All jobs run on ONE thread.
+
+    The C core keeps the correction history (CORR_FULL, on since v72) from
+    move to move, per thread. Until 31.12.2026 every `go` started a new
+    thread, so over UCI each move began with an empty one; match.py searches
+    on one thread and never showed it.
+    """
+    _jobs = None
+
+    def __init__(self, target):
+        self._target = target
+        self._begun, self._done = threading.Event(), threading.Event()
+
+    def start(self):
+        if SearchJob._jobs is None:
+            SearchJob._jobs = queue.SimpleQueue()
+            threading.Thread(target=SearchJob._loop, daemon=True).start()
+        SearchJob._jobs.put(self)
+        self._begun.wait()          # as Thread.start: a `stop` right behind the
+                                    # `go` must not overtake the search
+
+    @staticmethod
+    def _loop():
+        while True:
+            job = SearchJob._jobs.get()
+            job._begun.set()
+            try:
+                job._target()
+            except BaseException:            # the next `go` needs the thread
+                traceback.print_exc()
+            finally:
+                job._done.set()
+
+    def is_alive(self):
+        return self._begun.is_set() and not self._done.is_set()
+
+    def join(self, timeout=None):
+        self._done.wait(timeout)
+
+
 def main():
     engine = cengine.Engine()
     _bind_wdl_family(engine)     # AFTER construction: the SIMD guard may have
@@ -1113,7 +1155,7 @@ def main():
                   finally:
                     out("info string pygin-end")
 
-        th = threading.Thread(target=run, daemon=True)
+        th = SearchJob(run)
         th.stop_evt = stop_evt
         th.holding = holding
         th.ponder = {"active": ponder_mode, "hit": False,
@@ -1384,6 +1426,7 @@ def main():
                 elif name == "clearhash":               # FI-45: standard GUI
                     if not searching():                 # button; ignored
                         engine._lib.cs_tt_reset()       # mid-search
+                        engine.new_game()               # and the kept tables
                 elif name == "contempt":                # FI-45: C support
                     v = max(-100, min(100, int(value)))  # FB-34: the margin
                     if not searching():                 # stays authoritative

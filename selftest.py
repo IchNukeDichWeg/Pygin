@@ -30,6 +30,7 @@ import random
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -2072,6 +2073,46 @@ check("CORR_FULL = 2: corrections kept across moves, wiped by new_game",
       and _v[2] == _v[0],
       f"cold {_v[0]:,}, warm {_v[1]:,}, after new_game {_v[2]:,}" if _v
       else "run failed")
+# The same over UCI: cuci.py must search every move on one thread, because the
+# tables are per thread. With a new thread per `go` (until 31.12.2026) the
+# second search of B was as cold as the first. ucinewgame and Clear Hash wipe.
+def _uci_warm():
+    a, b = ("position fen r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P4/2PBPN2/PP1N1PPP/R2QK2R w KQ - 0 8",
+            "position fen r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1")
+    p = subprocess.Popen([sys.executable, "cuci.py"], stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, text=True, bufsize=1)
+    guard = threading.Timer(120, p.kill)
+    guard.start()
+    out = []
+    try:
+        p.stdin.write("setoption name OwnBook value false\n")
+        for pre, pos in (("ucinewgame", b), ("ucinewgame", a), (None, b),
+                         ("ucinewgame", b), (None, a),
+                         ("setoption name Clear Hash", b)):
+            p.stdin.write((pre + "\n" if pre else "") + pos + "\ngo depth 9\n")
+            n = None
+            for ln in p.stdout:
+                if ln.startswith("info depth") and " nodes " in ln:
+                    n = int(ln.split(" nodes ")[1].split()[0])
+                elif ln.startswith("bestmove"):
+                    break
+            out.append(n)
+        p.stdin.write("quit\n")
+        p.stdin.flush()
+        p.wait(timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        out = []
+    finally:
+        guard.cancel()
+        p.kill()
+    return out
+
+_uw = _uci_warm()
+check("cuci.py: learned tables kept between moves, wiped by ucinewgame and Clear Hash",
+      len(_uw) == 6 and None not in _uw and _uw[2] != _uw[0]
+      and _uw[3] == _uw[0] and _uw[5] == _uw[0],
+      f"B cold {_uw[0]}, after A {_uw[2]}, ucinewgame {_uw[3]}, Clear Hash {_uw[5]}"
+      if len(_uw) == 6 else "run failed")
 
 # --- 5i5. NODE_TM: the root node share the time manager reads ------------ #
 # cs_root_node_frac must report the best move's share of this game move's
