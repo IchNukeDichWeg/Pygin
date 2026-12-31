@@ -3513,6 +3513,25 @@ static void stager_sort(uint32_t* mv, int* sc, int n)
     }
 }
 
+/* The move stager_next will most likely return after this one, 0 = not known
+ * yet. The search prefetches its child's table line while it searches the
+ * current child: the prefetch before the make comes ~100 cycles ahead of a
+ * probe that waits for memory, and that wait was the largest single item of
+ * the profile (28% of negamax). A wrong guess costs one line, never a node.
+ * Measured and left out: a second move ahead (-1.0% +/- 0.3), the killers
+ * (-0.7% +/- 0.3), the TT move and the null child right after the probe (0). */
+static inline uint32_t stager_peek(const Stager* st)
+{
+    switch (st->stage) {
+    case 1:  return st->icap < st->ncap ? st->cap[st->icap] : 0;
+    case 5:  return st->partial
+                  ? (st->iqt < st->qk  ? st->tq[st->iqt] : 0)
+                  : (st->iqt < st->nqt ? st->qt[st->iqt] : 0);
+    case 6:  return st->ibad < st->nbad ? st->bad[st->ibad] : 0;
+    default: return 0;
+    }
+}
+
 static uint32_t stager_next(Stager* st)
 {
     const Board* b = st->b;
@@ -6537,6 +6556,11 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
         }
         uint64_t pk = key_after_approx(b, m);        /* prefetch before the */
         TT_PREFETCH(pk);                             /* make, not after it  */
+        uint32_t nx = staged ? stager_peek(&st) : 0;
+        if (nx) {
+            uint64_t nk = key_after_approx(b, nx);
+            TT_PREFETCH(nk);
+        }
         Board c = *b;
         apply_move(&c, m);
         if (c.key != pk) TT_PREFETCH(c.key);         /* FI-17 */
