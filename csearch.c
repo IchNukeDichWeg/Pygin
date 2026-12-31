@@ -5585,8 +5585,179 @@ _Static_assert(offsetof(Board, knights) == offsetof(Board, pawns) + 1 * sizeof(u
             && offsetof(Board, queens)  == offsetof(Board, pawns) + 4 * sizeof(uint64_t),
                "FI-66 PT-indexed piece array needs exact PT order");
 
-static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
-                   int hmc)
+/* Two instances of the search. About 100 switches are read again and again in
+ * qsearch and negamax, and each read is a load and a branch. Both bodies are
+ * compiled twice: F = 0 reads the switches, F = 1 has the shipped values
+ * below as constants. search_pick() takes F = 1 only when every switch has
+ * its shipped value, so both instances search the same tree.
+ * Measured with constants alone: +4.2% (clang 18), +4.6% (gcc 13).
+ *
+ * When a default changes in cengine.py, change it here too. Otherwise the
+ * engine still plays the same moves, but in the slower instance;
+ * testing/test_fast_search.py (part of selftest.py) reports it.
+ *
+ * A match that tests one of these switches must set FAST_SEARCH = False on
+ * BOTH sides: only the side with the shipped values would be faster. */
+static const int TN_SHIPPED[TN_COUNT] = {
+    101, 223, 1546, 30, 177, 471, 104, 41, 51, 5, 283, 273, 151
+};
+#define FIXED(v, x) (F ? (v) : (x))
+#define g_tn (F ? TN_SHIPPED : g_tn)
+#define g_alpha_raise      FIXED(0, g_alpha_raise)
+#define g_capt_hist        FIXED(0, g_capt_hist)
+#define g_cb2              FIXED(1, g_cb2)
+#define g_check_ext        FIXED(1, g_check_ext)
+#define g_cont_46          FIXED(0, g_cont_46)
+#define g_cont_hist        FIXED(1, g_cont_hist)
+#define g_cont_lmr         FIXED(0, g_cont_lmr)
+#define g_corr_cap         FIXED(64, g_corr_cap)
+#define g_corr_full        FIXED(3, g_corr_full)
+#define g_corr_hist        FIXED(0, g_corr_hist)
+#define g_cutnode_lmr      FIXED(0, g_cutnode_lmr)
+#define g_cycle            FIXED(1, g_cycle)
+#define g_cycle_pv         FIXED(0, g_cycle_pv)
+#define g_delta_margin     FIXED(259, g_delta_margin)
+#define g_eval_swing_hist  FIXED(0, g_eval_swing_hist)
+#define g_fh_blend         FIXED(0, g_fh_blend)
+#define g_fut_best         FIXED(0, g_fut_best)
+#define g_fut_imp          FIXED(0, g_fut_imp)
+#define g_fut_lmr          FIXED(0, g_fut_lmr)
+#define g_fut_margin       FIXED(169, g_fut_margin)
+#define g_hindsight        FIXED(0, g_hindsight)
+#define g_hist_bonus       FIXED(1, g_hist_bonus)
+#define g_histb_lmr_div    FIXED(3927, g_histb_lmr_div)
+#define g_iir              FIXED(1, g_iir)
+#define g_iir_weak         FIXED(0, g_iir_weak)
+#define g_improving        FIXED(1, g_improving)
+#define g_killer_clear     FIXED(1, g_killer_clear)
+#define g_killer_inherit   FIXED(0, g_killer_inherit)
+#define g_lazy_cantwin     FIXED(0, g_lazy_cantwin)
+#define g_lazy_margin      FIXED(407, g_lazy_margin)
+#define g_lazy_nnue        FIXED(1, g_lazy_nnue)
+#define g_lmp_check        FIXED(0, g_lmp_check)
+#define g_lmp_deep         FIXED(1, g_lmp_deep)
+#define g_lmp_formula      FIXED(1, g_lmp_formula)
+#define g_lmr_badcap       FIXED(0, g_lmr_badcap)
+#define g_lmr_check        FIXED(0, g_lmr_check)
+#define g_lmr_chist        FIXED(1, g_lmr_chist)
+#define g_lmr_failhigh     FIXED(0, g_lmr_failhigh)
+#define g_lmr_hist         FIXED(0, g_lmr_hist)
+#define g_lmr_ttcap        FIXED(0, g_lmr_ttcap)
+#define g_malus_shrink     FIXED(0, g_malus_shrink)
+#define g_multicut_score   FIXED(0, g_multicut_score)
+#define g_nmp_cut          FIXED(0, g_nmp_cut)
+#define g_null_evalr       FIXED(1, g_null_evalr)
+#define g_null_nodouble    FIXED(1, g_null_nodouble)
+#define g_null_r50         FIXED(0, g_null_r50)
+#define g_null_verify      FIXED(0, g_null_verify)
+#define g_order_mode       FIXED(1, g_order_mode)
+#define g_pawn_hist        FIXED(0, g_pawn_hist)
+#define g_prior_cm         FIXED(0, g_prior_cm)
+#define g_probcut_cp       FIXED(0, g_probcut_cp)
+#define g_probcut_depth    FIXED(5, g_probcut_depth)
+#define g_probcut_margin   FIXED(182, g_probcut_margin)
+#define g_probcut_mate     FIXED(1, g_probcut_mate)
+#define g_probcut_red      FIXED(4, g_probcut_red)
+#define g_probcut_store    FIXED(0, g_probcut_store)
+#define g_prune            FIXED(1, g_prune)
+#define g_pv_exact         FIXED(1, g_pv_exact)
+#define g_qgen             FIXED(1, g_qgen)
+#define g_qs_beta_narrow   FIXED(0, g_qs_beta_narrow)
+#define g_qs_chk_d1        FIXED(0, g_qs_chk_d1)
+#define g_qs_evasion_cap   FIXED(0, g_qs_evasion_cap)
+#define g_qs_lazy          FIXED(1, g_qs_lazy)
+#define g_qs_nnue          FIXED(1, g_qs_nnue)
+#define g_qs_see_margin    FIXED(0, g_qs_see_margin)
+#define g_qs_tt            FIXED(1, g_qs_tt)
+#define g_qs_ttfirst       FIXED(0, g_qs_ttfirst)
+#define g_qs_ttm_exempt    FIXED(0, g_qs_ttm_exempt)
+#define g_qsearch          FIXED(1, g_qsearch)
+#define g_quiet_hist_prune FIXED(0, g_quiet_hist_prune)
+#define g_quiet_malus_all  FIXED(0, g_quiet_malus_all)
+#define g_razor_depth      FIXED(3, g_razor_depth)
+#define g_razor_margin     FIXED(0, g_razor_margin)
+#define g_research_adj     FIXED(0, g_research_adj)
+#define g_rfp_blend        FIXED(0, g_rfp_blend)
+#define g_rfp_depth        FIXED(6, g_rfp_depth)
+#define g_rfp_margin       FIXED(60, g_rfp_margin)
+#define g_score_hyg        FIXED(1, g_score_hyg)
+#define g_se_double        FIXED(0, g_se_double)
+#define g_se_mind          FIXED(7, g_se_mind)
+#define g_see_quiet        FIXED(0, g_see_quiet)
+#define g_see_scaled       FIXED(69, g_see_scaled)
+#define g_singext          FIXED(1, g_singext)
+#define g_single_reply     FIXED(0, g_single_reply)
+#define g_sm_contempt      FIXED(1, g_sm_contempt)
+#define g_staged           FIXED(1, g_staged)
+#define g_threat_hist      FIXED(1, g_threat_hist)
+#define g_threat_hist_qs   FIXED(0, g_threat_hist_qs)
+#define g_tt_cut_bonus     FIXED(1, g_tt_cut_bonus)
+#define g_tt_deadtag       FIXED(1, g_tt_deadtag)
+#define g_tt_eval_early    FIXED(1, g_tt_eval_early)
+#define g_tt_eval_sharpen  FIXED(1, g_tt_eval_sharpen)
+#define g_tt_fh_tight      FIXED(0, g_tt_fh_tight)
+#define g_tt_keep_move     FIXED(1, g_tt_keep_move)
+#define g_tt_mate_cut      FIXED(1, g_tt_mate_cut)
+#define g_tt_ways          FIXED(1, g_tt_ways)
+#define g_ttpv_lmr         FIXED(0, g_ttpv_lmr)
+#define g_use_tt           FIXED(1, g_use_tt)
+
+static int g_fast = 0;          /* the instance of the running search */
+static int g_fast_allow = 1;
+void set_fast_search(int v) { g_fast_allow = v ? 1 : 0; }
+int get_fast_search(void) { return g_fast; }
+
+#define CFG_MAX 160
+static inline __attribute__((always_inline)) int cfg_vals(const int F, int* v)
+{
+    int n = 0;
+#define C(x) v[n++] = x;
+    C(g_alpha_raise) C(g_capt_hist) C(g_cb2) C(g_check_ext) C(g_cont_46)
+    C(g_cont_hist) C(g_cont_lmr) C(g_corr_cap) C(g_corr_full) C(g_corr_hist)
+    C(g_cutnode_lmr) C(g_cycle) C(g_cycle_pv) C(g_delta_margin)
+    C(g_eval_swing_hist) C(g_fh_blend) C(g_fut_best) C(g_fut_imp) C(g_fut_lmr)
+    C(g_fut_margin) C(g_hindsight) C(g_hist_bonus) C(g_histb_lmr_div) C(g_iir)
+    C(g_iir_weak) C(g_improving) C(g_killer_clear) C(g_killer_inherit)
+    C(g_lazy_cantwin) C(g_lazy_margin) C(g_lazy_nnue) C(g_lmp_check)
+    C(g_lmp_deep) C(g_lmp_formula) C(g_lmr_badcap) C(g_lmr_check)
+    C(g_lmr_chist) C(g_lmr_failhigh) C(g_lmr_hist) C(g_lmr_ttcap)
+    C(g_malus_shrink) C(g_multicut_score) C(g_nmp_cut) C(g_null_evalr)
+    C(g_null_nodouble) C(g_null_r50) C(g_null_verify) C(g_order_mode)
+    C(g_pawn_hist) C(g_prior_cm) C(g_probcut_cp) C(g_probcut_depth)
+    C(g_probcut_margin) C(g_probcut_mate) C(g_probcut_red) C(g_probcut_store)
+    C(g_prune) C(g_pv_exact) C(g_qgen) C(g_qs_beta_narrow) C(g_qs_chk_d1)
+    C(g_qs_evasion_cap) C(g_qs_lazy) C(g_qs_nnue) C(g_qs_see_margin)
+    C(g_qs_tt) C(g_qs_ttfirst) C(g_qs_ttm_exempt) C(g_qsearch)
+    C(g_quiet_hist_prune) C(g_quiet_malus_all) C(g_razor_depth)
+    C(g_razor_margin) C(g_research_adj) C(g_rfp_blend) C(g_rfp_depth)
+    C(g_rfp_margin) C(g_score_hyg) C(g_se_double) C(g_se_mind) C(g_see_quiet)
+    C(g_see_scaled) C(g_singext) C(g_single_reply) C(g_sm_contempt)
+    C(g_staged) C(g_threat_hist) C(g_threat_hist_qs) C(g_tt_cut_bonus)
+    C(g_tt_deadtag) C(g_tt_eval_early) C(g_tt_eval_sharpen) C(g_tt_fh_tight)
+    C(g_tt_keep_move) C(g_tt_mate_cut) C(g_tt_ways) C(g_ttpv_lmr) C(g_use_tt)
+#undef C
+    for (int i = 0; i < TN_COUNT; i++) v[n++] = g_tn[i];
+    return n;
+}
+/* Called by the root entry points before any helper thread starts. */
+static void search_pick(void)
+{
+    int now[CFG_MAX], ship[CFG_MAX];
+    int n = cfg_vals(0, now);
+    cfg_vals(1, ship);
+    g_fast = g_fast_allow && !memcmp(now, ship, (size_t)n * sizeof(int));
+}
+
+static int qsearch_0(Board*, int, int, int, int, int);
+static int qsearch_1(Board*, int, int, int, int, int);
+static int negamax_0(Board*, int, int, int, int, uint32_t, int, int, int, int, int);
+static int negamax_1(Board*, int, int, int, int, uint32_t, int, int, int, int, int);
+#define qsearch(...) (F ? qsearch_1(__VA_ARGS__) : qsearch_0(__VA_ARGS__))
+#define negamax(...) (F ? negamax_1(__VA_ARGS__) : negamax_0(__VA_ARGS__))
+
+static inline __attribute__((always_inline))
+int qsearch_body(const int F, Board* b, int alpha, int beta, int ply, int in_chk,
+                 int hmc)
 {
     g_node_pc = __builtin_popcountll(b->occ[0] | b->occ[1]);  /* FI-115 */
     g_nodes++;
@@ -5929,7 +6100,8 @@ static int qsearch(Board* b, int alpha, int beta, int ply, int in_chk,
     return best;
 }
 
-static int negamax(Board* b, int depth, int alpha, int beta, int ply,
+static inline __attribute__((always_inline))
+int negamax_body(const int F, Board* b, int depth, int alpha, int beta, int ply,
                    uint32_t prev12, int in_chk, int hmc, int chk, int srb,
                    int cutnode)
 {
@@ -7012,6 +7184,124 @@ static int negamax(Board* b, int depth, int alpha, int beta, int ply,
     return best;
 }
 
+static int qsearch_0(Board* b, int alpha, int beta, int ply, int in_chk, int hmc)
+{ return qsearch_body(0, b, alpha, beta, ply, in_chk, hmc); }
+static int qsearch_1(Board* b, int alpha, int beta, int ply, int in_chk, int hmc)
+{ return qsearch_body(1, b, alpha, beta, ply, in_chk, hmc); }
+#define NEGAMAX_INST(NAME, F)                                                 \
+static int NAME(Board* b, int depth, int alpha, int beta, int ply,            \
+                uint32_t prev12, int in_chk, int hmc, int chk, int srb,       \
+                int cutnode)                                                  \
+{ return negamax_body(F, b, depth, alpha, beta, ply, prev12, in_chk, hmc,     \
+                      chk, srb, cutnode); }
+NEGAMAX_INST(negamax_0, 0)
+NEGAMAX_INST(negamax_1, 1)
+#undef NEGAMAX_INST
+/* the root and everything below read the switches again */
+#undef qsearch
+#undef negamax
+#undef g_tn
+#undef g_alpha_raise
+#undef g_capt_hist
+#undef g_cb2
+#undef g_check_ext
+#undef g_cont_46
+#undef g_cont_hist
+#undef g_cont_lmr
+#undef g_corr_cap
+#undef g_corr_full
+#undef g_corr_hist
+#undef g_cutnode_lmr
+#undef g_cycle
+#undef g_cycle_pv
+#undef g_delta_margin
+#undef g_eval_swing_hist
+#undef g_fh_blend
+#undef g_fut_best
+#undef g_fut_imp
+#undef g_fut_lmr
+#undef g_fut_margin
+#undef g_hindsight
+#undef g_hist_bonus
+#undef g_histb_lmr_div
+#undef g_iir
+#undef g_iir_weak
+#undef g_improving
+#undef g_killer_clear
+#undef g_killer_inherit
+#undef g_lazy_cantwin
+#undef g_lazy_margin
+#undef g_lazy_nnue
+#undef g_lmp_check
+#undef g_lmp_deep
+#undef g_lmp_formula
+#undef g_lmr_badcap
+#undef g_lmr_check
+#undef g_lmr_chist
+#undef g_lmr_failhigh
+#undef g_lmr_hist
+#undef g_lmr_ttcap
+#undef g_malus_shrink
+#undef g_multicut_score
+#undef g_nmp_cut
+#undef g_null_evalr
+#undef g_null_nodouble
+#undef g_null_r50
+#undef g_null_verify
+#undef g_order_mode
+#undef g_pawn_hist
+#undef g_prior_cm
+#undef g_probcut_cp
+#undef g_probcut_depth
+#undef g_probcut_margin
+#undef g_probcut_mate
+#undef g_probcut_red
+#undef g_probcut_store
+#undef g_prune
+#undef g_pv_exact
+#undef g_qgen
+#undef g_qs_beta_narrow
+#undef g_qs_chk_d1
+#undef g_qs_evasion_cap
+#undef g_qs_lazy
+#undef g_qs_nnue
+#undef g_qs_see_margin
+#undef g_qs_tt
+#undef g_qs_ttfirst
+#undef g_qs_ttm_exempt
+#undef g_qsearch
+#undef g_quiet_hist_prune
+#undef g_quiet_malus_all
+#undef g_razor_depth
+#undef g_razor_margin
+#undef g_research_adj
+#undef g_rfp_blend
+#undef g_rfp_depth
+#undef g_rfp_margin
+#undef g_score_hyg
+#undef g_se_double
+#undef g_se_mind
+#undef g_see_quiet
+#undef g_see_scaled
+#undef g_singext
+#undef g_single_reply
+#undef g_sm_contempt
+#undef g_staged
+#undef g_threat_hist
+#undef g_threat_hist_qs
+#undef g_tt_cut_bonus
+#undef g_tt_deadtag
+#undef g_tt_eval_early
+#undef g_tt_eval_sharpen
+#undef g_tt_fh_tight
+#undef g_tt_keep_move
+#undef g_tt_mate_cut
+#undef g_tt_ways
+#undef g_ttpv_lmr
+#undef g_use_tt
+#undef FIXED
+#define negamax(...) (g_fast ? negamax_1(__VA_ARGS__) : negamax_0(__VA_ARGS__))
+
 /* --- Phase-3 step 6: per-move / per-iteration entry points ------------- *
  * The Python driver (cengine.py) calls, per game move:
  *     cs_search_begin(history_keys, n, budget_seconds)     once
@@ -7460,6 +7750,7 @@ uint32_t cs_search_root(uint64_t pawns, uint64_t knights, uint64_t bishops,
 {
     Board b = make_board(pawns, knights, bishops, rooks, queens, kings,
                          occ_w, occ_b, turn, ep, castling);
+    search_pick();
 
     /* Helpers only pay off once the tree is non-trivial. */
     int nh = (g_threads > 1 && depth >= 4) ? g_threads - 1 : 0;

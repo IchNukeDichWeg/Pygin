@@ -2321,6 +2321,13 @@ class Engine:
     # only a TIMED run can price (Ethereal +8.60 STC). False = v69.
     NNUE_FINNY = False
 
+    # FAST_SEARCH: csearch.c holds a second copy of the search with the shipped
+    # switch values compiled in, about 4% faster and node-identical. It runs
+    # only while every switch has its shipped value. So in a TIMED match that
+    # tests a switch, set this to False on BOTH sides, or the changed side also
+    # pays the speed. Fixed-node tests need nothing.
+    FAST_SEARCH = True
+
     # FI-105. Which shared object to load. Only an instrumented build has any
     # business changing this (NNUE/tools/lazy_probe.py compiles one with
     # -DCS_LAZY_PROBE), and it MUST keep a distinct filename: dyld resolves by
@@ -2555,7 +2562,7 @@ class Engine:
               self.SIMPLIFY_THRESHOLD, self.CHECK_EXT_BUDGET, self.PV_EXACT,
               self.SCORE_HYGIENE, self.EP_FILTER, self.QS_EVICT_MAX,
               self.CB2, self.CANTWIN, self.NULL_VERIFY, self.LMR_HIST,
-              self.TT_EVAL_SHARPEN, self.SEE_PRUNE, self.SEE_SCALED_K, self.SEE_QUIET_K2, self.NNUE_MATSCALE, self.NNUE_TEMPO, self.NNUE_FINNY, self.TT_WAYS, self.CONT_HIST_46, self.THREAT_HIST, self.TT_CUT_BONUS, self.KILLER_CLEAR, self.MALUS_SHRINK, self.TT_EVAL_EARLY, self.FUT_BEST, self.RESEARCH_ADJ, self.LMR_TTCAP, self.LMR_FAILHIGH, self.LMR_CHECK, self.CONT_LMR, self.QUIET_HIST_PRUNE, self.ALPHA_RAISE, self.MULTICUT_SCORE, self.PROBCUT_STORE, self.LMP_CHECK, self.FUT_LMR, self.LMP_DEEP, self.LMP_FORMULA, self.HIST_BONUS, self.HIST_BONUS_CHIST_DIV, self.CYCLE_PV, self.LAZY_CANTWIN, self.EVAL_SWING_HIST, self.FUT_IMPROVING, self.QS_LAZY_BOUND, self.THREAT_HIST_QS, self.ROOT_ORDER,
+              self.TT_EVAL_SHARPEN, self.SEE_PRUNE, self.SEE_SCALED_K, self.SEE_QUIET_K2, self.NNUE_MATSCALE, self.NNUE_TEMPO, self.NNUE_FINNY, self.FAST_SEARCH, self.TT_WAYS, self.CONT_HIST_46, self.THREAT_HIST, self.TT_CUT_BONUS, self.KILLER_CLEAR, self.MALUS_SHRINK, self.TT_EVAL_EARLY, self.FUT_BEST, self.RESEARCH_ADJ, self.LMR_TTCAP, self.LMR_FAILHIGH, self.LMR_CHECK, self.CONT_LMR, self.QUIET_HIST_PRUNE, self.ALPHA_RAISE, self.MULTICUT_SCORE, self.PROBCUT_STORE, self.LMP_CHECK, self.FUT_LMR, self.LMP_DEEP, self.LMP_FORMULA, self.HIST_BONUS, self.HIST_BONUS_CHIST_DIV, self.CYCLE_PV, self.LAZY_CANTWIN, self.EVAL_SWING_HIST, self.FUT_IMPROVING, self.QS_LAZY_BOUND, self.THREAT_HIST_QS, self.ROOT_ORDER,
               self.TT_BITS, self.TT_KEEP_WARM, self.HIST_PRUNE,
               self.QS_TT_SHARPEN, self.QS_KEEP_MOVE, self.CYCLE_DETECT,
               self.QS_BETA_NARROW, self.QS_TTM_EXEMPT, self.QS_CHK_D1,
@@ -2677,6 +2684,8 @@ class Engine:
         lib.set_lazy_nnue(1 if self.LAZY_NNUE else 0)            # FI-106
         lib.set_nn_matscale(1 if self.NNUE_MATSCALE else 0)      # E-04
         lib.set_nn_tempo(int(self.NNUE_TEMPO))                   # E-05
+        if hasattr(lib, "set_fast_search"):
+            lib.set_fast_search(1 if self.FAST_SEARCH else 0)
         lib.set_nn_finny(1 if self.NNUE_FINNY else 0)            # NNUE_FINNY
         lib.set_lazy_margin(int(self.LAZY_NNUE_MARGIN))          # FI-106
         # FI-15 NNUE (abi 19): load-then-arm. A load failure with USE_NNUE
