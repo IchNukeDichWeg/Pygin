@@ -3147,8 +3147,10 @@ static void order_moves(SearchTLS* const g_tls,
             if (full && mover > victim) {              /* maybe losing -> SEE */
                 /* how much it loses matters only where such captures are
                  * searched, not to a caller that drops them (drop_neg), and
-                 * a legal king capture is never recaptured */
-                int sv = mover == PT_KING || see_ge(b, m, 0) ? 0
+                 * a legal king capture is never recaptured. A margin below 0
+                 * compares winning values too, so it needs them */
+                int sv = g_qs_see_margin < 0 ? see_val(b, m)
+                       : mover == PT_KING || see_ge(b, m, 0) ? 0
                        : drop_neg && !g_qs_see_margin ? -1 : see_val(b, m);
                 if (sv < 0) s = ORD_BADCAP + sv;   /* FI-90: band keeps the
                                                     * honest sign -- ordering
@@ -3617,7 +3619,7 @@ static void stager_init(SearchTLS* const g_tls, Stager* st, const Board* b, int 
 /* Quiets are not sorted: most lists are left after a few moves. Each pick
  * takes the largest key, score * 256 + (255 - index), so equal scores leave
  * in generation order, exactly as the stable sort emitted them. |score| is at
- * most 16384 per table and five tables, which fits. The maximum of an int
+ * most 16384 per table and six tables, which fits. The maximum of an int
  * array is a loop every compiler turns into SIMD. Replaces a full insertion
  * sort and its top-K shortcut: +3.5% (clang) and +4% (gcc) search speed. */
 #define QKEY(s, i) ((s) * 256 + 255 - (i))
@@ -3688,7 +3690,8 @@ static uint32_t stager_next(SearchTLS* const g_tls, Stager* st)
                     int victim = (m >> MV_SHIFT_VICTIM) & 7;
                     int mover  = (m >> MV_SHIFT_MOVER) & 7;
                     int s = capt_order(g_tls, color, m, victim, mover);
-                    if (mover > victim && mover != PT_KING    /* maybe losing */
+                    if (mover > victim                        /* maybe losing */
+                            && (mover != PT_KING || g_qs_see_margin < 0)
                             && !see_ge(b, m, -g_qs_see_margin)) {    /* FI-90 */
                         st->bad[st->nbad++] = m;     /* scored in stage 6 */
                         continue;
