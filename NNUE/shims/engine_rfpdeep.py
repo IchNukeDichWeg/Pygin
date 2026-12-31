@@ -15,8 +15,10 @@ WHY. On v72's own games a cut was wrong about as often at depth 8 as at depth
 RFP_DEEP_STEP in cengine.py.
 
 Both settings are one idea, the margin at depth, so they are one arm.
+RFP_DEPTH is compiled into the fast search copy, so this arm runs on the slow
+copy. The opponent is engine_slowbase.py, which does the same.
 
-    python3 match.py NNUE/shims/engine_rfpdeep.py cengine.py 5000 35000 --tc 10+0.1 --workers $(($(nproc)/2)) --seed 72 --sprt --sprt-min-pairs 1500
+    python3 match.py NNUE/shims/engine_rfpdeep.py NNUE/shims/engine_slowbase.py 5000 35000 --tc 10+0.1 --workers $(($(nproc)/2)) --seed 72 --sprt --sprt-min-pairs 1500
 """
 
 import cengine
@@ -25,3 +27,4 @@ import cengine
 class Engine(cengine.Engine):
     RFP_DEEP_STEP = 20        # default: 0, one slope
     RFP_DEPTH = 8             # default: 6
+    FAST_SEARCH = False       # default: True; off on both sides
