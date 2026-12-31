@@ -2397,6 +2397,46 @@ class Engine:
     CLOCK_PANIC_S = 1.5            # below this clock, in seconds:
     CLOCK_PANIC_FRACTION = 0.50    # at most this share of what is left
     CLOCK_MIN_THINK_S = 0.020      # floor of a budget while the clock allows it
+    # CLOCK_FACTORS (31.12.2026, owner's idea, UNMEASURED in games): the time of
+    # a move follows the position instead of a fixed share of the budget. v72
+    # stops at 0.44, 0.55 or 0.80 of the budget and can never pass it, so a
+    # hard move gets under twice the time of a normal one (97th percentile
+    # over median at moves 15-30: 1.87, against 2.75 to 5.01 for four rated
+    # engines in the same games). With the switch on, after each iteration:
+    #     normal = soft_stop_frac * budget
+    #     stop at  normal * min(CLOCK_F_CAP, CLOCK_F_SCALE * best * drop * share)
+    #     best  = max(STAB_MIN, STAB0 - STAB_STEP * iterations since it changed)
+    #     drop  = 1 + DROP_K * (points lost over 3 iterations), in 1/DROP_MAX
+    #             .. DROP_MAX: more time while the score falls
+    #     share = 1 + NODE_W * (NODE_MID - best move's share of the root nodes),
+    #             from depth NODE_TM_MIN_DEPTH: less time for a clear choice
+    # and the hard limit becomes CLOCK_F_CAP * normal, inside the same clamps
+    # as the budget (CLOCK_MAX_FRACTION; in panic the budget itself).
+    # CLOCK_F_SCALE keeps the MEAN time per move at v72's, so a match measures
+    # where the time goes and not how much is spent. It has to be refitted
+    # whenever another CLOCK_F_ value changes.
+    # The values come from 191 positions of rating games, searched to 8M nodes
+    # with every iteration recorded (31.12.2026): at the same mean time these
+    # rules stop on the move of the long search in 71.9% of the cases, v72's in
+    # 69.5% (+2.4 +/- 1.9, and +1.6 when settings are picked on one half and
+    # scored on the other). Twice the time under v72's rule reads 71.2%. A
+    # proxy, not Elo. Best-move stability and node share carry the gain, the
+    # score drop adds 0.3.
+    # Only where CLOCK_V2 rules: `go movestogo`, a clock without increment and
+    # `go movetime` keep their old rule. Replaces the soft fractions, NODE_TM
+    # and EASY_MOVE while it is on. Ceiling: after a ponderhit cuci.py still
+    # stops by the old fractions.
+    # False = v72 behaviour. Node-exact at fixed nodes or depth either way.
+    CLOCK_FACTORS = False
+    CLOCK_F_CAP = 4.0
+    CLOCK_F_SCALE = 0.784
+    CLOCK_F_STAB0 = 2.4
+    CLOCK_F_STAB_STEP = 0.15
+    CLOCK_F_STAB_MIN = 0.5
+    CLOCK_F_DROP_K = 1.4           # per 100 points
+    CLOCK_F_DROP_MAX = 2.2
+    CLOCK_F_NODE_MID = 0.6
+    CLOCK_F_NODE_W = 1.4
     # NODE_TM (10.12.2026; NULL on box run 1, timed 10+0.1 vs v67, 10,000
     # games each: -0.17 +/- 4.6 at scale 1.0, +3.58 +/- 4.6 at 1.35;
     # engine survey item 4.3):
@@ -3041,14 +3081,15 @@ class Engine:
         self._go_pending = False             # FB-21: window closed
         return self._search(board, None, depth)
 
-    def get_best_move_timed(self, board, time_limit, max_depth=245):
+    def get_best_move_timed(self, board, time_limit, max_depth=245,
+                            hard_limit=None):
         self._root_men(board)
         # Default = MAX_DEPTH_CAP so the clock, not the cap, is the limit --
         # the old default of 10 silently capped ad-hoc timed searches (the C
         # core passes depth 10 in well under a second).
         self._clear_stale_abort()            # FB-10
         self._go_pending = False             # FB-21: window closed
-        return self._search(board, time_limit, max_depth)
+        return self._search(board, time_limit, max_depth, hard_limit)
 
     def clock_budget_ms(self, board, my_ms, opp_ms, inc_ms, overhead_ms=40,
                         movestogo=None):
@@ -3074,12 +3115,46 @@ class Engine:
                   min(usable, inc * self.CLOCK_INC_CAP_FRACTION))
         return max(self.CLOCK_MIN_THINK_S, min(b, cap, usable)) * 1000.0
 
+    def clock_hard_s(self, budget_ms, my_ms, inc_ms, overhead_ms=40,
+                     movestogo=None):
+        """The hard limit in seconds that goes with a clock_budget_ms budget,
+        or None where the budget itself is the limit. See CLOCK_FACTORS."""
+        if (not self.CLOCK_FACTORS or not self.CLOCK_V2 or inc_ms <= 0
+                or self.soft_stop_frac is None
+                or (movestogo is not None and movestogo > 0)):
+            return None
+        usable = (my_ms - overhead_ms) / 1000.0
+        budget = budget_ms / 1000.0
+        if my_ms / 1000.0 < self.CLOCK_PANIC_S:
+            return budget
+        cap = max(usable * self.CLOCK_MAX_FRACTION,
+                  min(usable, inc_ms / 1000.0 * self.CLOCK_INC_CAP_FRACTION))
+        return max(budget, min(
+            cap, budget * self.soft_stop_frac * self.CLOCK_F_CAP))
+
+    def _clock_factor(self, stab_iters, scores, share):
+        """CLOCK_FACTORS: this move's time as a multiple of a normal move's.
+        `scores` are the finished iterations' (side to move), `share` the best
+        move's share of the root nodes, or None while it says nothing."""
+        x = max(self.CLOCK_F_STAB_MIN,
+                self.CLOCK_F_STAB0 - self.CLOCK_F_STAB_STEP * stab_iters)
+        drop = (scores[-4] if len(scores) > 3 else scores[0]) - scores[-1]
+        x *= min(self.CLOCK_F_DROP_MAX,
+                 max(1.0 / self.CLOCK_F_DROP_MAX,
+                     1.0 + self.CLOCK_F_DROP_K * drop / 100.0))
+        if share is not None:
+            x *= max(0.2, 1.0 + self.CLOCK_F_NODE_W
+                     * (self.CLOCK_F_NODE_MID - share))
+        return min(self.CLOCK_F_CAP, self.CLOCK_F_SCALE * x)
+
     def get_best_move_clock(self, board, wt, bt, wi, bi):
         """Search on the raw clocks (ms). battle_worker.py and odds.py call this
         in a timed game when an engine has it. Depth cap 30 is match.py's."""
         my, opp, inc = (wt, bt, wi) if board.turn else (bt, wt, bi)
-        return self.get_best_move_timed(
-            board, self.clock_budget_ms(board, my, opp, inc) / 1000.0, 30)
+        budget = self.clock_budget_ms(board, my, opp, inc)
+        hard = self.clock_hard_s(budget, my, inc)
+        return self.get_best_move_timed(board, budget / 1000.0, 30,
+                                        *([] if hard is None else [hard]))
 
     def stop(self):
         """Host-requested abort (UCI `stop`): the search unwinds and the
@@ -3106,7 +3181,7 @@ class Engine:
     # "[19] c6d8 ... [Final] h6e6" queen blunder).
     _SEARCH_LOCK = threading.Lock()
 
-    def _search(self, board, time_limit, max_depth):
+    def _search(self, board, time_limit, max_depth, hard_limit=None):
         """Serialized search entry: LAST CALLER WINS. If any Engine in this
         process starts a search while one is running (host bugs observed in
         both experiment.py and gui.py EvE), abort the in-flight search and
@@ -3115,11 +3190,13 @@ class Engine:
             self._lib.cs_stop()              # old search unwinds within ms
             Engine._SEARCH_LOCK.acquire()    # serialized takeover
         try:
-            return self._search_impl(board, time_limit, max_depth)
+            if hard_limit is None:           # test arms override this with three
+                return self._search_impl(board, time_limit, max_depth)
+            return self._search_impl(board, time_limit, max_depth, hard_limit)
         finally:
             Engine._SEARCH_LOCK.release()
 
-    def _search_impl(self, board, time_limit, max_depth):
+    def _search_impl(self, board, time_limit, max_depth, hard_limit=None):
         t0 = time.perf_counter()
         prev_verdict = self.last_score       # previous MOVE's score (TB gate)
         if self._tb_carry is not None:
@@ -3283,6 +3360,8 @@ class Engine:
                 # FB-24: floor never EXCEEDS the original budget (a 20ms
                 # zeitnot allocation must not become 50ms)...
                 time_limit = max(min(time_limit, 0.05), time_limit - setup)
+                if hard_limit is not None:
+                    hard_limit = max(time_limit, hard_limit - setup)
                 # ...and elapsed restarts here so the ID loop's soft-stop
                 # doesn't subtract the setup a SECOND time (v30 never
                 # mutated the budget; the port double-counted).
@@ -3291,7 +3370,8 @@ class Engine:
         # below) must not arrive as 0.0: it ran depth 1 with no bound at all.
         self._lib.cs_search_begin(arr, len(hist),
                                   0.0 if time_limit is None
-                                  else max(float(time_limit), 1e-6))
+                                  else max(float(hard_limit or time_limit),
+                                           1e-6))
 
         bargs = self._bargs(board)
         hmc = board.halfmove_clock
@@ -3304,6 +3384,7 @@ class Engine:
         stab_iters = 0
         stab_changed = False
         easy_iters = 0                       # FI-09(b): easy-move streak
+        scores = []                          # CLOCK_FACTORS: per iteration
 
         for depth in range(1, min(max_depth, self.MAX_DEPTH_CAP) + 1):
             if self._abort:
@@ -3346,6 +3427,7 @@ class Engine:
                 easy_iters = 0
             best_key = key
             prev_score = score
+            scores.append(score)
             reached_depth = depth
             self.nodes = nodes               # live-stats heartbeat surface
 
@@ -3367,6 +3449,15 @@ class Engine:
                 break                        # forced mate found
             if time_limit is not None:
                 elapsed = time.perf_counter() - t0
+                if hard_limit is not None:                  # CLOCK_FACTORS
+                    f = (self._lib.cs_root_node_frac(key)
+                         if depth >= self.NODE_TM_MIN_DEPTH else -1.0)
+                    if elapsed >= min(
+                            hard_limit, self.soft_stop_frac * time_limit
+                            * self._clock_factor(stab_iters, scores,
+                                                 f if f >= 0.0 else None)):
+                        break
+                    continue
                 soft = self.soft_stop_frac
                 if soft is not None and self.use_stability_time:
                     if stab_changed:

@@ -238,6 +238,80 @@ check("CLOCK_V2: inside the clock, monotonic, off = the old rule",
       not _ck_bad, "; ".join(_ck_bad) if _ck_bad else
       f"50+0.5 opening move -> {_ck.clock_budget_ms(_tm_board, 50_000, 50_000, 500):.0f} ms")
 
+# CLOCK_FACTORS: a hard limit over the budget, inside the clock, and only where
+# CLOCK_V2 rules. The stop itself runs on scripted iterations and a scripted
+# clock (each ends 1.2 times as late as the one before, like a real search), so
+# nothing here depends on the speed of the machine.
+_ck_bad = []
+_ck.soft_stop_frac = 0.55
+for _on in (False, True):
+    _ck.CLOCK_FACTORS = _on
+    for _my, _opp, _inc, _mtg in [c[1:] for c in _TM_CASES] + [(41, 9_000, 100, None)]:
+        _b = _ck.clock_budget_ms(_tm_board, _my, _opp, _inc, movestogo=_mtg)
+        _h = _ck.clock_hard_s(_b, _my, _inc, movestogo=_mtg)
+        if bool(not _on or not _inc or _mtg) != (_h is None):
+            _ck_bad.append(f"hard limit {_h} at {_my}+{_inc}, on={_on}")
+        if _h is not None and not _b - 1e-6 <= 1000 * _h <= max(_b, _my - 40) + 1e-6:
+            _ck_bad.append(f"hard limit {_h} s, budget {_b} ms, clock {_my} ms")
+
+
+def _clock_run(on, script, budget, hard, share=-1.0):
+    """Seconds used by a search whose iterations return `script`, with the best
+    move at `share` of the root nodes (-1: unknown). Also checks the deadline
+    the C core gets: the hard limit when there is one, else the budget."""
+    en = _ce_clk.Engine()
+    en.use_book = en.use_tb = False
+    en.CLOCK_FACTORS = on
+    now, step = [0.0], iter(script)
+    keep = _ce_clk.time
+
+    class _T:                                  # the module's clock, scripted
+        perf_counter = staticmethod(lambda: now[0])
+        def __getattr__(self, n):
+            return getattr(keep, n)
+
+    def _iter(bargs, depth, best_key, prev, hmc):
+        uci, score = next(step)
+        now[0] = 0.001 * 1.2 ** depth
+        m = chess.Move.from_uci(uci)
+        return m.from_square | m.to_square << 6, score, 1000 * depth, 1, False, -30000
+    lib, armed = en._lib, []
+
+    class _L:                                  # the C core, two calls scripted
+        def __getattr__(self, n):
+            return getattr(lib, n)
+        def cs_root_node_frac(self, key):
+            return share
+        def cs_search_begin(self, arr, n, limit):
+            armed.append(limit)
+            return lib.cs_search_begin(arr, n, limit)
+    en._lib = _L()
+    en._root_aspiration = _iter
+    _ce_clk.time = _T()
+    try:
+        en.get_best_move_timed(chess.Board(), budget, 60, hard)
+    finally:
+        _ce_clk.time = keep
+        en._lib = lib
+    if armed[0] != (hard or budget):
+        _ck_bad.append(f"C deadline {armed[0]}, not {hard or budget}")
+    return round(now[0], 2)
+
+
+_calm = [("e2e4", 20)] * 60
+_wild = [(("e2e4", "d2d4")[i % 2], 20 - 30 * i) for i in range(60)]
+_t = [_clock_run(False, _calm, 1.0, None), _clock_run(False, _wild, 1.0, None),
+      _clock_run(True, _calm, 1.0, 2.2), _clock_run(True, _wild, 1.0, 2.2)]
+if not (_t[2] < _t[0] < _t[1] <= 1.0 < _t[3] <= 2.2 * 1.2):
+    _ck_bad.append("times out of order")
+_n = [_clock_run(True, _calm, 1.0, 2.2, s) for s in (0.95, 0.1)]
+if not _n[0] < _t[2] < _n[1]:                  # a clear best move is played sooner
+    _ck_bad.append(f"node share 95% / 10%: {_n} s")
+_ck.CLOCK_FACTORS = False
+check("CLOCK_FACTORS: limits inside the clock, calm moves shorter, hard ones longer",
+      not _ck_bad, "; ".join(_ck_bad + [str(_t)]) if _ck_bad else
+      f"budget 1 s: calm {_t[0]} -> {_t[2]} s, hard {_t[1]} -> {_t[3]} s")
+
 random.seed(42)
 e2 = engine.Engine()
 e2.use_book = False

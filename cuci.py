@@ -863,6 +863,7 @@ def main():
             # would make the reported total blow past the limit, and
             # node-limited runs exist for determinism anyway.
             engine._lib.set_threads(1)
+        on_clock = hard = None
         if "movetime" in params:
             # FB-09/B-22: movetime 0 (or negative) means "move now", not
             # "search until the depth cap" -- clamp to a near-instant budget.
@@ -874,7 +875,9 @@ def main():
             budget = engine.clock_budget_ms(
                 board, my, opp, inc,
                 overhead_ms=engine.move_overhead_ms,   # FI-13b
-                movestogo=params.get("movestogo")) / 1000.0
+                movestogo=params.get("movestogo"))
+            on_clock = (budget, my, inc)
+            budget /= 1000.0
         elif "nodes" in params:
             budget = None                    # node-limited: C aborts at N
         elif "infinite" in params or "depth" in params:
@@ -893,6 +896,10 @@ def main():
             engine.use_stability_time = STAB_BASE
             engine.soft_stop_frac = SOFT_BASE   # what cengine.py shipped,
                                                 # not a hardcoded copy of it
+        if on_clock:                 # CLOCK_FACTORS; reads soft_stop_frac, so
+            hard = engine.clock_hard_s(             # only after it is restored
+                *on_clock, overhead_ms=engine.move_overhead_ms,
+                movestogo=params.get("movestogo"))
 
         # FI-13e ponder: search the predicted position open-ended on the
         # OPPONENT'S clock, holding bestmove until ponderhit/stop -- the
@@ -1033,7 +1040,7 @@ def main():
                     mv = engine.get_best_move(search_board, max_depth)
                 else:
                     mv = engine.get_best_move_timed(search_board, budget,
-                                                    max_depth)
+                                                    max_depth, hard)
                 if mv is None and not sm_active and (
                         getattr(engine, "multipv", 1) > 1
                         or getattr(engine, "skill_level", SKILL_MAX) < SKILL_MAX) \
