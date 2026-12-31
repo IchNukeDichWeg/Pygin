@@ -1815,6 +1815,9 @@ int csearch_eval_white(uint64_t pawns, uint64_t knights, uint64_t bishops,
 }
 
 #include <string.h>
+#ifdef __AVX2__
+#include <immintrin.h>
+#endif
 
 /* eval_white's first five lines: the FI-42 accumulator tapered against the
  * SYNCED PHASE_MAX, plus tempo, flipped to side-to-move POV like
@@ -1977,8 +1980,8 @@ typedef struct {
     uint8_t pv_len[PV_MAX];
     int seval[CS_MAXPLY + 8];
     uint32_t counter[4096];
-    int thist[2][4][4096];
-    int history[2][4096];
+    int16_t thist[2][4][4096];   /* gravity keeps |v| <= HIST_MAX = 16384 */
+    int16_t history[2][4096];
     int16_t cont[CONT_N][CONT_N];
     uint32_t root_pv[PV_MAX];
     uint32_t pv[PV_MAX][PV_MAX];
@@ -2972,7 +2975,7 @@ void cs_qsm_reset(void) { g_qsm_seen = g_qsm_flip = 0; }
  * the table gets four planes, [from attacked][to attacked], chosen by the
  * squares the side not to move attacks at the node. Every read and write
  * of the main history goes through hist_ref; armed, g_history is unused
- * and g_thist (128 KB per thread) takes its place, same lifecycle. The map
+ * and g_thist (64 KB per thread) takes its place, same lifecycle. The map
  * is one attack union per negamax node (g_thr[ply], kept per ply for
  * PRIOR_CM's parent credit); probcut orders captures only and reads plane 0,
  * and so does qsearch, which in check also orders quiet evasions: see
@@ -3002,15 +3005,45 @@ static inline uint64_t opp_threats(const Board* b)
     else               a = ((p >> 9) & ~FILE_H) | ((p >> 7) & ~FILE_A);
     for (uint64_t t = b->knights & o; t; t &= t - 1)
         a |= KNIGHT_ATT[__builtin_ctzll(t)];
+    for (uint64_t t = b->kings & o; t; t &= t - 1)
+        a |= KING_ATT[__builtin_ctzll(t)];
+#ifdef __AVX2__
+    /* All sliders at once, one lane per ray direction (north, east and the two
+     * diagonals, then their opposites): no loop over the pieces and no attack
+     * tables, which miss the cache here. */
+#define SLIDE(SH, m1) do {                                                   \
+        const __m256i M = (m1);                                              \
+        __m256i g = src, p = _mm256_and_si256(emp, M);                       \
+        g = _mm256_or_si256(g, _mm256_and_si256(p, SH(g, s1)));              \
+        p = _mm256_and_si256(p, SH(p, s1));                                  \
+        g = _mm256_or_si256(g, _mm256_and_si256(p, SH(g, s2)));              \
+        p = _mm256_and_si256(p, SH(p, s2));                                  \
+        g = _mm256_or_si256(g, _mm256_and_si256(p, SH(g, s4)));              \
+        all = _mm256_or_si256(all, _mm256_and_si256(M, SH(g, s1))); } while (0)
+    const long long rq = (long long)((b->rooks | b->queens) & o);
+    const long long bq = (long long)((b->bishops | b->queens) & o);
+    const long long nA = (long long)~FILE_A, nH = (long long)~FILE_H;
+    const __m256i src = _mm256_setr_epi64x(rq, rq, bq, bq);
+    const __m256i emp = _mm256_set1_epi64x((long long)~occ);
+    const __m256i s1 = _mm256_setr_epi64x(8, 1, 9, 7);
+    const __m256i s2 = _mm256_add_epi64(s1, s1), s4 = _mm256_add_epi64(s2, s2);
+    __m256i all = _mm256_setzero_si256();
+    SLIDE(_mm256_sllv_epi64, _mm256_setr_epi64x(-1, nA, nA, nH));
+    SLIDE(_mm256_srlv_epi64, _mm256_setr_epi64x(-1, nH, nH, nA));
+#undef SLIDE
+    __m128i h = _mm_or_si128(_mm256_castsi256_si128(all),
+                             _mm256_extracti128_si256(all, 1));
+    h = _mm_or_si128(h, _mm_unpackhi_epi64(h, h));
+    return a | (uint64_t)_mm_cvtsi128_si64(h);
+#else
     for (uint64_t t = (b->bishops | b->queens) & o; t; t &= t - 1)
         a |= bishop_attacks(__builtin_ctzll(t), occ);
     for (uint64_t t = (b->rooks | b->queens) & o; t; t &= t - 1)
         a |= rook_attacks(__builtin_ctzll(t), occ);
-    for (uint64_t t = b->kings & o; t; t &= t - 1)
-        a |= KING_ATT[__builtin_ctzll(t)];
     return a;
+#endif
 }
-static inline int* hist_ref(SearchTLS* const g_tls, int color, int fromto, uint64_t thr)
+static inline int16_t* hist_ref(SearchTLS* const g_tls, int color, int fromto, uint64_t thr)
 {
     if (!g_threat_hist) return &g_history[color][fromto];
     int t = (int)((((thr >> (fromto >> 6)) & 1) << 1)
@@ -3022,7 +3055,7 @@ static inline void hist_age(int hk)      /* the per-move wipe / halving */
     if (!g_threat_hist) return;
     if (hk == 2) return;
     if (hk) {
-        int* e = &g_thist[0][0][0];
+        int16_t* e = &g_thist[0][0][0];
         for (int i = 0; i < 2 * 4 * 4096; i++) e[i] /= 2;
     } else {
         memset(g_thist, 0, sizeof(g_thist));
@@ -3470,7 +3503,7 @@ static inline int hist_bonus(int depth)
 static inline void hist_update(SearchTLS* const g_tls,
                                int color, int fromto, int bonus, uint64_t thr)
 {
-    int *h = hist_ref(g_tls, color, fromto, thr);
+    int16_t *h = hist_ref(g_tls, color, fromto, thr);
     /* The gravity formula stays bounded only while |bonus| <= HIST_MAX. The
      * callers pass hist_bonus(depth). With HIST_BONUS off that is
      * depth*depth, which crosses HIST_MAX at depth 128 and makes
@@ -3576,7 +3609,7 @@ typedef struct {
     int stage;                          /* 0 tt, 1 caps, 2 k0, 3 k1, 4 cnt,
                                          * 5 quiets, 6 badcaps, 7 done */
     uint32_t k0, k1;                    /* killer keys snapshot */
-    const int* hist;                    /* THREAT_HIST: g_thist[stm] (4 planes)
+    const int16_t* hist;                /* THREAT_HIST: g_thist[stm] (4 planes)
                                          * else g_history[stm]; read live at
                                          * quiet-scoring time as before --
                                          * only the TLS lookup moves to init */
@@ -3744,7 +3777,7 @@ static uint32_t stager_next(SearchTLS* const g_tls, Stager* st)
                 static const int16_t zrow[CONT_N];    /* a NULL row reads 0 */
                 const uint32_t k_tt = st->tt_key, k0 = st->k0, k1 = st->k1;
                 const uint32_t k_cm = st->counter_key;
-                const int* const H = st->hist;
+                const int16_t* const H = st->hist;
                 const uint64_t thr = st->thr;
                 const int16_t* const c1 = st->ch1 ? st->ch1 : zrow;
                 const int16_t* const c2 = st->ch2 ? st->ch2 : zrow;
