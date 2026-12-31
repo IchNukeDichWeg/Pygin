@@ -610,6 +610,7 @@ static int gen_castle960(const Board* b, uint32_t* out)
 /* ---------- legal move generation (python-chess pseudo-legal order) ------- */
 /* Emits in exactly generate_pseudo_legal_moves order, minus illegal moves.
  * Correct SET in every position; correct ORDER when not in check. */
+static inline uint64_t opp_threats_occ(const Board* b, uint64_t occ);
 static int gen_legal(const Board* b, uint32_t* out)
 {
     int us = b->turn, them = us ^ 1, cnt = 0;
@@ -618,6 +619,13 @@ static int gen_legal(const Board* b, uint32_t* out)
     uint64_t t, a;
     int from, to;
     LegalCtx lc = legal_ctx(b);   /* FI-11 */
+    const uint64_t ev = lc.evmask;       /* in check: the squares that help */
+    if (ev != ~0ULL) {
+        /* one map for all king steps, with our king lifted off the board: a
+         * slider also attacks the squares behind it */
+        lc.kno = opp_threats_occ(b, occ & ~(b->kings & own));
+        lc.kno_set = 1;
+    }
 
     /* 1. non-pawn piece moves: all of (N|B|R|Q|K), descending from-square;
      *    for each, targets descending. (King's normal moves included here.)
@@ -656,9 +664,9 @@ static int gen_legal(const Board* b, uint32_t* out)
     /* 3. pawn captures (+ capture-promotions Q,R,B,N), descending from/to.
      *    Mover always PT_PAWN; victim is whatever sits on `to` (never
      *    empty here -- target was filtered by `& enemy`). */
-    for (t = pawns & pawns_onto(us, enemy); t; t &= ~(1ULL << from)) {
+    for (t = pawns & pawns_onto(us, enemy & ev); t; t &= ~(1ULL << from)) {
         from = 63 - __builtin_clzll(t);
-        for (a = PAWN_ATT[us][from] & enemy; a; a &= ~(1ULL << to)) {
+        for (a = PAWN_ATT[us][from] & enemy & ev; a; a &= ~(1ULL << to)) {
             to = 63 - __builtin_clzll(a);
             int promo = (us == WHITE) ? (to >= 56) : (to < 8);
             if (promo) {
@@ -678,7 +686,7 @@ static int gen_legal(const Board* b, uint32_t* out)
 
     /* 4. single pawn pushes (+ promotions Q,R,B,N), descending to-square. */
     uint64_t single = (us == WHITE) ? ((pawns << 8) & empty) : ((pawns >> 8) & empty);
-    for (a = single; a; a &= ~(1ULL << to)) {
+    for (a = single & ev; a; a &= ~(1ULL << to)) {
         to = 63 - __builtin_clzll(a);
         from = (us == WHITE) ? to - 8 : to + 8;
         int promo = (us == WHITE) ? (to >= 56) : (to < 8);
@@ -2996,10 +3004,10 @@ static int g_threat_hist_qs = 0;
 void set_threat_hist_qs(int v) { g_threat_hist_qs = v ? 1 : 0; }
 /* g_thist: in SearchTLS */
 /* g_thr: in SearchTLS */
-static inline uint64_t opp_threats(const Board* b)
+static inline uint64_t opp_threats_occ(const Board* b, uint64_t occ)
 {
     int them = b->turn ^ 1;
-    uint64_t occ = b->occ[0] | b->occ[1], o = b->occ[them], a = 0;
+    uint64_t o = b->occ[them], a = 0;
     uint64_t p = b->pawns & o;
     if (them == WHITE) a = ((p << 7) & ~FILE_H) | ((p << 9) & ~FILE_A);
     else               a = ((p >> 9) & ~FILE_H) | ((p >> 7) & ~FILE_A);
@@ -3042,6 +3050,10 @@ static inline uint64_t opp_threats(const Board* b)
         a |= rook_attacks(__builtin_ctzll(t), occ);
     return a;
 #endif
+}
+static inline uint64_t opp_threats(const Board* b)
+{
+    return opp_threats_occ(b, b->occ[0] | b->occ[1]);
 }
 static inline int16_t* hist_ref(SearchTLS* const g_tls, int color, int fromto, uint64_t thr)
 {
