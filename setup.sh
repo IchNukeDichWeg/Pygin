@@ -258,6 +258,11 @@ up_to_date () {   # up_to_date <so> <src>  ->  0 if <so> is newer than src,
     [ "$1" -nt "$2" ] && [ "$1" -nt Constants.c ] && [ "$1" -nt Constants.h ]
 }
 
+loads () {        # loads <so>  ->  0 if this machine can load it. One copied
+                  # from another machine is newer than its source, but useless.
+    python3 -c 'import ctypes, sys; ctypes.CDLL(sys.argv[1])' "./$1" 2>/dev/null
+}
+
 build_so () {   # build_so <srcdir> <name>  ->  <srcdir>/<name>.so from <name>.c
     local dir="$1" name="$2"
     if [ -f "$dir/$name.c" ]; then
@@ -276,7 +281,7 @@ build_so () {   # build_so <srcdir> <name>  ->  <srcdir>/<name>.so from <name>.c
 # --- 6. current engine (required) ------------------------------------- #
 echo "-> building the current engine's C libraries ..."
 for _name in eval_c movegen; do
-    if up_to_date "$_name.so" "$_name.c"; then
+    if up_to_date "$_name.so" "$_name.c" && loads "$_name.so"; then
         echo "   $_name.so up to date"
     else
         "$CC" $CFLAGS -o "$_name.so" "$_name.c" Constants.c
@@ -295,7 +300,8 @@ if [ -f csearch.c ]; then
     if [ csearch.so -nt csearch.c ] && [ csearch.so -nt eval_c.c ] \
         && [ csearch.so -nt Constants.c ] && [ csearch.so -nt Constants.h ] \
         && [ -f NNUE/nnue.c ] && [ csearch.so -nt NNUE/nnue.c ] \
-        && { [ "$PGO" -eq 1 ] || [ ! -f .pgo/built ]; }; then
+        && { [ "$PGO" -eq 1 ] || [ ! -f .pgo/built ]; } \
+        && loads csearch.so; then
         echo "   csearch.so up to date"
     else
         "$CC" $CFLAGS -o csearch.so csearch.c eval_c.c Constants.c -lm -lpthread
