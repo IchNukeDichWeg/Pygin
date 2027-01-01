@@ -33,6 +33,8 @@ What it does, in a loop:
        INTERRUPTED  Ctrl-C                                       rerun later
      A rerun starts from zero: the partial state file was moved out, and a
      file named by --sprt-resume is put back as it was at the first start.
+  6. --sprt-resume FILE works on a copy, <results>/state/FILE, which every
+     later job with the same FILE goes on with. Commit that copy at the end.
 It stops when the deadline is less than --min-start away, when a job is cut
 by the deadline, or on Ctrl-C (which reaches match.py once, through the
 inner terminal; match.py writes its summary and the queue stops).
@@ -201,11 +203,18 @@ def mark_done(results, name, status):
         f.write(f"{name} {status} {now():%d.%m.%Y %H:%M %Z}\n")
 
 
-def collect(results, name, t_start, args=""):
+def resume_files(args):
+    """The --sprt-resume paths named in a list of job argument strings."""
+    return {os.path.normpath(x[x.index("--sprt-resume") + 1])
+            for x in map(shlex.split, args) if "--sprt-resume" in x[:-1]}
+
+
+def collect(results, name, t_start, args="", keep=()):
     """Move the state files this job wrote out of the tree (a later job with
     the same arms must start fresh, and reset --hard must not see them).
     `args`: the match arguments the files can come from. A game against an
-    anchor that they do not name is somebody else's, and stays.
+    anchor that they do not name is somebody else's, and stays. So does a
+    file in `keep`, which a later job resumes.
     Never raises: a finished job must still be recorded."""
     anchors = set(re.findall(r"(anchor_\w+)\.py", args))
     dest = os.path.join(results, name)
@@ -225,7 +234,7 @@ def collect(results, name, t_start, args=""):
             # match.py's game log and PGN: <arm1>_vs_<arm2>_<date>_<time>_<pid>
             games = re.search(r"_vs_.+_\d{4}-\d\d-\d\d_[\d-]+_\d+\.(txt|pgn)$",
                               fn) is not None
-            if not (state or games):
+            if not (state or games) or fn in keep:
                 continue
             if os.path.getmtime(os.path.join(REPO, fn)) < t_start - 5:
                 continue
@@ -251,6 +260,27 @@ def log_says(log):
     error = ("ENGINE LOAD/RUN ERROR" in text
              or re.search(r"^\s*ERROR:", head_, re.M) is not None)
     return interrupted, error
+
+
+def own_resume(results, argv):
+    """Point --sprt-resume at a copy in <results>/state/. In the tree the file
+    does not live: sync() resets a tracked one to what origin has, and
+    collect() moves one in the repo root, so the next tranche started without
+    the pairs of this one. With --push-state origin gets the new file, so the
+    tree is right."""
+    if "--sprt-resume" not in argv[:-1] or "--push-state" in argv:
+        return
+    i = argv.index("--sprt-resume") + 1
+    src = os.path.normpath(os.path.join(REPO, argv[i]))
+    if not src.startswith(REPO + os.sep):
+        return                              # outside the tree nothing moves it
+    dst = os.path.join(results, "state",
+                       os.path.relpath(src, REPO).replace(os.sep, "__"))
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    if os.path.isfile(src) and not os.path.isfile(dst):
+        shutil.copy2(src, dst + ".tmp")
+        os.replace(dst + ".tmp", dst)
+    argv[i] = dst
 
 
 def restore_resume(results, name, argv):
@@ -293,6 +323,7 @@ def run_job(a, name, args, sha, deadline, n_left):
     """Run one job; returns True if the queue must stop."""
     budget = secs_until(deadline) - 120
     argv = ["python3", "match.py"] + shlex.split(expand(args))
+    own_resume(a.results, argv)
     if not restore_resume(a.results, name, argv):
         # a rerun on top of its own partial pairs counts openings twice
         mark_done(a.results, name, "FAILED(resume-file)")
@@ -437,8 +468,9 @@ def main():
     # A state file left in the tree by an earlier killed run would be pooled
     # silently by the first job on the same arms (match.py resumes it).
     a.min_start = max(a.min_start, 5.0)
+    queued = [j[2] for j in read_queue(a.queue)[1]]
     stale = collect(a.results, f"_stale_{now():%Y%m%d_%H%M%S}", 0,
-                    " ".join(j[2] for j in read_queue(a.queue)[1]))
+                    " ".join(queued), resume_files(queued))
     if stale:
         say(f"moved stale files out of the tree: {stale}")
 

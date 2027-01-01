@@ -80,6 +80,13 @@ with tempfile.TemporaryDirectory() as d:          # an anchor job's files are co
     for x in names: open(f"{d}/tree/{x}", "w").close()
     got = box_queue.collect(d, "lad", 0, "cengine.py opponents/anchor_x.py 240 0 --tc 10+0.1"); box_queue.REPO = real_repo
 check("box queue: the state file and log of an anchor job are collected, another ladder's are not", sorted(got) == sorted(names[:2] + names[3:]), got)
+with tempfile.TemporaryDirectory() as d:          # --sprt-resume: a second tranche must see the pairs of the first
+    os.makedirs(f"{d}/tree/camp"); os.makedirs(f"{d}/res"); real_repo, box_queue.REPO = box_queue.REPO, f"{d}/tree"
+    open(f"{d}/tree/camp/s.json", "w").write("old"); a1 = ["m", "--sprt-resume", "camp/s.json"]; a2, a3 = list(a1), a1 + ["--push-state"]
+    box_queue.own_resume(f"{d}/res", a1); moved_to = a1[2]; copied = open(moved_to).read(); open(moved_to, "w").write("new")
+    box_queue.own_resume(f"{d}/res", a2); box_queue.own_resume(f"{d}/res", a3); box_queue.REPO = real_repo
+    seen = (copied, moved_to.startswith(f"{d}/res/"), a2[2] == moved_to, open(a2[2]).read(), a3[2])
+check("box queue: --sprt-resume works on one copy outside the tree, which git reset and collect() cannot touch", seen == ("old", True, True, "new", "camp/s.json"), seen)
 # 5a3. uci_match saves the shared state file with the merge too: its old call form (no `base`, no run_id) erased a parallel run's pairs
 with tempfile.TemporaryDirectory() as d:
     sp, z, a_run = f"{d}/u.json", [0] * 5, [{"run_id": "window-a", "own_penta": [0, 0, 40, 0, 0]}]
