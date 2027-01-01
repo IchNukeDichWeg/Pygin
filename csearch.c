@@ -2384,18 +2384,18 @@ static void cont_new_move(int keep)
 static int g_hist_keep = 0;
 void set_hist_keep(int v) { g_hist_keep = (v == 2) ? 2 : (v ? 1 : 0); }
 /* HIST_KEEP_ALL new-game generation: cs_new_game bumps it; each thread wipes
- * its own (__thread) tables once when it sees a new value. Only mode 2 reads
- * it, so modes 0 and 1 stay node-exact. Without this a match worker carries
+ * its own (__thread) tables once when it sees a new value. Modes 1 and 2 read
+ * it, mode 0 wipes every move anyway. Without this a match worker carries
  * one game's tables into the next game (same opening, colours swapped). */
 static int g_ng_gen = 0;
 /* g_ng_seen: in SearchTLS */
 void cs_new_game(void) { __atomic_fetch_add(&g_ng_gen, 1, __ATOMIC_RELAXED); }
 static int hist_keep_now(void)
 {
-    if (g_hist_keep != 2) return g_hist_keep;
+    if (!g_hist_keep) return 0;
     int gen = __atomic_load_n(&g_ng_gen, __ATOMIC_RELAXED);
     if (gen != g_ng_seen) { g_ng_seen = gen; return 0; }   /* new game: wipe */
-    return 2;
+    return g_hist_keep;
 }
 /* HIST_KEEP_ALL (set_hist_keep(2)), 10.12.2026, PENDING screen (engine
  * survey 4.7): keep EVERY move-ordering table across game moves -- main,
