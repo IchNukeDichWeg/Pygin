@@ -234,6 +234,9 @@ def dialog():
     yield "position moves e2e4"
     yield from go("go depth 4")
     check("a position command with neither startpos nor fen is rejected, not read as the start position", best() == "0000", best())
+    yield "position fen 4k3/8/8/8/8/8/8/4K2R w K e6 0 1"
+    yield from go("go depth 2")
+    check("an en-passant square without a pawn is dropped, not the whole FEN", best() not in (None, "0000"), best())
     yield "quit"
 # 8. a byte that is not UTF-8 must not end the host (its own process: a real stdin)
 import subprocess

@@ -1558,6 +1558,9 @@ def main():
                     # as Stockfish does: GUIs send FENs like that, and
                     # rejecting them used to answer for the previous board.
                     nb.castling_rights = nb.clean_castling_rights()
+                    # The same for an en-passant square no pawn has passed.
+                    if nb.status() & chess.STATUS_INVALID_EP_SQUARE:
+                        nb.ep_square = None
                     if not nb.is_valid():
                         raise ValueError(f"invalid position: {nb.status()!r}")
                     if "moves" in tokens:
