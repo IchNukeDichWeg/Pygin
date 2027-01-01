@@ -101,6 +101,14 @@ check("uci_match: its saves keep a parallel run's pairs and record (merge form; 
 for e0, e1 in (("4", "0"), ("4", "4")):   # the same rule in uci_match: refused before an engine starts
     r = subprocess.run([sys.executable, "-B", os.path.join(clone, "uci", "uci_match.py"), "--engine1", "no-such-engine", "--engine2", "no-such-engine", "--sprt", "--sprt-elo0", e0, "--sprt-elo1", e1], capture_output=True, text=True, timeout=60)
     check(f"uci_match: --sprt-elo0 {e0} --sprt-elo1 {e1} is refused with status 2", r.returncode == 2 and "must be below" in r.stderr, (r.returncode, r.stderr[-200:]))
+# an illegal bestmove (python-chess raises on it) costs the game, not the worker and all its remaining games
+sys.path.insert(0, clone + "/uci"); import uci_match, chess.engine
+class _Bad:
+    def play(s, *a, **k): raise chess.engine.EngineError("illegal uci: 'a1a8'")
+_sd = types.SimpleNamespace(fixed=chess.engine.Limit(depth=1), base=0, inc=0); _two = lambda x: {chess.WHITE: x, chess.BLACK: x}
+try: r = uci_match.play_game(_two(_Bad()), _two(_sd), _two("x"), chess.STARTING_FEN, 1, 1)
+except chess.engine.EngineError as ex: r = {"result": "raised", "reason": str(ex)}
+check("uci_match: an illegal bestmove ends the game as ILLEGAL_MOVE, not the worker", (r["result"], r["reason"]) == ("0-1", "ILLEGAL_MOVE"), (r["result"], r["reason"]))
 # 5a4. state file: a second copy started on the range a live run has just started on is warned (the start save shows no consumed offset yet)
 with tempfile.TemporaryDirectory() as d:
     sp = f"{d}/o.json"; live = {"run_id": "live", "offset": 0, "positions": 5000}

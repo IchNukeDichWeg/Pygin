@@ -211,6 +211,14 @@ def play_game(engines, sides, names, fen, round_no, game_id):
             reason = "ENGINE_CRASH"
             error = f"{names[side]} (engine process) died mid-game"
             break
+        except chess.engine.EngineError as ex:
+            # python-chess raises on an illegal or unreadable bestmove, it
+            # does not return it. Uncaught, one such move ended the worker and
+            # with it all its remaining games.
+            result = "0-1" if side == chess.WHITE else "1-0"
+            reason = "ILLEGAL_MOVE"
+            error = f"{names[side]}: {ex}"
+            break
         if s.fixed is None:                  # only clock players tick and flag
             clocks[side] -= time.monotonic() - t0
             if clocks[side] < 0:
