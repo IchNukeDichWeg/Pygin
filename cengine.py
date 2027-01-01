@@ -724,6 +724,7 @@ def _load_pyengine():
 # instances with different configs in one process silently share them (the
 # second construction re-syncs the globals under the first). Refuse instead.
 _SYNCED_FINGERPRINT = None
+_SYNCED_PY = None      # the eval engine of the config that owns this process
 
 
 class Engine:
@@ -2651,7 +2652,7 @@ class Engine:
         # first instance (the gui.py EvE bug class); the tuple includes
         # TT_BITS (a construction-time free+calloc of the SHARED table) and
         # TT_KEEP_WARM (per-move wipe policy on it).
-        global _SYNCED_FINGERPRINT
+        global _SYNCED_FINGERPRINT, _SYNCED_PY
         fp = (self.USE_KING_SHELTER, self.USE_OUTPOST, self.USE_SIMPLIFY,
               self.SIMPLIFY_THRESHOLD, self.CHECK_EXT_BUDGET, self.PV_EXACT,
               self.SCORE_HYGIENE, self.EP_FILTER, self.QS_EVICT_MAX,
@@ -2706,11 +2707,15 @@ class Engine:
               # listed: it is ~1,500 numbers and must not bloat the tuple.
               self._eval_fingerprint())
         if _SYNCED_FINGERPRINT is not None and _SYNCED_FINGERPRINT != fp:
+            # the eval sync above already went to eval_c.so, which both share:
+            # give the running engine its own values back (the GUI eval bar)
+            _SYNCED_PY._sync_c_params()
             raise RuntimeError(
                 "cengine: two different Engine configs in one process -- "
                 "csearch.so's eval params/toggles are process-wide; run the "
                 "second config in its own process")
         _SYNCED_FINGERPRINT = fp
+        _SYNCED_PY = self._py
         B = ctypes.c_uint64
         BOARD_ARGS = [B] * 8 + [ctypes.c_int] * 2 + [B]
         lib.cs_search_begin.argtypes = [ctypes.POINTER(B), ctypes.c_int,

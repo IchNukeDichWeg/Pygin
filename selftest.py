@@ -1751,6 +1751,18 @@ _free = {"SMP_WORKERS",        # pushed again by every search
 _gap = _names(_src[_j:_k]) - _names(_src[_i:_j]) - _free
 check("config guard: every setting pushed after it is in its tuple",
       not _gap, "missing: " + ", ".join(sorted(_gap)))
+# ... and a refused second config must leave the first engine's eval alone
+_rf = subprocess.run([sys.executable, "-c",
+    "import sys; sys.path.insert(0, '.'); import chess, cengine\n"
+    "E = cengine.Engine; E.TT_BITS = 16; e = E()\n"
+    "b = chess.Board('r2q1rk1/pp4pp/2p1b3/3pN3/3P4/4P3/PP3PPP/R2Q1RK1 w - - 0 1')\n"
+    "class O(E): USE_OUTPOST = True; USE_KING_SHELTER = True\n"
+    "v = e.evaluate_position(b)\n"
+    "try: O(); print('RF accepted')\n"
+    "except RuntimeError: print('RF', v == e.evaluate_position(b))\n"],
+    capture_output=True, text=True, timeout=120).stdout.split()[-2:]
+check("config guard: a refused second engine does not change the first one's eval",
+      _rf == ["RF", "True"], str(_rf))
 
 # TT_DEADSIG only judges entries of OLDER searches. On an empty table it must
 # therefore change nothing (a root signature cut to 32 bits, or a signature
