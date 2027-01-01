@@ -97,7 +97,15 @@ def head():
 
 def sync():
     """fetch + hard reset; returns the new HEAD sha."""
-    r = run(["git", "fetch", "-q", "origin"], capture_output=True)
+    # a time limit: a connection that stalls without closing kept the runner
+    # here for good, past the deadline, with the box idle
+    try:
+        r = run(["git", "fetch", "-q", "origin"], capture_output=True,
+                timeout=300, stdin=subprocess.DEVNULL,
+                env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    except subprocess.TimeoutExpired:
+        say("git fetch hung for 5 min, staying on the current checkout")
+        return head()
     if r.returncode != 0:
         say(f"git fetch failed, staying on the current checkout: {r.stderr.strip()}")
     else:
@@ -159,7 +167,12 @@ def bench_nodes():
 
 def build():
     say("rebuilding (./setup.sh --no-old-engines)")
-    r = run(["./setup.sh", "--no-old-engines"], capture_output=True)
+    try:
+        r = run(["./setup.sh", "--no-old-engines"], capture_output=True,
+                timeout=3600)               # it downloads; see sync()
+    except subprocess.TimeoutExpired:
+        say("setup.sh hung for an hour")
+        return False
     if r.returncode != 0:
         tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[-15:])
         say(f"setup.sh exited {r.returncode}; last lines:\n{tail}")
