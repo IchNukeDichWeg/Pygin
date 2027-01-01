@@ -74,6 +74,12 @@ with tempfile.TemporaryDirectory() as d:
     box_queue.say = real_say
 check("box queue: a job name with a space is skipped (the done file is split on spaces)", names == ["job2"], names)
 check("box queue: a mistyped bench line matches no build; a good one and a missing one are as before", (b1, b2, b3) == (-1, 683814, None), (b1, b2, b3))
+with tempfile.TemporaryDirectory() as d:          # an anchor job's files are collected; those of a ladder run by hand stay
+    os.makedirs(f"{d}/tree"); real_repo, box_queue.REPO = box_queue.REPO, f"{d}/tree"
+    names = ["sprt_cengine_vs_anchor_x_tc10+0.1.json", "cengine_vs_anchor_x_2027-01-02_01-02-03_7.txt", "sprt_cengine_vs_anchor_y_tc10+0.1.json", "sprt_cengine_vs_arm_n1750000.json"]
+    for x in names: open(f"{d}/tree/{x}", "w").close()
+    got = box_queue.collect(d, "lad", 0, "cengine.py opponents/anchor_x.py 240 0 --tc 10+0.1"); box_queue.REPO = real_repo
+check("box queue: the state file and log of an anchor job are collected, another ladder's are not", sorted(got) == sorted(names[:2] + names[3:]), got)
 # 5a3. uci_match saves the shared state file with the merge too: its old call form (no `base`, no run_id) erased a parallel run's pairs
 with tempfile.TemporaryDirectory() as d:
     sp, z, a_run = f"{d}/u.json", [0] * 5, [{"run_id": "window-a", "own_penta": [0, 0, 40, 0, 0]}]

@@ -201,10 +201,13 @@ def mark_done(results, name, status):
         f.write(f"{name} {status} {now():%d.%m.%Y %H:%M %Z}\n")
 
 
-def collect(results, name, t_start):
+def collect(results, name, t_start, args=""):
     """Move the state files this job wrote out of the tree (a later job with
     the same arms must start fresh, and reset --hard must not see them).
+    `args`: the match arguments the files can come from. A game against an
+    anchor that they do not name is somebody else's, and stays.
     Never raises: a finished job must still be recorded."""
+    anchors = set(re.findall(r"(anchor_\w+)\.py", args))
     dest = os.path.join(results, name)
     moved = []
     try:
@@ -215,8 +218,9 @@ def collect(results, name, t_start):
         return moved
     for fn in names:
         try:
-            if "_vs_anchor_" in fn:
-                continue                    # the anchor ladder is not ours
+            m = re.search(r"_vs_(anchor_.+?)_(tc|n\d|\d{4}-\d\d-\d\d_)", fn)
+            if m and m[1] not in anchors:
+                continue                    # a ladder run by hand, not ours
             state = fn.startswith("sprt_") and fn.endswith(".json")
             # match.py's game log and PGN: <arm1>_vs_<arm2>_<date>_<time>_<pid>
             games = re.search(r"_vs_.+_\d{4}-\d\d-\d\d_[\d-]+_\d+\.(txt|pgn)$",
@@ -361,7 +365,7 @@ def run_job(a, name, args, sha, deadline, n_left):
         mark_done(a.results, name, status)
     except OSError as ex:
         say(f"could not write done.txt: {ex}")
-    moved = collect(a.results, name, t0)
+    moved = collect(a.results, name, t0, args)
     say(f"END {name}: {status} after {mins:.0f} min; files {moved}")
     if status in ("DEADLINE", "INTERRUPTED"):
         say("queue stops")
@@ -433,7 +437,8 @@ def main():
     # A state file left in the tree by an earlier killed run would be pooled
     # silently by the first job on the same arms (match.py resumes it).
     a.min_start = max(a.min_start, 5.0)
-    stale = collect(a.results, f"_stale_{now():%Y%m%d_%H%M%S}", 0)
+    stale = collect(a.results, f"_stale_{now():%Y%m%d_%H%M%S}", 0,
+                    " ".join(j[2] for j in read_queue(a.queue)[1]))
     if stale:
         say(f"moved stale files out of the tree: {stale}")
 
