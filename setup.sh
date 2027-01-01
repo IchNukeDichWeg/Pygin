@@ -348,6 +348,11 @@ if [ "$PGO" -eq 1 ] && [ -f csearch.c ]; then
         $PROFDATA merge -output="$PROF_DIR/pygin.profdata" "$PROF_DIR"/*.profraw 2>/dev/null \
             || { echo "   !! no profile data -- restoring the plain build"; PGO=0; }
     fi
+    # gcc takes a missing profile without a word (-w), so look for it here.
+    if [ "$PGO" -eq 1 ] && ! "$CC" --version 2>&1 | grep -qi clang \
+        && [ -z "$(find "$PROF_DIR" -name '*.gcda')" ]; then
+        echo "   !! no profile data -- restoring the plain build"; PGO=0
+    fi
     # An instrumented csearch.so is ~2.4x SLOWER than the plain one, so a
     # failed profile must never be left on disk: rebuild plain before exiting.
     if [ "$PGO" -eq 0 ]; then
