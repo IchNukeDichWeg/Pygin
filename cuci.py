@@ -365,8 +365,26 @@ def _search_multipv(engine, board, k, budget, max_depth, white_to_move,
                 # without this, get_best_move's FB-10 clear erased it and the
                 # next line ran to its depth (3.8 s late with a widened gap).
                 engine._go_pending = True
-                mv = engine.get_best_move(board, d)
+                if deadline is None:
+                    mv = engine.get_best_move(board, d)
+                else:
+                    # A hard deadline inside the line too, as in _search_skill.
+                    # With the clock read only between lines, one line that
+                    # explodes took 5.6 s of `go wtime 20000` (many queens).
+                    _sv = (engine.soft_stop_frac, engine.use_stability_time)
+                    engine.soft_stop_frac, engine.use_stability_time = None, False
+                    try:
+                        mv = engine.get_best_move_timed(
+                            board, max(0.001, deadline - _t.perf_counter()), d)
+                    finally:
+                        engine.soft_stop_frac, engine.use_stability_time = _sv
                 spent += engine.nodes_searched
+                if (deadline is not None and (engine.last_depth or 0) < d
+                        and _t.perf_counter() >= deadline):
+                    cut = True           # out of time inside this line
+                    if partial_first is None:
+                        partial_first = mv
+                    break
                 # Two ways to run out of lines. None is the clean one; the
                 # other is the C root ignoring a fully-exhausted exclusion
                 # list and handing back an already-listed move, which used

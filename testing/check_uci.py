@@ -89,6 +89,9 @@ def dialog():
         blocks += [v[i:i + 4] for i in range(0, len(v), 4)]
         check(f"MultiPV 4: bestmove is line 1's move, {fen[:12]}", best() == blocks[-1][0][1], (best(), blocks[-1]))
     off = sum([s for s, _ in b] != sorted((s for s, _ in b), reverse=True) for b in blocks)
+    b0 = len(begins)
+    yield from go("go movetime 250")
+    check("MultiPV on a clock: every line has a C deadline", len(begins) > b0 and all(0 < s <= 0.251 for _, s in begins[b0:]), begins[b0:][:4])
     yield "setoption name MultiPV value 2"       # a stop inside depth 6's second line
     calls, real_g = [], eng[0].get_best_move
     def cut_short(*a, **k):
