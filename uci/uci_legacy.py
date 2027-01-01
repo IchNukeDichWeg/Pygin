@@ -23,8 +23,8 @@ has nothing to configure. Anything unrecognised is ignored rather than
 answered wrongly, because a wrong answer is worse than a silent one when the
 consumer is deciding whether a mate was found.
 
-Score convention: last_score is side-to-move POV, mate encoded as
-MATE_SCORE - plies. UCI wants mate in MOVES, signed from the side to move,
+Score convention: last_score is White's POV, mate encoded as
+MATE_SCORE - plies, negative when Black mates. UCI wants mate in MOVES, signed from the side to move,
 hence the (plies + 1) // 2.
 """
 
@@ -54,16 +54,15 @@ _spec.loader.exec_module(_mod)
 
 
 def _score_line(eng, board):
-    """UCI score line. last_score is ALREADY side-to-move POV -- measured.
+    """UCI score line. last_score is WHITE's view, so Black's is negated.
 
-    The source is misleading: the value is assigned from `best_score_white` /
-    `score_white` and v1 even comments it as "White's view". It is not. On a
-    black-to-move mate-in-1 the raw value reads +999998, i.e. positive for the
-    MOVER, which is the UCI convention already. Converting on the strength of
-    the variable NAME inverts every black-to-move position, and a white-to-move
-    test still passes, which is how that error hides. Measured, not read.
+    Measured on v1, v12 and v30: a mate in 1 by Black reads -999998, a mate in
+    1 by White +999998. This file used to pass the value through, and every
+    score with Black to move had the wrong sign.
     """
     sc = int(getattr(eng, "last_score", 0) or 0)
+    if board.turn == chess.BLACK:
+        sc = -sc
     ms = int(getattr(eng, "MATE_SCORE", 1_000_000))
     mt = int(getattr(eng, "MATE_THRESHOLD", ms - 1000))
     if abs(sc) > mt:
