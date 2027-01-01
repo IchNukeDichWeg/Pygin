@@ -2987,6 +2987,18 @@ try:
                               f" after {_plies} plies")
         check("local TB: won pawn endings are converted (TB_ZEROING_FIX)",
               not _drawn, detail="; ".join(_drawn))
+        # a lost side with 90 or more on the 50-move clock holds the draw: a
+        # capture resets the clock, and its DTZ alone looks like the longest
+        # defence
+        _lost = []
+        for _fen, _best in (("8/4K3/4n3/8/8/8/8/3k2r1 w - - 95 1", "e7e8"),
+                            ("8/8/8/4k3/1RK1N3/8/8/8 b - - 90 1", "e5e6"),
+                            ("5R2/6kN/K7/8/8/8/8/8 b - - 90 1", "g7g6")):
+            _r = _e._tb_probe_local(chess.Board(_fen))
+            if _r is None or (_r[0], _r[1].uci()) != (-1, _best):
+                _lost.append(f"{_fen}: {_r}")
+        check("local TB: the 50-move clock counts for the losing side",
+              not _lost, detail="; ".join(_lost))
     else:
         skip("syzygy/ absent -- conversion oracle needs the tables")
 except Exception as _e:

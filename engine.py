@@ -2518,6 +2518,12 @@ class Engine:
                 except Exception:
                     board.pop()
                     return None
+                if (abs(wdl) == 2 and abs(dtz) + board.halfmove_clock > 100
+                        and not board.is_checkmate()):
+                    wdl //= 2       # the 50-move clock runs out first: a draw.
+                    # Tables and DTZ know nothing of the clock. Without this a
+                    # lost side took on e6 with 95 on the clock and was mated,
+                    # where a king move was a draw five plies later.
                 mate = self.tb_zeroing_fix and wdl > 0 and board.is_checkmate()
                 board.pop()
                 # maximise wdl; among equals prefer the FASTEST conversion
