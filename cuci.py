@@ -1217,6 +1217,8 @@ def main():
             if pending_opts and not searching():   # thread done: apply now
                 for _k, _v in pending_opts.items():
                     setattr(engine, _k, _v)
+                    if _k == "smp_workers" and _v == 1:
+                        engine._lib.cs_pool_shutdown()
                 pending_opts.clear()
 
             if cmd == "uci":
@@ -1352,6 +1354,8 @@ def main():
                         pending_opts["smp_workers"] = v
                     else:
                         engine.smp_workers = v
+                        if v == 1:       # FB-51: no parked helpers left over
+                            engine._lib.cs_pool_shutdown()
                     # Confirm it, Stockfish-style. Silence here cost a real
                     # measurement: `setoption name Threads 4` (no `value`
                     # keyword) parses as the option NAME "threads4", matches

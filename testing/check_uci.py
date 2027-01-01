@@ -1,7 +1,7 @@
 """python3 testing/check_uci.py <repo> -- drives cuci.main() in-process through a fake
 stdin and checks what `go` really hands to the search. Reads state, no timing:
 clock_budget_ms and cs_search_begin are wrapped to record their arguments."""
-import os, re, sys, threading, time
+import os, re, subprocess, sys, threading, time
 clone = os.path.abspath(sys.argv[1]); os.chdir(clone); sys.path.insert(0, clone)
 sys.dont_write_bytecode = True
 import chess, cuci, cengine
@@ -41,6 +41,10 @@ def go(cmd, limit=90):
     go.out = lines[n:]
 def best(): return next((l.split()[1] for l in go.out if l.startswith("bestmove")), None)
 def scores(): return [l for l in go.out if " score " in l]
+eng_jobs = []                                     # every SearchJob, to wait for an idle engine
+class _Job(cuci.SearchJob):
+    def __init__(s, t): super().__init__(t); eng_jobs.append(s)
+cuci.SearchJob = _Job
 def dialog():
     yield "setoption name OwnBook value false"
     # 1. clock plumbing, Black to move, every field different
@@ -225,7 +229,20 @@ def dialog():
         if eng[0].smp_workers == 3: break   # down it is applied at the next
         time.sleep(0.01); yield "isready"   # idle command, by design
     check("Threads option reaches the engine", eng[0].smp_workers == 3, eng[0].smp_workers)
+    # 6b. a 1-thread search in between (the premove check, go nodes) must not end the
+    #     helper threads: they would come back with empty history tables at every move
+    def os_threads():
+        if os.path.isdir("/proc/self/task"): return len(os.listdir("/proc/self/task"))
+        return len(subprocess.run(["ps", "-M", "-p", str(os.getpid())], capture_output=True, text=True).stdout.strip().splitlines()) - 1
+    yield "position startpos"
+    yield from go("go depth 6"); t3 = os_threads()
+    yield from go("go nodes 3000"); t1 = os_threads()
+    check("helper threads outlive a 1-thread search", t1 == t3, (t3, t1))
+    for _ in range(100):
+        if not any(j.is_alive() for j in eng_jobs): break
+        time.sleep(0.01)
     yield "setoption name Threads value 1"
+    check("Threads 1 ends the helper threads", os_threads() == t3 - 2, (t3, os_threads()))
     # 7. a rejected position is not searched
     yield "position startpos moves e2e5"
     yield from go("go depth 4")
@@ -239,7 +256,6 @@ def dialog():
     check("an en-passant square without a pawn is dropped, not the whole FEN", best() not in (None, "0000"), best())
     yield "quit"
 # 8. a byte that is not UTF-8 must not end the host (its own process: a real stdin)
-import subprocess
 _r = subprocess.run([sys.executable, "-B", "cuci.py"], capture_output=True, timeout=60, env=dict(os.environ, LC_ALL="en_US.UTF-8", PYTHONIOENCODING="utf-8:strict"),
                     input=b"setoption name OwnBook value false\nsetoption name SyzygyPath value /nowhere/Schl\xfcssel\nposition startpos\ngo depth 3\n")
 check("a non-UTF-8 byte on stdin does not end the host", _r.returncode == 0 and b"bestmove " in _r.stdout, (_r.returncode, _r.stderr[-200:]))

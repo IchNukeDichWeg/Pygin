@@ -7768,18 +7768,14 @@ static uint32_t root_search(const Board* rb, int depth, int alpha, int beta,
  * writing past g_pool_tid[]. */
 #define CS_MAX_THREADS 512
 static int g_threads = 1;
-static void pool_stop(void);            /* FB-51: defined with the pool */
-static int g_pool_n_peek(void);
-
 void set_threads(int n)
 {
     g_threads = (n < 1) ? 1 : (n > CS_MAX_THREADS ? CS_MAX_THREADS : n);
-    /* FB-51: a host that goes Threads 4 -> 1 used to strand the S-06 pool --
-     * helpers stayed alive and parked for the process lifetime, because
-     * cs_pool_shutdown() existed and nothing called it. Gated on the ACTUAL
-     * transition (g_pool_n > 0), so the common set_threads(1)-every-search
-     * path in nodes mode costs nothing and never rebuilds a pool. */
-    if (g_threads == 1 && g_pool_n_peek() > 0) pool_stop();
+    /* The pool stays, parked, when n is 1: a single search on one thread (the
+     * premove check, `go nodes`) is not a change of the Threads option. Until
+     * 02.01.2027 it ended the helpers here, and with Threads and Premove on
+     * they began every move with empty history tables. The host that really
+     * goes back to one thread calls cs_pool_shutdown() (FB-51). */
 }
 
 typedef struct { Board b; int depth, hmc; uint32_t prev; } HelperArg;
@@ -7916,8 +7912,6 @@ static int pool_start(int n)
     g_pool_n = n;
     return n;
 }
-
-static int g_pool_n_peek(void) { return g_pool_n; }
 
 void cs_pool_shutdown(void) { pool_stop(); }
 
