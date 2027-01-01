@@ -15,7 +15,8 @@ with nn_threat_vec, the code every other platform runs.
 
 The engine source is #included, never copied. Each x86 path is built on its
 own: AVX2, AVX2 + AVX-VNNI, AVX2 + AVX-512 VNNI. A path this CPU cannot run
-(or a non-x86 host) SKIPS with exit 0.
+SKIPS. An Apple Silicon Mac with Rosetta runs the AVX2 path; any other non-x86
+host skips with exit 0.
 """
 import os
 import subprocess
@@ -119,9 +120,14 @@ def main():
     have = "avx2"               # without /proc/cpuinfo claim only the baseline
     if os.path.exists("/proc/cpuinfo"):
         have = open("/proc/cpuinfo").read()
+    cross = []
     if os.uname().machine != "x86_64":
-        print("test_avx2_forward SKIPPED (not an x86_64 host)")
-        return 0
+        if sys.platform != "darwin" or subprocess.run(
+                ["arch", "-x86_64", "/usr/bin/true"],
+                capture_output=True).returncode:
+            print("test_avx2_forward SKIPPED (no x86_64 here)")
+            return 0
+        cross = ["-target", "x86_64-apple-macos13"]
     paths = [("AVX2", ["-march=x86-64-v3"], "avx2"),
              ("AVX2 + AVX-VNNI", ["-march=x86-64-v3", "-mavxvnni"], "avx_vnni"),
              ("AVX2 + AVX-512 VNNI", ["-march=x86-64-v4", "-mavx512vnni",
@@ -136,7 +142,7 @@ def main():
             with open(c, "w") as fh:
                 fh.write(DRIVER)
             cc = os.environ.get("CC", "cc")
-            p = subprocess.run([cc, "-O2", "-w", *flags, "-I" + REPO, c,
+            p = subprocess.run([cc, "-O2", "-w", *cross, *flags, "-I" + REPO, c,
                                 os.path.join(REPO, "eval_c.c"),
                                 os.path.join(REPO, "Constants.c"),
                                 "-lm", "-lpthread", "-o", exe],
