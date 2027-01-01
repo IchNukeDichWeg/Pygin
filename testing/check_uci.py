@@ -195,6 +195,22 @@ def dialog():
     check("premove certification searches with _go_pending set", pend and all(pend), pend)
     yield "setoption name Premove value false"
     del eng[0].get_best_move_timed
+    # 4c. after bestmove the premove check still runs; the GUI may send bench or Clear Hash
+    real_c = cuci.certify_premoves
+    cuci.certify_premoves = lambda e, b, m, stop: (stop.wait(20), [])[1]
+    yield "setoption name Premove value true"
+    for cmd in ("bench 1", "setoption name Clear Hash"):
+        yield "position startpos"
+        yield from go("go depth 2")
+        n, resets, t = len(lines), [], time.time()
+        real_r = eng[0].new_game
+        eng[0].new_game = lambda: (resets.append(1), real_r())
+        yield cmd
+        del eng[0].new_game
+        check(f"{cmd} during the premove check is carried out", resets and time.time() - t < 15, (resets, lines[n:]))
+        yield "stop"
+    cuci.certify_premoves = real_c
+    yield "setoption name Premove value false"
     # 5. go nodes: honoured, and not leaked into the next go
     yield "position startpos"
     yield from go("go nodes 20000")

@@ -878,6 +878,17 @@ def main():
     def searching():
         return search_thread is not None and search_thread.is_alive()
 
+    def end_premove_check():
+        # After bestmove the job can go on for about 2 s with the premove
+        # check. The GUI has its move and thinks we are idle, so a command
+        # that needs an idle engine ends the check instead of being dropped.
+        if (searching() and search_thread.holding.is_set()
+                and not search_thread.hold):
+            search_thread.stop_evt.set()
+            engine.stop()
+            search_thread.join()
+            engine._abort = False
+
     def go(tokens):
         # Host-clears rule (engine.py P-05, now mirrored by cengine): _abort
         # is set by engine.stop() and only ever cleared HERE, before the next
@@ -1185,6 +1196,7 @@ def main():
         th = SearchJob(run)
         th.stop_evt = stop_evt
         th.holding = holding
+        th.hold = hold
         th.ponder = {"active": ponder_mode, "hit": False,
                      "params": params, "board": search_board}
         th.stab = stab                       # HOST-01: read by the ponderhit
@@ -1452,6 +1464,7 @@ def main():
                     engine.show_wdl = value.lower() == "true"   # reject
                                                         # unknown info fields
                 elif name == "clearhash":               # FI-45: standard GUI
+                    end_premove_check()
                     if not searching():                 # button; ignored
                         engine._lib.cs_tt_reset()       # mid-search
                         engine.new_game()               # and the kept tables
@@ -1489,6 +1502,7 @@ def main():
                            " the `value` keyword is required"
                            if not value else ""))
             elif cmd == "bench":                        # FI-13c: OpenBench
+                end_premove_check()
                 if not searching():                     # FB-32: depth arg
                     d = (int(tokens[1]) if len(tokens) > 1
                          and tokens[1].isdigit() else 11)
