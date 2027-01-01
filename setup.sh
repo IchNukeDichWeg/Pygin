@@ -318,6 +318,10 @@ fi
 if [ "$PGO" -eq 1 ] && [ -f csearch.c ]; then
     PROF_DIR="$(pwd)/.pgo"
     rm -rf "$PROF_DIR"; mkdir -p "$PROF_DIR"
+    # The stamp comes first: a run cut between here and the end leaves the slow
+    # instrumented csearch.so, and only the stamp makes the next plain run
+    # replace it (same nodes, so bench does not show it).
+    touch "$PROF_DIR/built"
     if "$CC" --version 2>&1 | grep -qi clang; then
         GEN="-fprofile-instr-generate"; USE_FLAG="-fprofile-instr-use=$PROF_DIR/pygin.profdata"
     else
@@ -342,14 +346,16 @@ if [ "$PGO" -eq 1 ] && [ -f csearch.c ]; then
     # failed profile must never be left on disk: rebuild plain before exiting.
     if [ "$PGO" -eq 0 ]; then
         "$CC" $CFLAGS -o csearch.so csearch.c eval_c.c Constants.c -lm -lpthread
+        rm -f "$PROF_DIR/built"
         echo "   rebuilt csearch.so (plain)"
     fi
     if [ "$PGO" -eq 1 ]; then
         echo "-> PGO pass 2/2: rebuilding with the profile ..."
         "$CC" $CFLAGS $USE_FLAG -o csearch.so csearch.c eval_c.c Constants.c -lm -lpthread \
-            && touch "$PROF_DIR/built" && echo "   built csearch.so (PGO)" \
+            && echo "   built csearch.so (PGO)" \
             || { echo "   !! PGO rebuild failed -- restoring the plain build";
-                 "$CC" $CFLAGS -o csearch.so csearch.c eval_c.c Constants.c -lm -lpthread; }
+                 "$CC" $CFLAGS -o csearch.so csearch.c eval_c.c Constants.c -lm -lpthread;
+                 rm -f "$PROF_DIR/built"; }
     fi
 fi
 
