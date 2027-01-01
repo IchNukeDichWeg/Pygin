@@ -1561,9 +1561,9 @@ if os.path.exists("cuci.py"):
 # (08.12.2026): dropping the 1-ply cont row, or the pawn row, from the stager
 # alone aborted at startpos d10. Paced Popen: a batched `quit` would stop the
 # search early.
-def _cont_verify(attr):
+def _cont_verify(attr, val=True):
     boot = ("import sys; sys.path.insert(0, '.'); import cengine\n"
-            f"cengine.Engine.{attr} = True\n"
+            f"cengine.Engine.{attr} = {val}\n"
             "_o = cengine.Engine.__init__\n"
             "def _i(self, *a, **k):\n"
             "    _o(self, *a, **k); self._lib.set_staged(2)\n"
@@ -1590,10 +1590,11 @@ def _cont_verify(attr):
     err = pp.stderr.read()
     return bm, nodes, err
 
-for _attr in ("CONT_HIST", "PAWN_HIST", "CAPT_HIST", "CONT_HIST_46",
-              "THREAT_HIST"):
-    _cbm, _cnodes, _cerr = _cont_verify(_attr)
-    check(f"{_attr} on: staged stream == order_moves at d10 (VERIFY mode)",
+for _attr, _val in (("CONT_HIST", True), ("PAWN_HIST", True),
+                    ("CAPT_HIST", True), ("CAPT_HIST", 2),
+                    ("CONT_HIST_46", True), ("THREAT_HIST", True)):
+    _cbm, _cnodes, _cerr = _cont_verify(_attr, _val)
+    check(f"{_attr} = {_val}: staged stream == order_moves at d10 (VERIFY mode)",
           _cbm is not None and _cnodes and "MISMATCH" not in _cerr,
           (_cerr.strip().splitlines() or ["no bestmove"])[-1] if _cbm is None
           or "MISMATCH" in _cerr else f"nodes {_cnodes}")
@@ -1777,6 +1778,12 @@ _ds0, _ds1 = _deadsig(False), _deadsig(True)
 check("TT_DEADSIG: exact on an empty table, engages over a game",
       bool(_ds0 and _ds1) and _ds0[0:3] == _ds1[0:3] and _ds0[3] != _ds1[3],
       f"off {_ds0}, on {_ds1}")
+
+_ch = [_toggle_nodes("CAPT_HIST", v) for v in ("True", "2")]
+check("CAPT_HIST = 2 (larger bonus): its own tree, not off and not mode 1",
+      None not in _ch + [_tg_off] and len({*_ch, _tg_off}) == 3,
+      f"mode 2 {_ch[1]:,} vs mode 1 {_ch[0]:,} vs off {_tg_off:,} nodes"
+      if None not in _ch + [_tg_off] else "run failed")
 
 _hs = [_toggle_nodes("HINDSIGHT", v) for v in ("True", "2")]
 check("HINDSIGHT = 2 (centred): its own tree, not off and not mode 1",

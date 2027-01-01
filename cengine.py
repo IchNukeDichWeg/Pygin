@@ -2196,6 +2196,10 @@ class Engine:
     # negamax cutoff: the cutting capture gains, every other capture searched
     # at the node loses. Other engines: Simbelmyne +19.86 +/-9.10, Sirius
     # ablation ~19. 16 KiB per thread. False = v67 node-exact (bench 593,598).
+    # 2 (01.01.2027, UNMEASURED) = the same with the HIST_BONUS size as bonus.
+    # True uses depth^2: a cutoff at depth 10 moves a capture by 6 points
+    # against 1024 for one victim class, so the NULL above says little about
+    # the idea. Arm: NNUE/shims/engine_re_capthist.py.
     CAPT_HIST = False
 
     # RFP_BLEND (10.12.2026; NULL on box run 1: -2.50 +/- 4.2 over 10,000
@@ -2612,8 +2616,8 @@ class Engine:
 
         lib = ctypes.CDLL(os.path.join(_DIR, self.CSEARCH_SO))
         # BUG-04: must match the NEWEST abi whose exports this file calls
-        # (abi 99 = set_fast_search; 98 = set_rfp_deep_step; 97 = set_corr_start; 96 = set_tt_deadsig, cs_set_root_sig; 95 = set_lmr_ttcap and four more; 94 = set_tune; 93 = set_tt_keep_move, set_corr_full(3); 92 = set_hist_bonus(2); 91 = set_hist_bonus; 90 = set_lmp_formula; 89 = set_lazy_cantwin; 88 = set_cycle_pv(2); 87 = set_cycle_pv; 86 = set_lmp_deep; 85 = set_fut_lmr; 84 = set_hindsight(2); 83 = set_lmp_check; 82 = set_alpha_raise; 81 = set_threat_hist_qs; 80 = set_qs_lazy_bound; 79 = set_fut_improving; 78 = cs_pv_walk; 77 = set_eval_swing_hist; 76 = set_probcut_store; 75 = set_multicut_score; 74 = set_research_adj; 73 = set_fut_best; 72 = set_tt_eval_early; 71 = set_malus_shrink; 70 = set_killer_clear; 69 = set_tt_cut_bonus; 68 = set_threat_hist; 67 = set_cont_46; 66 = set_tt_ways; 65 = set_nn_finny; 64 = set_qs_lazy_nnue; 63 = set_se_params; 62 = set_prior_cm; 61 = set_lmr_chist; 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
-        if lib.csearch_abi() < 99:
+        # (abi 100 = set_capt_hist(2); 99 = set_fast_search; 98 = set_rfp_deep_step; 97 = set_corr_start; 96 = set_tt_deadsig, cs_set_root_sig; 95 = set_lmr_ttcap and four more; 94 = set_tune; 93 = set_tt_keep_move, set_corr_full(3); 92 = set_hist_bonus(2); 91 = set_hist_bonus; 90 = set_lmp_formula; 89 = set_lazy_cantwin; 88 = set_cycle_pv(2); 87 = set_cycle_pv; 86 = set_lmp_deep; 85 = set_fut_lmr; 84 = set_hindsight(2); 83 = set_lmp_check; 82 = set_alpha_raise; 81 = set_threat_hist_qs; 80 = set_qs_lazy_bound; 79 = set_fut_improving; 78 = cs_pv_walk; 77 = set_eval_swing_hist; 76 = set_probcut_store; 75 = set_multicut_score; 74 = set_research_adj; 73 = set_fut_best; 72 = set_tt_eval_early; 71 = set_malus_shrink; 70 = set_killer_clear; 69 = set_tt_cut_bonus; 68 = set_threat_hist; 67 = set_cont_46; 66 = set_tt_ways; 65 = set_nn_finny; 64 = set_qs_lazy_nnue; 63 = set_se_params; 62 = set_prior_cm; 61 = set_lmr_chist; 60 = set_corr_full; 59 = set_se_double; 58 = set_singular_ext; 57 = set_hist_keep(2); 56 = cs_root_node_frac; 55 = set_hindsight; 54 = set_nmp_cut; 53 = set_fh_blend; 52 = set_rfp_blend; 51 = set_capt_hist; 50 = set_qs_nnue; 49 = set_pawn_hist; 48 = set_cont_hist live again (CONT_HIST); 47 = set_null_r50; 46 = set_tt_mate_r50; 45 = set_probcut_mate; 44 = set_probcut_cp; 43 = set_tt_pcfix; 42 = set_r50_check_draw; 41 = cs_set_chess960; 40 = E-05 set_nn_tempo; 39 = E-04 set_nn_matscale; 38 = FI-38 set_see_quiet; 37 = FI-38 set_see_scaled; 35 = FI-103/104/106/107 set_cutnode_lmr/ttpv_lmr/razor/probcut) -- bump with csearch_abi.
+        if lib.csearch_abi() < 100:
             raise RuntimeError("csearch.so too old -- rebuild via ./setup.sh")
         # FI-27: csearch.so links its OWN eval_c.c -- a shortcut rebuild that
         # touched eval_c without relinking csearch would silently drift the
@@ -2857,7 +2861,7 @@ class Engine:
         lib.set_qs_nnue(1 if self.QS_NNUE else 0)                   # QS_NNUE
         lib.set_qs_lazy_nnue(1 if self.QS_LAZY_NNUE else 0,
                              int(self.QS_LAZY_MARGIN))              # QS_LAZY_NNUE
-        lib.set_capt_hist(1 if self.CAPT_HIST else 0)               # CAPT_HIST
+        lib.set_capt_hist(int(self.CAPT_HIST))                      # CAPT_HIST
         lib.set_rfp_blend(1 if self.RFP_BLEND else 0)               # RFP_BLEND
         lib.set_fh_blend(1 if self.FH_BLEND else 0)                 # FH_BLEND
         lib.set_nmp_cut(1 if self.NMP_CUT else 0)                   # NMP_CUT

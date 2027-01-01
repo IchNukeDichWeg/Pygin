@@ -2313,13 +2313,13 @@ static int g_prior_cm = 0;
 void set_prior_cm(int v) { g_prior_cm = v ? 1 : 0; }
 /* g_pq: in SearchTLS */
 
-/* CAPT_HIST: capture history, 10.12.2026, PENDING screen vs v67 (survey 4.4,
- * the FI-05 idea, never built before). g_capth[colour][mover PT][to][victim
+/* CAPT_HIST: capture history, 10.12.2026, mode 1 NULL vs v67 (survey 4.4,
+ * the FI-05 idea, never built before); mode 2, 01.01.2027, UNMEASURED. g_capth[colour][mover PT][to][victim
  * PT]: how often this capture cut. Captures order on MVV plus the table
  * (victim * 1024 + h / 16, so a full-strength entry moves a capture by about
  * one victim class) with LVA as the last tie-break; the SEE split into good
  * and bad captures is unchanged. Updated at every beta cutoff in negamax: the
- * cutting capture gets the depth^2 bonus, every other capture tried at the
+ * cutting capture gets a bonus, every other capture tried at the
  * node gets the malus (a quiet cutter too). Read by order_moves and the
  * stager alike (so VERIFY mode holds), and so by qsearch, ProbCut and the
  * root; only negamax cutoffs write it. As with quiet history, the stager
@@ -2328,9 +2328,12 @@ void set_prior_cm(int v) { g_prior_cm = v ? 1 : 0; }
  * differently in a live search (VERIFY compares at node entry). Capture
  * promotions share one slot per victim whatever the promotion piece.
  * 16 KiB __thread; wiped per game move like butterfly history (halved under
- * FI-12). 0 = v67 node-exact: no reads, no writes. */
+ * FI-12). The bonus: 1 = depth^2, 2 = hist_bonus(depth). With mode 1 a cutoff
+ * at depth 10 adds 100 to the table, 6 points in the order against 1024 per
+ * victim class, so it can hardly do more than sort captures of one victim;
+ * mode 2 adds 1546 (97 points). 0 = v67 node-exact: no reads, no writes. */
 static int g_capt_hist = 0;
-void set_capt_hist(int v) { g_capt_hist = v ? 1 : 0; }
+void set_capt_hist(int v) { g_capt_hist = v == 2 ? 2 : (v ? 1 : 0); }
 /* g_capth: in SearchTLS */
 
 static inline int16_t* capth_slot(SearchTLS* const g_tls, int color, uint32_t m)
@@ -3534,8 +3537,9 @@ void set_alpha_raise(int v) { g_alpha_raise = v ? 1 : 0; }
  *   PRIOR_CM     (off) hist_bonus(depth): its rule is the cutter's own bonus.
  *   QUIET_MALUS_ALL (off) hist_bonus(depth): the same malus as a quiet cut.
  * Not moved, on purpose:
- *   CAPT_HIST    (off) keeps depth^2. Its own table with its own scale
- *                (h / 16 against 1024 per victim class): a separate question.
+ *   CAPT_HIST    (off) mode 1 keeps depth^2: its own table with its own scale
+ *                (h / 16 against 1024 per victim class). Mode 2 takes
+ *                hist_bonus(depth).
  *   EVAL_SWING_HIST (REJECTED, off) keeps its clamp of [-3, 9], which was
  *                sized against depth^2 at depth 6 (36). A retry under this
  *                toggle must re-size it (x28: 1020 / 36).
@@ -7197,7 +7201,8 @@ int negamax_body(SearchTLS* const g_tls,
                                                       * (if a capture) gains,
                                                       * every other searched
                                                       * capture loses */
-                int bonus = depth * depth;           /* not HIST_BONUS: see there */
+                int bonus = g_capt_hist == 2 ? hist_bonus(depth)
+                                             : depth * depth;
                 if (victim) cont_update(capth_slot(g_tls, color, m), bonus);
                 for (int q = 0; q < nct; q++)
                     if ((caps_tried[q] & 0x7FFF) != (m & 0x7FFF))
@@ -8106,7 +8111,8 @@ int cs_rep_probe(const uint64_t* path, int ply, const uint64_t* hist,
     return r;
 }
 
-int csearch_abi(void) { return 99; }  /* 99 = set_fast_search, get_fast_search;
+int csearch_abi(void) { return 100; } /* 100 = set_capt_hist(2);
+                                       * 99 = set_fast_search, get_fast_search;
                                        * 98 = set_rfp_deep_step;
                                        * 97 = set_corr_start;
                                        * 96 = set_tt_deadsig, cs_set_root_sig;
