@@ -1787,7 +1787,8 @@ check("HINDSIGHT = 2 (centred): its own tree, not off and not mode 1",
 _rd = _toggle_nodes("RFP_DEEP_STEP", str(cengine.Engine.RFP_MARGIN))
 check("RFP_DEEP_STEP = RFP_MARGIN is the one-slope margin, node for node",
       _rd is not None and _rd == _tg_off, f"{_rd} vs default {_tg_off} nodes")
-for _attr, _val in (("RFP_DEPTH", "8"), ("RFP_DEEP_STEP", "20"), ("RFP_MARGIN", "65"), ("RFP_MARGIN", "95")):
+for _attr, _val in (("RFP_DEPTH", "8"), ("RFP_DEEP_STEP", "20"), ("RFP_MARGIN", "65"), ("RFP_MARGIN", "95"),
+                    ("RAZOR_MARGIN", "400"), ("PROBCUT_MARGIN", "0")):
     _rd = _toggle_nodes(_attr, _val)
     check(f"{_attr} = {_val}: the tree moves", None not in (_rd, _tg_off) and _rd != _tg_off,
           f"{_rd:,} vs default {_tg_off:,} nodes" if None not in (_rd, _tg_off) else "run failed")

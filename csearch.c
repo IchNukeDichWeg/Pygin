@@ -4411,6 +4411,10 @@ void set_ttpv_lmr(int v) { g_ttpv_lmr = v ? 1 : 0; }
  * The margin scales with depth: a deeper node has more chances to recover, so
  * it needs a wider gap before razoring is safe.
  *
+ * Not in a singular exclusion search (SINGULAR_EXT, added 01.01.2027 before the
+ * first game with razoring): the qsearch would search the excluded move too, so
+ * its value says nothing about the other moves. The other cuts there skip it too.
+ *
  * 0 = off = node-exact. Armed: 400 + 250*depth centipawns at depth <= 3. */
 static int g_razor_margin = 0;              /* 0 = off; armed base 400 */
 static int g_razor_depth  = 3;
@@ -6629,7 +6633,7 @@ int negamax_body(SearchTLS* const g_tls,
                                : prune_eval;
         /* FI-106 razoring: hopeless by a wide margin -- let qsearch confirm
          * before believing it. Never returns a static score. */
-        if (g_razor_margin && depth <= g_razor_depth
+        if (g_razor_margin && depth <= g_razor_depth && !excluded
                 && prune_eval + g_razor_margin + 250 * depth <= alpha) {
             int rv = qsearch(b, alpha - 1, alpha, ply, in_chk, hmc);
             if (CS_UNWINDING()) return 0;
