@@ -304,6 +304,7 @@ import os
 import re
 import sys
 import time
+import traceback
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from concurrent.futures.process import BrokenProcessPool
 
@@ -1200,6 +1201,13 @@ def main():
         print("\nERROR: a worker process died (an engine that does not load, "
               "a crash, or an outside kill; its own message is above) -- "
               "writing summary so far")
+    except Exception:
+        # the games played so far count: without this a raise in the setup of a
+        # game (new_game, a full disk) lost the summary of a long run
+        stopped = worker_died = True
+        _clear_status()
+        traceback.print_exc()
+        print("\nERROR: a game could not be played -- writing summary so far")
     finally:
         _clear_status()
         if pool is not None:

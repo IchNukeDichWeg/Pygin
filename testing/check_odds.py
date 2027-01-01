@@ -38,6 +38,11 @@ def die(self, b, t, md=0):
     return _go(self, b, t, md)
 Engine.get_best_move_timed = die
 """
+NEWGAME = fast + """
+    def new_game(self):
+        self.n = getattr(self, "n", 0) + 1
+        if self.n > 1: raise RuntimeError("planted: new_game")
+"""
 CASES = [
     (("a missing engine file exits 2", {}, two("no_such_engine.py", "stockfish_engine.py", 1, 1)), lambda rc, o: rc == 2 and "engine file not found" in o),
     (("a mistyped odds square exits 2", {"f.py": fast}, two("f.py", "f.py", 1, 1) + ["--odds-given-by", "engine_1", "--odds-squares", "d1,h9"]), lambda rc, o: rc == 2 and "names no piece of the giver" in o),
@@ -49,6 +54,7 @@ CASES = [
     (("Ctrl-C with 1 worker after the first game: the same", {"s.py": slow}, two("s.py", "s.py", 1, 50), "[   1/50]"), lambda rc, o: rc == 130 and "SUMMARY" in o),
     (("Ctrl-C with 2 workers after the first game: the same", {"s.py": slow}, two("s.py", "s.py", 2, 50), "/50]"), lambda rc, o: rc == 130 and "SUMMARY" in o),
     (("Ctrl-C with 2 workers ends the run, status 130", {"s.py": slow}, two("s.py", "s.py", 2, 50), "Spawning"), lambda rc, o: rc == 130 and "SUMMARY" in o),
+    (("an engine that raises between two games: summary of the games so far, exits 1", {"n.py": NEWGAME}, two("n.py", "n.py", 1, 6)), lambda rc, o: rc == 1 and "planted" in o and "SUMMARY" in o and "Games scored: 1 " in o),
     (("a finished run exits 0", {"f.py": fast}, two("f.py", "f.py", 2, 2)), lambda rc, o: rc == 0 and "Games scored: 2 " in o),
 ]
 bad = 0
