@@ -92,6 +92,13 @@ def dialog():
     b0 = len(begins)
     yield from go("go movetime 250")
     check("MultiPV on a clock: every line has a C deadline", len(begins) > b0 and all(0 < s <= 0.251 for _, s in begins[b0:]), begins[b0:][:4])
+    yield "setoption name MultiPV value 1"
+    yield "setoption name Skill Level value 10"
+    yield "position fen 7k/8/5K2/8/8/8/8/Q7 w - - 0 1"
+    b0 = len(begins)
+    yield from go("go movetime 20000")
+    check("Skill Level on a clock keeps its candidates when one is a mate", len(begins) - b0 == cuci.SKILL_CANDIDATES, len(begins) - b0)
+    yield "setoption name Skill Level value 40"
     yield "setoption name MultiPV value 2"       # a stop inside depth 6's second line
     calls, real_g = [], eng[0].get_best_move
     def cut_short(*a, **k):

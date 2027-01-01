@@ -563,7 +563,11 @@ def _search_skill(engine, board, level, budget, max_depth, white_to_move,
                     engine.soft_stop_frac, engine.use_stability_time = _sv
                 # A cut-short extra line is not comparable with the others;
                 # the first one stays (it is the best move found so far).
-                if lines and (engine.last_depth or 0) < depth:
+                # Cut short means out of time: a search that proves a mate also
+                # ends early, and dropping it left the best move alone in the
+                # list, so a weak level always played it.
+                if (lines and (engine.last_depth or 0) < depth
+                        and _t.perf_counter() >= deadline):
                     total += engine.nodes_searched
                     break
             if mv is None or mv in excl:
