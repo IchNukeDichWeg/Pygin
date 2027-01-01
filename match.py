@@ -1979,8 +1979,10 @@ def _core_md5(engine_path):
     if _os.path.exists(beside) and "csearch" in src:
         so = beside
     elif "import cengine" in src:
+        # a shim can name another build of the core (engine_pgo.py)
+        named = re.search(r'^\s*CSEARCH_SO\s*=\s*["\']([^"\']+)["\']', src, re.M)
         so = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)),
-                           "csearch.so")
+                           named[1] if named else "csearch.so")
     else:
         return None
     try:

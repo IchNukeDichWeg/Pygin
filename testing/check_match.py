@@ -46,6 +46,8 @@ g = match.play_game(1, START, w, b, w, cfg); chess.Board.is_repetition = br
 check("adjudicated win goes to the side both engines call winning", (g["result"], g["reason"]) == ("1-0", "ADJUDICATION_WIN"), (g["result"], g["reason"]))
 # 5. pentanomial buckets
 check("buckets: LL LD DD WL WD WW = 0 1 2 2 3 4", [match.pentanomial_bucket(*p) for p in ((0, 0), (0, .5), (.5, .5), (1, 0), (1, .5), (1, 1))] == [0, 1, 2, 2, 3, 4])
+# 5a0. the recorded core is the one the engine loads: engine_pgo.py names its own build (None while that is not built)
+check("the state file does not name csearch.so for the PGO shim", match._core_md5("cengine.py") and match._core_md5("NNUE/shims/engine_pgo.py") != match._core_md5("cengine.py"))
 # 5a. --push-state: git runs in the state file's folder, so a relative path with a folder in it must still name the file
 import shutil
 if shutil.which("git"):
