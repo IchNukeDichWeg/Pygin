@@ -1531,10 +1531,11 @@ class Engine:
     # lost signal sits. All 22 surveyed engines keep histories. The tables
     # are wiped once per game (new_game(), called by match.py's worker and
     # cuci's ucinewgame), so a match does not carry them between games.
-    # KNOWN LIMIT: the tables are per-thread and cuci starts a new thread for
-    # every `go`, so under the UCI host nothing is kept; a ship needs a
-    # persistent search thread there. The match worker searches on one
-    # thread, so the screen measures the real effect. False = v67 node-exact.
+    # The tables are per thread. cuci runs every `go` on one thread since
+    # 31.12.2026, so they are kept over UCI too; before that they were not.
+    # Second test on v72.1, where HIST_BONUS makes old entries fade (the
+    # depth^2 bonus of the first test hardly did): engine_re_histkeep.py,
+    # UNMEASURED. False = v67 node-exact.
     HIST_KEEP_ALL = False
 
     # SINGULAR_EXT (10.12.2026; engine survey 4.6). CONFIRMED 14.12.2026:
@@ -1756,7 +1757,11 @@ class Engine:
     # A one-time saving that worsens the growth rate is the opposite of what
     # razoring claims. Likely mechanism: early fail-low returns seed the TT
     # with shallow bounds, so deeper nodes get worse information and re-search
-    # more. Mechanism kept at 0; do not re-arm without changing what it stores.
+    # more. Mechanism kept at 0.
+    # 01.01.2027: gets its first games (engine_re_razor.py). The same gate spoke
+    # against ProbCut, which then gained, and qsearch scores with the net since
+    # v69. What it stores is unchanged; new is that it no longer runs inside a
+    # singular exclusion search.
     RAZOR_MARGIN = 0
     RAZOR_DEPTH = 3
 
