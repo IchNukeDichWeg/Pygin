@@ -1082,8 +1082,12 @@ def main():
                 elif budget is None:
                     mv = engine.get_best_move(search_board, max_depth)
                 else:
-                    mv = engine.get_best_move_timed(search_board, budget,
-                                                    max_depth, hard)
+                    # `hard` only when there is one: a frozen engine behind
+                    # uci/cuci_old.py takes three arguments, and a fourth
+                    # (even None) made every timed go answer 0000.
+                    mv = engine.get_best_move_timed(
+                        search_board, budget, max_depth,
+                        *(() if hard is None else (hard,)))
                 if mv is None and not sm_active and (
                         getattr(engine, "multipv", 1) > 1
                         or getattr(engine, "skill_level", SKILL_MAX) < SKILL_MAX) \

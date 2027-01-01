@@ -133,6 +133,23 @@ def _own_c_defaults():
 
 _OWN_C = _own_c_defaults()
 
+
+def _old_clock(board, my_ms, opp_ms, inc_ms, overhead_ms=40, movestogo=None):
+    from time_manager import calculate_move_time    # lib/, on the path since
+                                                    # the snapshot was loaded
+    return calculate_move_time(board, my_ms, opp_ms, inc_ms,
+                               overhead_ms=overhead_ms, movestogo=movestogo)
+
+
+# Methods cuci.py calls that older snapshots do not have, each with what cuci.py
+# itself did in their time. Without them `go wtime` and `bench` got an
+# exception and no answer.
+_OLD_METHODS = {
+    "clock_budget_ms": _old_clock,             # before v71: the plain rule
+    "clock_hard_s": lambda *a, **k: None,      # no CLOCK_FACTORS: no hard limit
+    "new_game": lambda: None,                  # no tables kept between moves
+}
+
 DEFAULTED = set()
 MISSING_SYMS = set()
 
@@ -184,6 +201,8 @@ class _Compat(_mod.Engine):
             raise AttributeError(name)
         if name in _OWN_C:
             return _OWN_C[name]
+        if name in _OLD_METHODS:
+            return _OLD_METHODS[name]
         try:
             val = getattr(_live.Engine, name)
         except AttributeError:

@@ -2496,6 +2496,35 @@ if os.path.isdir("Old Engine"):
                               text=True).stdout.strip().split("\n")[-1]
         check("uci/cuci_old.py runs v70 with v70's own settings",
               _b70.startswith("683814 nodes"), _b70)
+        # bench alone missed that every TIMED go answered 0000 or nothing:
+        # cuci.py had begun to pass a 4th argument and to call clock methods
+        # that no snapshot has.
+        with tempfile.TemporaryDirectory() as _d70:
+            _f70 = os.path.join(_d70, "out.txt")
+            with open(_f70, "w") as _o70:
+                _p70 = subprocess.Popen(
+                    [sys.executable, "uci/cuci_old.py", "70"], text=True,
+                    stdin=subprocess.PIPE, stdout=_o70,
+                    stderr=subprocess.DEVNULL)
+            _got70 = []
+            try:
+                for _i70, _go70 in enumerate(("go movetime 50",
+                                              "go wtime 2000 btime 2000")):
+                    _p70.stdin.write(f"position startpos\n{_go70}\n")
+                    _p70.stdin.flush()
+                    _end70 = time.time() + 20
+                    while len(_got70) <= _i70 and time.time() < _end70:
+                        time.sleep(0.05)
+                        with open(_f70) as _r70:
+                            _got70 = [x.strip() for x in _r70
+                                      if x.startswith("bestmove")]
+            finally:
+                _p70.kill()
+                _p70.wait()
+        check("uci/cuci_old.py answers a timed go on v70 with a move",
+              len(_got70) == 2
+              and not any(x.startswith("bestmove 0000") for x in _got70),
+              str(_got70))
     else:
         skip("Old Engine/70 is not built -- cuci_old bench check")
 
