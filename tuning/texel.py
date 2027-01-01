@@ -116,6 +116,13 @@ RECORD = np.dtype([
 ])
 
 
+def _snapshots():
+    """Names of the frozen versions, newest first ("72.1" before "72")."""
+    return sorted((d for d in os.listdir("Old Engine")
+                   if re.fullmatch(r"\d+(\.\d+)?", d)),
+                  key=lambda d: [int(x) for x in d.split(".")], reverse=True)
+
+
 def _era_of(basename):
     """Engine era from a match log's name: cengine_vs_engine53_... -> 53.
 
@@ -976,8 +983,7 @@ def cmd_tune(a):
     for (_, attr, key), v in zip(PARAMS, best_vec):
         _set(E.Engine, attr, key, v)
     _write_back(a.out, dormant)
-    snaps = sorted((int(d) for d in os.listdir("Old Engine") if d.isdigit()),
-                   reverse=True)
+    snaps = _snapshots()
     base = f"Old Engine/{snaps[0]}" if snaps else "the newest snapshot"
     print(f"\nWrote {a.out}. This is a CANDIDATE, not a release. Next:\n"
           f"  python3 texel.py stage        # build + verify a testable dir\n"
@@ -1452,9 +1458,9 @@ def cmd_stage(a):
     # looks, so it does not earn a 10,000-game slot up front.
     # The baseline is the NEWEST snapshot, not a hardcoded version -- this
     # printed "Old Engine/52" for a whole day after v53 shipped.
-    snaps = sorted((int(d) for d in os.listdir("Old Engine") if d.isdigit()),
-                   reverse=True)
-    base = f"Old Engine/{snaps[0]}/engine{snaps[0]}.py" if snaps else "<snapshot>"
+    snaps = _snapshots()
+    base = (f"Old Engine/{snaps[0]}/engine{snaps[0].replace('.', '_')}.py"
+            if snaps else "<snapshot>")
     print(f"\nScreen it first -- 2,000 games, ~+/-15 Elo (candidate first, so "
           f"a + score means the tune helped):\n"
           f"  python3 match.py {a.dir}/cengine.py "

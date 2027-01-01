@@ -39,6 +39,7 @@ suite cannot read them regardless.
 
 import importlib.util
 import os
+import re
 import sys
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -47,13 +48,16 @@ sys.path.insert(0, _ROOT)
 _AUDIT = "--audit" in sys.argv
 if _AUDIT:
     sys.argv.remove("--audit")
-if len(sys.argv) < 2 or not sys.argv[1].isdigit():
+if len(sys.argv) < 2 or not re.fullmatch(r"\d+(\.\d+)?", sys.argv[1]):
     raise SystemExit("usage: python3 uci/cuci_old.py <version-number> [--audit]")
 _N = sys.argv[1]
 del sys.argv[1]                      # cuci.py must not see our argument
 
 _DIR = os.path.join(_ROOT, "Old Engine", _N)
-_CAND = [os.path.join(_DIR, f"engine{_N}.py"), os.path.join(_DIR, "engine.py")]
+# 72.1 is frozen as engine72_1.py. Its engine.py is the Python eval engine, not
+# the driver, so the second name is only for snapshots without an engine<N>.py.
+_CAND = [os.path.join(_DIR, f"engine{_N.replace('.', '_')}.py"),
+         os.path.join(_DIR, "engine.py")]
 _SRC = next((p for p in _CAND if os.path.isfile(p)), None)
 if _SRC is None:
     raise SystemExit(f"no engine module in {_DIR}")
@@ -116,7 +120,6 @@ def _own_c_defaults():
     no Python attribute for them: v56+ have a #define, v35 to v55 a static int.
     Before v35 there is no setter, so nothing reaches the core.
     """
-    import re
     try:
         with open(os.path.join(_DIR, "csearch.c"), encoding="utf-8") as f:
             src = f.read()
