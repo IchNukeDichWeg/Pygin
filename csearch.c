@@ -3254,10 +3254,12 @@ static void order_moves(SearchTLS* const g_tls,
                        : mover == PT_KING || see_ge(b, m, 0) ? 0
                        : drop_neg && !g_qs_see_margin ? -1 : see_val(b, m);
                 if (sv < 0) s = ORD_BADCAP + sv;   /* FI-90: band keeps the
-                                                    * honest sign -- ordering
-                                                    * must not move, so the
-                                                    * screen measures exactly
-                                                    * one mechanism */
+                                                    * honest sign, so here
+                                                    * the margin moves no
+                                                    * ordering. The stager
+                                                    * (negamax) does go by
+                                                    * the margin, so a screen
+                                                    * of it measures both */
                 /* FI-02.3: tag the verdict into the move word's reserved
                  * bits (22-23: 0 unknown, 1 SEE>=0, 2 SEE<0) -- the sort
                  * carries it, and qsearch's losing-capture skip reads the
@@ -6897,9 +6899,12 @@ int negamax_body(SearchTLS* const g_tls,
          * has exactly one legal move (spends from the srb budget). */
         sr_ext = (g_single_reply && n == 1 && srb > 0) ? 1 : 0;
 
-        if (g_staged == 2 && g_order_mode == 1 && !in_chk && !g_single_reply) {
+        if (g_staged == 2 && g_order_mode == 1 && !in_chk && !g_single_reply
+                && g_qs_see_margin == 0) {
             /* VERIFY mode: the staged stream must equal order_moves' sorted
-             * array move-for-move at every eligible node. */
+             * array move-for-move at every eligible node. Not with an FI-90
+             * margin: the stager sorts captures into good and bad by the
+             * margin, order_moves by the sign of SEE. */
             uint32_t ref[256];
             for (int i = 0; i < n; i++) ref[i] = moves[i];
             order_moves(g_tls, b, ref, n, ply, counter_key, tt_move, NULL, ch1, ch2,

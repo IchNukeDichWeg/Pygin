@@ -1692,7 +1692,9 @@ class Engine:
     # 306/322, EG 342/356) than SEE's 320/330. 0 = v55 node-exact; armed
     # value 100. SCREENED NULL twice 2026-07-27: +4.00 +/-15.2 alone, and
     # -2.95 +/-15.2 batched with FB-48 (LLR +0.268 / -0.423, both flat).
-    # Closed -- batching two +0-priced items rescued neither.
+    # Closed -- batching two +0-priced items rescued neither. Both screens
+    # measured a second change too: the staged picker of the main search sorts
+    # captures into good and bad by the same margin.
     QS_SEE_MARGIN = 0
 
     # FI-103 (R10 wave 1): cut-node aware LMR. A zero-window child, or any
