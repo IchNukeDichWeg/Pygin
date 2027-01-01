@@ -113,36 +113,57 @@ int main(void) {
 """
 
 
-def build_and_run(kernel, flags, label):
+# One instruction of each path. Only this decides whether the machine can build
+# and run the path. A kernel that then fails to build or to run is a FAIL: it
+# used to count as "no x86 here", so a broken kernel passed.
+PROBE = """
+#include <immintrin.h>
+int main(int c, char **v) {
+    __m256i a = _mm256_set1_epi8((char)c), b = _mm256_set1_epi16((short)c);
+    a = _mm256_maddubs_epi16(a, b);
+#ifdef __AVXVNNI__
+    a = _mm256_dpbusd_avx_epi32(a, b, b);
+#endif
+    volatile int sink = _mm256_movemask_epi8(a);     /* keeps the work */
+    (void)sink;
+    return 0;
+}
+"""
+
+
+def build_and_exec(source, flags, name):
+    """(stage, returncode, output): stage is "build" or "run"."""
     with tempfile.TemporaryDirectory() as td:
-        c = os.path.join(td, "k.c")
-        exe = os.path.join(td, "k")
+        c, exe = os.path.join(td, name + ".c"), os.path.join(td, name)
         with open(c, "w") as fh:
-            fh.write(DRIVER.replace("/*__KERNEL__*/", kernel))
-        cc = ["cc", "-O2", "-w", *flags, c, "-o", exe]
-        if os.uname().machine != "x86_64":
-            cc = ["cc", "-O2", "-w", "-arch", "x86_64", *flags, c, "-o", exe]
-        p = subprocess.run(cc, capture_output=True, text=True)
+            fh.write(source)
+        arch = [] if os.uname().machine == "x86_64" else ["-arch", "x86_64"]
+        p = subprocess.run(["cc", "-O2", "-w", *arch, *flags, c, "-o", exe],
+                           capture_output=True, text=True)
         if p.returncode != 0:
-            print(f"  SKIP  {label} -- cannot build x86_64 here\n"
-                  f"        {(p.stderr or '').strip().splitlines()[-1:] or ['']}")
-            return None
+            return "build", p.returncode, (p.stderr or "").strip()
         try:
             r = subprocess.run([exe], capture_output=True, text=True)
         except OSError as ex:
             # No Rosetta: the kernel refuses to exec an x86_64 image at all
             # (errno 86, "Bad CPU type"), which raises instead of returning a
-            # non-zero exit. Seen 2026-10-13 on an arm64 Mac without Rosetta,
-            # where it turned the documented SKIP into a selftest FAIL.
-            print(f"  SKIP  {label} -- built but cannot exec x86_64 here ({ex.strerror})")
-            return None
-        if r.returncode != 0 and "MISMATCH" not in r.stdout:
-            print(f"  SKIP  {label} -- built but will not run "
-                  f"(no x86 emulation?)")
-            return None
-        print(f"  {'PASS' if r.returncode == 0 else 'FAIL'}  {label}")
-        print(r.stdout.rstrip())
-        return r.returncode == 0
+            # non-zero exit. Seen 2026-10-13 on an arm64 Mac without Rosetta.
+            return "run", -1, ex.strerror
+        return "run", r.returncode, r.stdout.rstrip()
+
+
+def build_and_run(kernel, flags, label):
+    stage, rc, text = build_and_exec(PROBE, flags, "probe")
+    if rc != 0:
+        print(f"  SKIP  {label} -- this machine cannot {stage} it "
+              f"({(text.splitlines() or [f'status {rc}'])[-1]})")
+        return None
+    stage, rc, text = build_and_exec(
+        DRIVER.replace("/*__KERNEL__*/", kernel), flags, "k")
+    print(f"  {'PASS' if rc == 0 else 'FAIL'}  {label}"
+          + ("" if rc == 0 else f" -- {stage} status {rc}"))
+    print(text)
+    return rc == 0
 
 
 def main():
