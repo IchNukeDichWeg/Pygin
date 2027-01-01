@@ -2738,7 +2738,7 @@ print("\n--- SPRT budgeting + book bias ---")
 try:
     import importlib.util as _ilu2
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                    "Testing"))
+                                    "testing"))
     import sprt as _sp
 
     def _sc(elo):
