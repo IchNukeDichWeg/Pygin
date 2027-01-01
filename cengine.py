@@ -3141,8 +3141,8 @@ class Engine:
             raise ValueError(f"{self.CORR_START_FILE}: wrong size {len(t)}")
 
     def new_game(self):
-        """A new game starts: HIST_KEEP_ALL and CORR_FULL (on in v72) wipe
-        their kept tables once (every search thread, at its next search). A
+        """A new game starts: HIST_KEEP_ALL, CORR_HIST and CORR_FULL (on in v72)
+        wipe their kept tables once (every search thread, at its next search). A
         no-op for every other setting. CORR_START loads its file instead of zeros.
         match.py's worker and cuci's ucinewgame call it."""
         self._lib.cs_new_game()

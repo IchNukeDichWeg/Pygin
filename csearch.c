@@ -7530,11 +7530,12 @@ void cs_search_begin(const uint64_t* hist, int nhist, double budget_sec)
     memset(g_killers, 0, sizeof(g_killers));
     if (hk != 2) memset(g_counter, 0, sizeof(g_counter));
     cont_new_move(hk);                   /* CONT_HIST: same lifecycle */
-    if (g_corr_full) {                   /* CORR_FULL: wipe once per game */
+    if (g_corr_full || g_corr_hist) {    /* wipe once per game */
         int gen = __atomic_load_n(&g_ng_gen, __ATOMIC_RELAXED);
         if (gen != g_cf_seen) {
             g_cf_seen = gen;
-            cf_new_game();
+            if (g_corr_full) cf_new_game();
+            if (g_corr_hist) memset(g_corr, 0, sizeof(g_corr));
         }
     }
     g_root_pv_len = 0;                   /* PV-01: fresh line per game move */
@@ -7830,11 +7831,12 @@ static void helper_new_move(void)
     memset(g_killers, 0, sizeof(g_killers));
     if (hk != 2) memset(g_counter, 0, sizeof(g_counter));
     cont_new_move(hk);                   /* CONT_HIST */
-    if (g_corr_full) {                   /* CORR_FULL: wipe once per game */
+    if (g_corr_full || g_corr_hist) {    /* wipe once per game */
         int gen = __atomic_load_n(&g_ng_gen, __ATOMIC_RELAXED);
         if (gen != g_cf_seen) {
             g_cf_seen = gen;
-            cf_new_game();
+            if (g_corr_full) cf_new_game();
+            if (g_corr_hist) memset(g_corr, 0, sizeof(g_corr));
         }
     }
 }

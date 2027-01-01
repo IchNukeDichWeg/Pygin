@@ -2082,6 +2082,19 @@ check("CORR_FULL: corrections kept across moves, wiped by new_game",
       and _v[2] == _v[0],
       f"cold {_v[0]:,}, warm {_v[1]:,}, after new_game {_v[2]:,}" if _v
       else "run failed")
+_corr_code = _cf_code.replace("CORR_FULL = True", "CORR_HIST = True")
+try:
+    _r = subprocess.run([sys.executable, "-c", _corr_code], capture_output=True,
+                        text=True, timeout=120)
+    _ln = [x for x in _r.stdout.splitlines() if x.startswith("HKA ")]
+    _v = [int(x) for x in _ln[0].split()[1:]] if _ln else None
+except subprocess.TimeoutExpired:
+    _v = None
+check("CORR_HIST: kept across moves, wiped by new_game",
+      bool(_v) and "CORR_HIST" in _corr_code and _v[1] != _v[0]
+      and _v[2] == _v[0],
+      f"cold {_v[0]:,}, warm {_v[1]:,}, after new_game {_v[2]:,}" if _v
+      else "run failed")
 # Mode 2 learns into the same tables with another rule: the same wipe oracle.
 _cf2_code = _cf_code.replace("CORR_FULL = True", "CORR_FULL = 2")
 try:
