@@ -2727,6 +2727,8 @@ def main():
     # equality, so the config has to be RECORDED instead -- otherwise a pooled
     # number could not be audited at all.
     this_run = {"run_id": RUN_ID,
+                # scripts/box_queue.py knows the run it started by this
+                "pid": os.getpid(),
                 "engine1": e1.name, "engine2": e2.name,
                 "offset": offset, "positions": len(fens),
                 "seed": SUBSET_SEED, "fen_file": FEN_FILE,

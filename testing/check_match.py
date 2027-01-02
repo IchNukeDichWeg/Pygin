@@ -1,7 +1,7 @@
 """python3 testing/check_match.py <repo> -- match.py's referee and book-keeping with
 scripted movers: no engine, no search, no clock reads. The last section plays
 2 x 2 one-move games between two 12-line stub engines through the real CLI."""
-import json, os, re, subprocess, sys, tempfile, types
+import json, os, re, signal, subprocess, sys, tempfile, time, types
 clone = os.path.abspath(sys.argv[1]); os.chdir(clone); sys.path.insert(0, clone); sys.path.insert(0, clone + "/testing")
 sys.dont_write_bytecode = True
 import chess, match
@@ -84,11 +84,53 @@ with tempfile.TemporaryDirectory() as d:          # an anchor job's files are co
 check("box queue: the state file and log of an anchor job are collected, another ladder's are not", sorted(got) == sorted(names[:2] + names[3:]), got)
 with tempfile.TemporaryDirectory() as d:          # --sprt-resume: a second tranche must see the pairs of the first
     os.makedirs(f"{d}/tree/camp"); os.makedirs(f"{d}/res"); real_repo, box_queue.REPO = box_queue.REPO, f"{d}/tree"
-    open(f"{d}/tree/camp/s.json", "w").write("old"); a1 = ["m", "--sprt-resume", "camp/s.json"]; a2, a3 = list(a1), a1 + ["--push-state"]
-    box_queue.own_resume(f"{d}/res", a1); moved_to = a1[2]; copied = open(moved_to).read(); open(moved_to, "w").write("new")
+    old, new = '{"runs": []}', '{"runs": [], "penta": 1}'; open(f"{d}/tree/camp/s.json", "w").write(old); a1 = ["m", "--sprt-resume", "camp/s.json"]; a2, a3 = list(a1), a1 + ["--push-state"]
+    box_queue.own_resume(f"{d}/res", a1); moved_to = a1[2]; copied = open(moved_to).read(); open(moved_to, "w").write(new)
     box_queue.own_resume(f"{d}/res", a2); box_queue.own_resume(f"{d}/res", a3); box_queue.REPO = real_repo
     seen = (copied, moved_to.startswith(f"{d}/res/"), a2[2] == moved_to, open(a2[2]).read(), a3[2])
-check("box queue: --sprt-resume works on one copy outside the tree, which git reset and collect() cannot touch", seen == ("old", True, True, "new", "camp/s.json"), seen)
+check("box queue: --sprt-resume works on one copy outside the tree, which git reset and collect() cannot touch", seen == (old, True, True, new, "camp/s.json"), seen)
+with tempfile.TemporaryDirectory() as d:          # ... and never drops another run's pairs, nor sweeps a ladder run by hand
+    os.makedirs(f"{d}/tree/camp"); os.makedirs(f"{d}/res"); real_repo, real_say, box_queue.REPO, box_queue.say = box_queue.REPO, box_queue.say, f"{d}/tree", lambda m: None
+    src, cut = f"{d}/tree/camp/s.json", lambda job, pid: open(f"{d}/res/.{job}.pid", "w").write(f"{pid}\n")
+    def save(p, *ids):                            # "a1:50": run a1 with 50 pairs; its process id is its name
+        with open(p, "w") as f: json.dump({"runs": [{"run_id": i.split(":")[0], "pid": i.split(":")[0], "own_penta": [0, 0, int((i + ":1").split(":")[1]), 0, 0]} for i in ids]}, f)
+    def start(job):
+        av = ["m", "--sprt-resume", "camp/s.json"]
+        return box_queue.own_resume(f"{d}/res", av) and box_queue.restore_resume(f"{d}/res", job, av), av[2]
+    ids = lambda: set(box_queue._runs(cp))
+    save(src, "p"); r1, cp = start("A"); save(cp, "p", "a1"); cut("A", "a1"); r2, _ = start("A"); own = ids()   # A is cut, and runs again
+    save(cp, "p", "a2"); cut("A", "a2"); r3, _ = start("B"); save(cp, "p", "a2", "b"); r4, _ = start("A"); kept = ids()   # cut again, then B plays
+    save(cp, "p", "b"); cut("A", "a3"); r7, _ = start("A"); early = ids()                                       # A was cut before its first save
+    save(src, "p", "a2", "b", "other box"); r5, _ = start("C"); newer = ids()                                   # the tree moved on
+    save(cp, "p", "here only"); r6, _ = start("D")
+    save(cp, "p", "a:5000"); save(src, "p", "a:50", "c"); r8, _ = start("E"); far = box_queue._runs(cp)["a"][0]   # an old copy of run a in the tree
+    open(cp, "w").write("{"); r9, _ = start("F")
+    open(f"{d}/tree/sprt_x_vs_anchor_y_t100ms.json", "w").close(); hand = box_queue.collect(f"{d}/res", "j", 0, "a.py b.py 10 0")
+    box_queue.REPO, box_queue.say = real_repo, real_say
+check("box queue: a rerun drops its own cut pairs only, and is refused once another job has added to the file", (r1, r2, own, r3, r4, kept, r7, early) == (True, True, {"p"}, True, False, {"p", "a2", "b"}, False, {"p", "b"}), (r1, r2, own, r3, r4, kept, r7, early))
+check("box queue: a newer state file in the tree replaces the copy; two that differ both ways stop the job", (r5, newer, r6, r8, far, r9) == (True, {"p", "a2", "b", "other box"}, False, False, 5000, False), (r5, newer, r6, r8, far, r9))
+check("box queue: a hand-run anchor ladder with another time control stays", hand == [], hand)
+with tempfile.TemporaryDirectory() as d:          # a hung setup.sh is killed with its children
+    open(f"{d}/setup.sh", "w").write("#!/bin/sh\nsleep 300 & echo $! > kid\nwait\n"); os.chmod(f"{d}/setup.sh", 0o755)
+    keep4 = box_queue.REPO, box_queue.say, box_queue.BUILD_LIMIT; box_queue.REPO, box_queue.say, box_queue.BUILD_LIMIT = d, lambda m: None, 2
+    built = box_queue.build(); box_queue.REPO, box_queue.say, box_queue.BUILD_LIMIT = keep4; kid, alive = open(f"{d}/kid").read().strip(), True
+    for _ in range(50):
+        alive = subprocess.run(["ps", "-o", "stat=", "-p", kid], capture_output=True, text=True).stdout.strip()[:1] not in ("", "Z")
+        if not alive: break
+        time.sleep(0.1)
+check("box queue: a hung setup.sh is stopped together with its children", built is False and not alive, (built, alive))
+with tempfile.TemporaryDirectory() as d:          # the same when the runner itself is ended by a hangup during the build
+    open(f"{d}/setup.sh", "w").write("#!/bin/sh\nsleep 300 & echo $! > kid.tmp; mv kid.tmp kid\nwait\n"); os.chmod(f"{d}/setup.sh", 0o755)
+    p = subprocess.Popen([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import box_queue as b; b.REPO = sys.argv[2]; b.build()", clone + "/scripts", d], stdout=subprocess.DEVNULL)
+    for _ in range(100):
+        if os.path.exists(f"{d}/kid"): break
+        time.sleep(0.1)
+    kid, alive = open(f"{d}/kid").read().strip(), True; p.send_signal(signal.SIGHUP); rc = p.wait(20)
+    for _ in range(50):
+        alive = subprocess.run(["ps", "-o", "stat=", "-p", kid], capture_output=True, text=True).stdout.strip()[:1] not in ("", "Z")
+        if not alive: break
+        time.sleep(0.1)
+check("box queue: a hangup of the runner during a build ends the build too", rc == 129 and not alive, (rc, alive))
 # 5a3. uci_match saves the shared state file with the merge too: its old call form (no `base`, no run_id) erased a parallel run's pairs
 with tempfile.TemporaryDirectory() as d:
     sp, z, a_run = f"{d}/u.json", [0] * 5, [{"run_id": "window-a", "own_penta": [0, 0, 40, 0, 0]}]

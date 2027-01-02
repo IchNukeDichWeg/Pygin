@@ -51,6 +51,7 @@ locally the turn a run ends.
 
 import argparse
 import datetime
+import json
 import os
 import re
 import shlex
@@ -66,6 +67,7 @@ from zoneinfo import ZoneInfo
 ZURICH = ZoneInfo("Europe/Zurich")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 QUEUE = os.path.join(REPO, "NNUE", "campaigns", "box_queue.txt")
+BUILD_LIMIT = 3600                   # seconds for setup.sh, then it is killed
 FINISHED = ("OK", "FAILED")          # done.txt statuses that consume a job
 # a commit touching only these never needs a rebuild
 NO_BUILD = (r"^NNUE/campaigns/", r"^NNUE/shims/", r"^docs/", r"\.md$",
@@ -167,15 +169,41 @@ def bench_nodes():
 
 def build():
     say("rebuilding (./setup.sh --no-old-engines)")
+    # its own process group: a kill of the shell alone leaves its children (a
+    # compiler, the selftest) running beside the next timed match. In its own
+    # group it no longer gets the hangup of a closed terminal, so the signals
+    # that end the runner go through the same cleanup.
+    old = {}
+    for s in (signal.SIGHUP, signal.SIGTERM):
+        if signal.getsignal(s) != signal.SIG_IGN:       # nohup stays nohup
+            old[s] = signal.signal(s, lambda n, _: sys.exit(128 + n))
     try:
-        r = run(["./setup.sh", "--no-old-engines"], capture_output=True,
-                timeout=3600)               # it downloads; see sync()
-    except subprocess.TimeoutExpired:
-        say("setup.sh hung for an hour")
+        return _build()
+    finally:
+        for s, h in old.items():
+            signal.signal(s, h)
+
+
+def _build():
+    p = subprocess.Popen(["./setup.sh", "--no-old-engines"], cwd=REPO,
+                         text=True, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                         start_new_session=True)
+    try:
+        text = p.communicate(timeout=BUILD_LIMIT)[0]   # it downloads
+    except BaseException as ex:             # Ctrl-C does not reach the group
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        p.wait()
+        if not isinstance(ex, subprocess.TimeoutExpired):
+            raise
+        say(f"setup.sh hung for {BUILD_LIMIT / 60:.0f} min")
         return False
-    if r.returncode != 0:
-        tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[-15:])
-        say(f"setup.sh exited {r.returncode}; last lines:\n{tail}")
+    if p.returncode != 0:
+        tail = "\n".join(text.strip().splitlines()[-15:])
+        say(f"setup.sh exited {p.returncode}; last lines:\n{tail}")
         return False
     return True
 
@@ -240,8 +268,8 @@ def collect(results, name, t_start, args="", keep=()):
         return moved
     for fn in names:
         try:
-            m = re.search(r"_vs_(anchor_.+?)_(tc|n\d|\d{4}-\d\d-\d\d_)", fn)
-            if m and m[1] not in anchors:
+            if "_vs_anchor_" in fn and not any(f"_vs_{x}_" in fn
+                                               for x in anchors):
                 continue                    # a ladder run by hand, not ours
             state = fn.startswith("sprt_") and fn.endswith(".json")
             # match.py's game log and PGN: <arm1>_vs_<arm2>_<date>_<time>_<pid>
@@ -275,25 +303,56 @@ def log_says(log):
     return interrupted, error
 
 
+def _runs(path):
+    """{run id: (its pairs in this state file, its process id)}; {} for a file
+    that is missing or empty. A damaged one raises ValueError."""
+    if not os.path.isfile(path) or not os.path.getsize(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        st = json.load(f)
+    if not isinstance(st, dict):
+        raise ValueError(f"{path} is not a state file")
+    return {r.get("run_id") or json.dumps(r, sort_keys=True):
+            (sum(r.get("own_penta") or [0]), r.get("pid"))
+            for r in st.get("runs", [])}
+
+
+def _ahead(a, b):
+    """does `a` hold pairs that `b` does not?"""
+    return any(n > b.get(k, (-1,))[0] for k, (n, _) in a.items())
+
+
 def own_resume(results, argv):
     """Point --sprt-resume at a copy in <results>/state/. In the tree the file
     does not live: sync() resets a tracked one to what origin has, and
     collect() moves one in the repo root, so the next tranche started without
     the pairs of this one. With --push-state origin gets the new file, so the
-    tree is right."""
+    tree is right. A file in the tree that holds all runs of the copy and more
+    replaces it. False = each has runs that the other lacks: do not run."""
     if "--sprt-resume" not in argv[:-1] or "--push-state" in argv:
-        return
+        return True
     i = argv.index("--sprt-resume") + 1
     src = os.path.normpath(os.path.join(REPO, argv[i]))
     if not src.startswith(REPO + os.sep):
-        return                              # outside the tree nothing moves it
+        return True                         # outside the tree nothing moves it
     dst = os.path.join(results, "state",
                        os.path.relpath(src, REPO).replace(os.sep, "__"))
     os.makedirs(os.path.dirname(dst), exist_ok=True)
-    if os.path.isfile(src) and not os.path.isfile(dst):
-        shutil.copy2(src, dst + ".tmp")
-        os.replace(dst + ".tmp", dst)
     argv[i] = dst
+    if os.path.isfile(src):
+        try:
+            tree, copy = _runs(src), _runs(dst)
+        except ValueError as ex:
+            say(f"damaged state file, {src} or {dst}: {ex}")
+            return False
+        if _ahead(tree, copy) and _ahead(copy, tree):
+            say(f"{src} and its copy {dst} each have pairs that the other "
+                "lacks: merge them by hand and queue the job under a new name")
+            return False
+        if not os.path.isfile(dst) or _ahead(tree, copy):
+            shutil.copy2(src, dst + ".tmp")
+            os.replace(dst + ".tmp", dst)
+    return True
 
 
 def restore_resume(results, name, argv):
@@ -302,7 +361,8 @@ def restore_resume(results, name, argv):
     the repo root, so a rerun (after KILLED, DEADLINE or Ctrl-C) played the
     same openings on top of its own partial pairs. The file of the first
     start is kept in <results>; a rerun moves what the cut run left to
-    <file>.partial<ns> and puts the first one back. False = do not run."""
+    <file>.partial<ns> and puts the first one back. Not when another job has
+    added its pairs since: they would go too. False = do not run."""
     if "--sprt-resume" not in argv[:-1]:
         return True
     st = os.path.join(REPO, argv[argv.index("--sprt-resume") + 1])
@@ -310,6 +370,19 @@ def restore_resume(results, name, argv):
                         f".{name}.{zlib.crc32(st.encode()):08x}.state0")
     try:
         if os.path.isfile(orig):            # a rerun
+            # the cut run is the new record with the process id that run_job
+            # left in the pid file; any other new one is another job's
+            try:
+                mine = open(os.path.join(results, f".{name}.pid")).read()
+            except OSError:
+                mine = ""
+            first = _runs(orig)
+            if any(str(pid) != mine.strip() for k, (_, pid) in _runs(st).items()
+                   if k not in first):
+                say(f"{name}: another job added pairs to {st} after this one "
+                    "was cut. The file keeps both; queue the rest under a new "
+                    "name with its own openings")
+                return False
             if os.path.isfile(st):
                 shutil.move(st, f"{st}.partial{time.time_ns()}")
             if os.path.getsize(orig):       # empty: there was no file then
@@ -327,7 +400,7 @@ def restore_resume(results, name, argv):
             open(orig + ".tmp", "w").close()
         os.replace(orig + ".tmp", orig)
         return True
-    except OSError as ex:
+    except (OSError, ValueError) as ex:
         say(f"restore_resume: {ex}")
         return False
 
@@ -336,8 +409,8 @@ def run_job(a, name, args, sha, deadline, n_left):
     """Run one job; returns True if the queue must stop."""
     budget = secs_until(deadline) - 120
     argv = ["python3", "match.py"] + shlex.split(expand(args))
-    own_resume(a.results, argv)
-    if not restore_resume(a.results, name, argv):
+    if not (own_resume(a.results, argv)
+            and restore_resume(a.results, name, argv)):
         # a rerun on top of its own partial pairs counts openings twice
         mark_done(a.results, name, "FAILED(resume-file)")
         say(f"SKIP {name}: its --sprt-resume file could not be prepared")
@@ -481,7 +554,11 @@ def main():
     # A state file left in the tree by an earlier killed run would be pooled
     # silently by the first job on the same arms (match.py resumes it).
     a.min_start = max(a.min_start, 5.0)
-    queued = [j[2] for j in read_queue(a.queue)[1]]
+    try:
+        queued = [j[2] for j in read_queue(a.queue)[1]]
+    except OSError as ex:                   # it can come with the first sync
+        say(f"no queue file yet: {ex}")
+        queued = []
     stale = collect(a.results, f"_stale_{now():%Y%m%d_%H%M%S}", 0,
                     " ".join(queued), resume_files(queued))
     if stale:
