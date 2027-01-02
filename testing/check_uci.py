@@ -243,6 +243,18 @@ def dialog():
         time.sleep(0.01)
     yield "setoption name Threads value 1"
     check("Threads 1 ends the helper threads", os_threads() == t3 - 2, (t3, os_threads()))
+    # 6c. the same when it comes during the premove check and a go follows; a bench there uses a Hash sent before it
+    real_c, real_h, sizes = cuci.certify_premoves, cuci.apply_hash, []
+    cuci.certify_premoves = lambda e, b, m, stop: (stop.wait(20), [])[1]
+    yield "setoption name Threads value 3"; yield "setoption name Premove value true"; yield "position startpos"
+    yield from go("go depth 6"); yield "setoption name Threads value 1"; yield "position startpos"
+    yield from go("go depth 2")
+    check("Threads 1 during the premove check ends the helper threads at the next go", os_threads() == t3 - 2, (t3, os_threads()))
+    cuci.apply_hash = lambda e, mb: sizes.append(mb)
+    yield "setoption name Hash value 2"; yield "bench 1"
+    check("bench during the premove check uses the Hash sent before it", sizes == [2], sizes)
+    cuci.certify_premoves, cuci.apply_hash = real_c, real_h
+    yield "setoption name Premove value false"
     # 7. a rejected position is not searched
     yield "position startpos moves e2e5"
     yield from go("go depth 4")

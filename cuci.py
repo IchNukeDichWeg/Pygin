@@ -878,6 +878,14 @@ def main():
     def searching():
         return search_thread is not None and search_thread.is_alive()
 
+    def apply_pending_opts():
+        # options sent during a search; call it only when the engine is idle
+        for k, v in pending_opts.items():
+            setattr(engine, k, v)
+            if k == "smp_workers" and v == 1:   # FB-51: as the option itself
+                engine._lib.cs_pool_shutdown()
+        pending_opts.clear()
+
     def end_premove_check():
         # After bestmove the job can go on for about 2 s with the premove
         # check. The GUI has its move and thinks we are idle, so a command
@@ -1215,11 +1223,7 @@ def main():
             tokens = line.split()
             cmd = tokens[0]
             if pending_opts and not searching():   # thread done: apply now
-                for _k, _v in pending_opts.items():
-                    setattr(engine, _k, _v)
-                    if _k == "smp_workers" and _v == 1:
-                        engine._lib.cs_pool_shutdown()
-                pending_opts.clear()
+                apply_pending_opts()
 
             if cmd == "uci":
                 out(f"id name {NAME}")
@@ -1508,6 +1512,10 @@ def main():
             elif cmd == "bench":                        # FI-13c: OpenBench
                 end_premove_check()
                 if not searching():                     # FB-32: depth arg
+                    apply_pending_opts()                # sent during the check
+                    if pending_hash_mb is not None:
+                        apply_hash(engine, pending_hash_mb)
+                        pending_hash_mb = None
                     d = (int(tokens[1]) if len(tokens) > 1
                          and tokens[1].isdigit() else 11)
                     run_bench(engine, depth=d)
@@ -1608,9 +1616,8 @@ def main():
                     else:
                         continue             # actively searching; ignore
                 if pending_opts:                     # Threads/OwnBook sent
-                    for _k, _v in pending_opts.items():   # during the held
-                        setattr(engine, _k, _v)           # search: the loop
-                    pending_opts.clear()                  # top skipped them
+                    apply_pending_opts()             # during the held search:
+                                                     # the loop top skipped them
                 if pending_contempt is not None:     # idle here, as below
                     apply_contempt(pending_contempt)
                     pending_contempt = None
